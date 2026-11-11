@@ -1,0 +1,42 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json
+
+# Java / Gradle
+.gradle/
+build/
+out/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+coverage/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node-RED (if used)
+flows_cred.json
+.flows*.json.backup
+.config.*.json
+
+# Logs
+*.log
+logs/
+
+# AI tool local state
+.claude/settings.local.json
