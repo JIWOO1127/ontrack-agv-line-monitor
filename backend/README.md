@@ -1,6 +1,17 @@
 # OnTrack Backend
 
-OnTrack 백엔드는 Spring Boot 기반 API 서버다. 현재 인증·사용자 도메인은 Spring Security의 HTTP 세션 인증을 사용하며, JWT는 사용하지 않는다.
+OnTrack 백엔드는 Spring Boot 기반 API 서버다. 현재 구현 범위는 상태 확인, Spring Security 세션 인증, 최초 관리자 등록, 일반 사용자 계정 발급 및 활성화 관리다. JWT와 공개 회원가입은 사용하지 않는다.
+
+## 현재 구현
+
+| 도메인 | 기능 |
+| --- | --- |
+| `health` | 애플리케이션·PostgreSQL 상태 확인 |
+| `auth` | CSRF 발급, 로그인, 현재 사용자 조회, 로그아웃 |
+| `user` | 최초 ADMIN bootstrap, USER 계정 발급, 활성화·비활성화 |
+| `common` | 공통 오류 코드와 JSON 예외 응답 |
+
+AGV·생산·설비·알림 데이터 API는 아직 구현 범위가 아니다.
 
 ## 실행 환경
 
@@ -16,6 +27,12 @@ OnTrack 백엔드는 Spring Boot 기반 API 서버다. 현재 인증·사용자 
 # Windows
 gradlew.bat test
 gradlew.bat bootRun
+```
+
+로컬 Java 설치 없이 실제 PostgreSQL 인증 흐름을 확인하려면 저장소 루트에서 다음 테스트 환경을 사용한다.
+
+```bash
+docker compose -f compose.test.yml run --rm it
 ```
 
 데이터베이스 접속값은 환경변수로 설정한다.
@@ -216,22 +233,60 @@ ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화된 USER는 새�
 
 기본 `./gradlew test`는 DB 대신 메모리 `UserRepository`를 쓰는 Service/API 테스트만 돌고, 실제 PostgreSQL 통합 테스트(`UserPostgresIntegrationTest`)는 건너뛴다.
 
-### 실제 PostgreSQL 통합 테스트 (일회용 DB 전용)
+### 실제 PostgreSQL 통합 테스트
 
-가장 쉬운 방법(로컬 JDK 불필요, 저장소 루트에서): `docker compose -f compose.test.yml run --rm it` → 정리 `docker compose -f compose.test.yml --profile it down -v`. 자세한 내용: [테스트 환경](../docs/test-env.md)
+저장소 루트의 `compose.test.yml`은 기존 개발 DB와 분리된 PostgreSQL 17을 사용한다.
 
-직접 실행하려면:
-
-스키마 변경안(`docs/design/users-schema.sql`) + `JdbcUserRepository` + 세션 로그인 흐름을 실제 PostgreSQL로 확인한다.
-실행할 때마다 새 schema(`it_...`)를 만들고 끝나면 지운다. 프로젝트 DB 포트(5433)를 가리키면 실행을 거부한다.
-
-```bash
-docker run -d --name t3-it-db -p 15432:5432 -e POSTGRES_DB=it -e POSTGRES_USER=it -e POSTGRES_PASSWORD=it-only postgres:17
-T3_IT_DB_URL=jdbc:postgresql://localhost:15432/it T3_IT_DB_USER=it T3_IT_DB_PASSWORD=it-only   ./gradlew test --rerun --tests '*UserPostgresIntegrationTest'
-docker rm -f t3-it-db
+```text
+개발 DB       db / localhost:5433 / db-data 볼륨
+테스트 DB     test-db / localhost:15433 / tmpfs
+개발 Backend  localhost:8080
+테스트 Backend localhost:18080
 ```
 
-`--rerun`: 환경 변수는 Gradle 입력이 아니라서 없으면 이전 결과를 재사용(UP-TO-DATE)할 수 있다.
+PowerShell 예시:
+
+```powershell
+$env:TEST_DB_PASSWORD = "로컬 테스트 전용 비밀번호"
+docker compose -f compose.test.yml run --rm it
+```
+
+통합 테스트는 다음을 실제 PostgreSQL과 JDBC로 확인한다.
+
+- `users` 스키마와 DB 제약
+- 환경변수 기반 최초 ADMIN 등록
+- BCrypt 해시 저장
+- 세션 로그인과 `last_login_at`
+- ADMIN의 USER 계정 발급과 중복 방지
+- USER 활성화·비활성화
+- ADMIN/USER 접근 권한
+- 로그아웃
+
+테스트용 Backend를 직접 실행하려면 다음 환경변수를 현재 셸에 설정한다.
+
+```powershell
+$env:TEST_DB_PASSWORD = "로컬 테스트 전용 비밀번호"
+$env:TEST_ADMIN_EMPLOYEE_NO = "00000001"
+$env:TEST_ADMIN_NAME = "테스트관리자"
+$env:TEST_ADMIN_PASSWORD = "영문과 숫자를 포함한 테스트 비밀번호"
+
+docker compose -f compose.test.yml up -d --build test-backend
+```
+
+확인 주소:
+
+```text
+http://localhost:18080/api/health
+http://localhost:18080/api/auth/csrf
+```
+
+종료:
+
+```powershell
+docker compose -f compose.test.yml --profile it down --remove-orphans
+```
+
+테스트 DB는 tmpfs를 사용하므로 컨테이너가 제거되면 데이터도 사라진다. 기존 `db-data` 볼륨에는 영향을 주지 않는다. 자세한 내용은 [테스트 환경 문서](../docs/test-env.md)를 참고한다.
 
 ## 사람 리뷰가 필요한 항목
 
@@ -239,5 +294,6 @@ docker rm -f t3-it-db
 
 - `users` 테이블과 DB 마이그레이션 (변경안: `docs/design/users-schema.sql`)
 - Spring Security·Validation 의존성이 추가된 `build.gradle`
-- Docker 실행 시 bootstrap 환경변수를 전달하기 위한 `compose.yml` 변경
+- 테스트 환경 `compose.test.yml`
+- 일반 실행 환경에서 bootstrap 환경변수를 전달하기 위한 `compose.yml` 변경
 
