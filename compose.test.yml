@@ -1,0 +1,77 @@
+# 로그인·사용자 발급 확인용 일회용 테스트 환경 (T3-6) — 사람 리뷰 대상 (AGENTS.md §10)
+#
+# 기존 compose.yml(db·backend·frontend, db-data 볼륨)과 완전히 분리된다.
+#   - 프로젝트 이름 team3-test: 컨테이너·네트워크·볼륨 이름이 기존 환경(sfaas3-team3_*)과 겹치지 않는다
+#   - 테스트 DB는 볼륨 없이 tmpfs(메모리)에 저장: 컨테이너를 지우면 데이터가 남지 않는다
+#   - 기존 db-data 볼륨·5433·8080 포트를 쓰지 않는다
+#
+# 사용법 (저장소 루트에서)
+#   1) PostgreSQL 통합 테스트(명령 하나):
+#        docker compose -f compose.test.yml run --rm it
+#   2) 실제 로그인·USER 발급 확인(.env에 TEST_ADMIN_* 설정 후):
+#        docker compose -f compose.test.yml up -d --build test-backend     → http://localhost:18080
+#   3) 정리(테스트 DB 데이터·네트워크·Gradle 캐시 볼륨까지 삭제):
+#        docker compose -f compose.test.yml --profile it down -v   (--profile it이 없으면 Gradle 캐시 볼륨이 남는다)
+# 자세한 설명: docs/test-env.md
+
+name: team3-test
+
+services:
+  test-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: team3_test
+      POSTGRES_USER: team3_test
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:-team3-test-only} # 일회용 테스트 DB 전용 값
+    tmpfs:
+      - /var/lib/postgresql/data # 디스크에 남기지 않는다
+    volumes:
+      # 빈 DB로 처음 시작할 때 한 번 실행된다(postgres 이미지 초기화 규칙). 스키마 원본은 이 파일 하나
+      - ./docs/design/users-schema.sql:/docker-entrypoint-initdb.d/01-users-schema.sql:ro
+    ports:
+      - "127.0.0.1:${TEST_DB_PORT:-15433}:5432" # DB 직접 확인용. 개발 DB(5433)와 다른 포트
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U team3_test -d team3_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # 테스트 DB에 붙는 백엔드. 최초 ADMIN은 .env의 TEST_ADMIN_* 로 만든다(기본 비밀번호 없음).
+  # 세 값이 모두 비어 있으면 ADMIN을 만들지 않고 경고만 남긴다. 일부만 있으면 시작하지 않는다.
+  test-backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://test-db:5432/team3_test
+      DB_USER: team3_test
+      DB_PASSWORD: ${TEST_DB_PASSWORD:-team3-test-only}
+      BOOTSTRAP_ADMIN_EMPLOYEE_NO: ${TEST_ADMIN_EMPLOYEE_NO:-}
+      BOOTSTRAP_ADMIN_NAME: ${TEST_ADMIN_NAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${TEST_BACKEND_PORT:-18080}:8080"
+    depends_on:
+      test-db:
+        condition: service_healthy
+
+  # PostgreSQL 통합 테스트 실행기(UserPostgresIntegrationTest). `run --rm it`으로만 쓴다.
+  # 테스트는 실행마다 별도 schema(it_...)를 만들고 지우므로 test-db의 public.users와 섞이지 않는다.
+  it:
+    profiles: ["it"]
+    image: eclipse-temurin:21-jdk
+    working_dir: /workspace/backend
+    command: ["sh", "-c", "chmod +x gradlew && ./gradlew --no-daemon test --rerun --tests '*UserPostgresIntegrationTest'"]
+    environment:
+      T3_IT_DB_URL: jdbc:postgresql://test-db:5432/team3_test
+      T3_IT_DB_USER: team3_test
+      T3_IT_DB_PASSWORD: ${TEST_DB_PASSWORD:-team3-test-only}
+      T3_IT_SCHEMA_SQL: /workspace/docs/design/users-schema.sql
+    volumes:
+      - ./backend:/workspace/backend
+      - ./docs/design/users-schema.sql:/workspace/docs/design/users-schema.sql:ro
+      - it-gradle-cache:/root/.gradle # 의존성 다운로드 캐시(DB 데이터 아님). --profile it down -v로 삭제
+    depends_on:
+      test-db:
+        condition: service_healthy
+
+volumes:
+  it-gradle-cache:

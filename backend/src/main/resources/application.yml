@@ -6,6 +6,12 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/team3}
     username: ${DB_USER:team3}
     password: ${DB_PASSWORD:team3-local-only}
+  autoconfigure:
+    # 로그인은 users 테이블(AuthService)로 한다. Spring Boot가 만드는 임시 사용자("generated security password")를 끈다.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
+# 최초 관리자: BOOTSTRAP_ADMIN_EMPLOYEE_NO, BOOTSTRAP_ADMIN_NAME, BOOTSTRAP_ADMIN_PASSWORD 환경 변수로 받는다
+# (AdminBootstrapRunner). 기본값을 두지 않는다.
 
 server:
   port: 8080
