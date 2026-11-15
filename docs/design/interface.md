@@ -1,0 +1,241 @@
+# OnTrack 인터페이스 계약 v0.1
+
+- 날짜: 2026-11-16
+- 상태: 초안 (팀 검토 필요)
+- 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
+- 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
+
+모든 프로그램은 이 문서의 토픽 이름과 JSON 필드를 그대로 쓴다. 바꾸려면 이 문서를 먼저 고치는 PR을 올린다.
+
+## 1. 공통 규칙
+
+| 항목 | 규칙 | 예 |
+| --- | --- | --- |
+| 필드 이름 | snake_case | `body_no`, `station_id` |
+| 코드 값 | 대문자 + 밑줄 | `RUN`, `BODY_REGISTERED` |
+| 시간 | ISO 8601, 시간대 포함. 보낼 때 `+09:00` | `2026-11-16T10:15:30.120+09:00` |
+| DB 저장 | `timestamptz` (AGENTS.md §6) | |
+| 식별자 | 기준정보 시트의 ID를 그대로 쓴다 | `S1-PLC1`, `ST-S1-S`, `AGV-B01` |
+| 차체 번호 | `PV5-YYMMDD-####` | `PV5-261116-0001` |
+| 메시지 ID | 모든 MQTT 메시지에 `msg_id`(UUID) | 같은 `msg_id`가 두 번 오면 두 번째는 무시 |
+| 버전 | 토픽에 `v1`. 필드를 빼거나 뜻을 바꾸면 `v2` | 필드 추가는 v1 유지 |
+| 단위 | 거리 m, 속도 m/s, 시간 s, 전류 A, 주파수 Hz | |
+
+**MQTT 공통**
+
+- 브로커: Mosquitto, 포트 1883. 인증 없이 시작하고, 시간이 남으면 사용자/비밀번호를 붙인다.
+- QoS 1을 쓴다. 같은 메시지가 두 번 올 수 있으므로 받는 쪽은 `msg_id`로 중복을 막는다.
+- 상태 토픽(`.../status`, `uagv/.../connection`, `plan/released`)은 retained로 보낸다. 새로 붙은 구독자가 마지막 상태를 바로 받는다.
+- 이벤트 토픽(`.../event`)은 retained를 쓰지 않는다.
+- client_id는 `프로그램-노트북번호` 형식이다 (예: `das-equip-2`, `agv-sim-3`).
+
+**시간 배속 (11/16 보류: 1배)**
+
+- 지금은 실제 시간(1배)으로 돌린다. 값은 기준정보 운영 기준 시트의 `시간 배속` 하나만 쓴다. 프로그램에 숫자를 적지 않는다.
+- 나중에 배속을 쓰면 공정·AGV 이동·배터리 시간만 나누고, 통신 끊김 판정·수집 주기·화면 갱신은 나누지 않는다. 배속을 바꾸면 모든 프로그램을 다시 시작한다.
+- 메시지의 `ts`와 FMS의 `eta_s`는 항상 실제 시각·실제 초다.
+
+## 2. MQTT 토픽
+
+발행자는 토픽마다 하나뿐이다. 설비 쓰기(명령)는 MQTT로 보내지 않는다. 설비에 쓰는 일은 SMWP만 한다.
+
+| 토픽 | 발행 | 구독 | retained | 주기 |
+| --- | --- | --- | --- | --- |
+| `ontrack/v1/equip/{equip_id}/status` | 설비 DAS | OnTrack, FMS | 예 | 바뀔 때 + 1초 |
+| `ontrack/v1/equip/{equip_id}/data` | 설비 DAS | OnTrack | 아니오 | 1초 |
+| `ontrack/v1/equip/{equip_id}/event` | 설비 DAS | OnTrack, FMS | 아니오 | 생길 때 |
+| `ontrack/v1/line/{zone_id}/status` | 설비 DAS | OnTrack, FMS | 예 | 바뀔 때 + 1초 |
+| `ontrack/v1/vehicle/event` | 설비 DAS | OnTrack, FMS | 아니오 | 생길 때 |
+| `ontrack/v1/plan/released` | OnTrack | FMS, 생산 시뮬레이터 | 예 | 계획 발행 때 |
+| `ontrack/v1/fms/task` | FMS | OnTrack | 아니오 | task 상태가 바뀔 때 |
+| `ontrack/v1/fms/assignment` | FMS | OnTrack | 아니오 | 배정·재배정 때 |
+| `uagv/v2/ontrack/{agv_id}/order`, `/instantActions` | FMS | AGV 시뮬레이터 | 아니오 | 보낼 때 |
+| `uagv/v2/ontrack/{agv_id}/state`, `/connection` | AGV 시뮬레이터 | FMS, OnTrack | state 아니오, connection 예 | state 1초 + 바뀔 때 |
+
+- `equip_id`: 기준정보 설비 시트의 ID (`S1-PLC1`, `S2-EQ1`, `S4-EQ2`, `Q-CV1`(검사 라인 인버터), `BF-EQ1` 등).
+- `zone_id`: 메인 라인과 버퍼 구역 (`IN`, `M1`~`M5`, `BF`). 메인 라인은 합의대로 가볍게 둔다: 라인 상태(가동·정지·막힘)와 STEP 이벤트만 보낸다.
+- `agv_id`: 기준정보 AGV 시트의 ID. 기본은 `AGV-B01`~`AGV-B04`(차체 4대), `AGV-P01`, `AGV-P02`(부품 2대)이고, 시트에 행을 더하면 코드 수정 없이 늘어난다. VDA 5050의 manufacturer는 `ontrack`, serialNumber는 `agv_id`.
+- 생산 시뮬레이터는 MQTT를 발행하지 않는다. OPC UA 노드에 값을 쓰고, 설비 DAS가 읽어 위 토픽으로 바꾼다. 실물 PLC·인버터와 같은 길이다.
+- 통신 끊김: OnTrack은 `status`나 AGV `state`가 5초 동안 안 오면 `COMM_LOST`로 본다 (기준정보 운영 기준).
+
+## 3. 메시지 형식
+
+아래 예시가 기준이다. 모든 메시지에 `msg_id`와 `ts`가 들어간다. 필드를 더하는 것은 자유지만, 있는 필드를 빼거나 이름을 바꾸지 않는다.
+
+### 3.1 설비 상태 `equip/{equip_id}/status`
+
+`state`는 `RUN`(가동), `IDLE`(대기), `STOP`(정지), `FAULT`(고장) 중 하나. 고장이면 `alarm_code`가 채워진다.
+
+```json
+{"msg_id":"7f1c...","ts":"2026-11-16T10:15:30.120+09:00","equip_id":"S1-PLC1","state":"RUN","current_body_no":"PV5-261116-0003","alarm_code":null,"source":"OPC_UA"}
+```
+
+### 3.2 설비 값 `equip/{equip_id}/data`
+
+설비마다 값이 다르므로 `values` 안에 태그 시트의 항목 이름으로 넣는다.
+
+```json
+{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"output_hz":45.2,"output_a":1.8,"run":true,"trip":false}}
+```
+
+### 3.3 설비 이벤트 `equip/{equip_id}/event`
+
+`event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
+
+```json
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ2","event_type":"JUDGMENT","body_no":"PV5-261116-0003","result":"NG","ng_code":"NG03"}
+```
+
+### 3.4 라인 상태 `line/{zone_id}/status`
+
+`state`는 `RUN`(가동), `STOP`(정지), `BLOCKED`(막힘) 중 하나. BF는 점유 칸 수도 보낸다.
+
+```json
+{"msg_id":"...","ts":"...","zone_id":"BF","state":"RUN","occupied":1,"capacity":2,"stop_reason":null}
+```
+
+### 3.5 차량 이벤트 `vehicle/event`
+
+확정된 작업지시서의 두 이벤트를 그대로 쓴다. `BODY_REGISTERED`는 IN에서 한 번, `STEP`은 공정마다 `ARRIVE`→`START`→`END` 순서로 온다.
+
+```json
+{"msg_id":"...","ts":"...","event_type":"BODY_REGISTERED","body_no":"PV5-261116-0003","spec":"S2","plan_id":"PLAN-261116-01","plan_seq":3}
+{"msg_id":"...","ts":"...","event_type":"STEP","body_no":"PV5-261116-0003","step_id":"S2","phase":"END","result":"OK","ng_code":null}
+```
+
+### 3.6 투입 계획 `plan/released`
+
+MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 계획 파일을 올리면 OnTrack이 검증한 뒤 이 토픽으로 보낸다. 같은 `plan_id`가 다시 오면 받는 쪽은 새로 만들지 않고 덮어쓴다.
+
+```json
+{"msg_id":"...","ts":"...","plan_id":"PLAN-261116-01","version":1,"items":[{"seq":1,"spec":"S1","qty":3,"planned_start":"2026-11-16T13:00:00+09:00","priority":0},{"seq":2,"spec":"S2","qty":1,"planned_start":null,"priority":0}]}
+```
+
+### 3.7 FMS task `fms/task`
+
+`type`은 `BODY_TRANSFER`(차체 운반), `KIT_SUPPLY`(키트 공급), `CHARGE`(충전). `status`는 기준정보 공통 코드의 운송 작업 상태를 쓴다: `PLANNED`(예정) → `ASSIGNED` → `TO_PICKUP` → `LOADING` → `TO_DROPOFF` → `UNLOADING` → `COMPLETED`. 막히면 `BLOCKED`, 실패하면 `FAILED`, 취소하면 `CANCELLED`.
+
+```json
+{"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48}
+```
+
+### 3.8 배정 `fms/assignment`
+
+배정과 재배정 이유를 화면에 보여 주기 위한 메시지. `reason`은 `NEAREST`, `REASSIGN_CELL_FAULT`, `REASSIGN_AGV_LOST`, `MANUAL` 중 하나.
+
+```json
+{"msg_id":"...","ts":"...","task_id":"T-000123","agv_id":"AGV-B02","prev_agv_id":"AGV-B01","reason":"REASSIGN_AGV_LOST","detail":"AGV-B01 통신 끊김 5초"}
+```
+
+### 3.9 VDA 5050 `uagv/v2/...`
+
+VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
+
+- order의 `nodes[].nodeId`와 `edges[].edgeId`는 기준정보 노드·간선 시트의 ID. 경로는 FMS가 그래프로 계산한다. 부품 AGV는 키팅대에서 셀 남쪽 도킹(`ST-S1-S`~`ST-S4-S`)으로 가는 부품 통로(서쪽 x=1, 남쪽 y=53.5)를 쓴다.
+- order의 `orderId`는 `task_id`와 같게 둔다.
+- state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`.
+- instantActions는 `stopPause`, `startPause`, `cancelOrder`만 쓴다.
+
+## 4. OnTrack REST API와 WebSocket
+
+Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받는다. 인증은 세션 + CSRF(ADR-0003). 목록 응답은 `{"items":[...],"total":n}` 형식.
+
+| 메서드 | URL | 하는 일 | 최소 권한 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | 로그인 | 모두 |
+| POST | `/api/auth/logout` | 로그아웃 | VIEWER |
+| GET | `/api/auth/me` | 내 정보와 역할. 화면은 이걸로 버튼을 숨김 | VIEWER |
+| GET | `/api/equipments`, `/api/equipments/{equip_id}` | 설비 목록·상세(현재 상태, 최근 이벤트 20개) | VIEWER |
+| GET | `/api/zones` | 메인 라인·BF 구역 상태 | VIEWER |
+| GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | VIEWER |
+| GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task) | VIEWER |
+| GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | VIEWER |
+| POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | MANAGER |
+| GET | `/api/recommendations` | 정지 권고 목록 | VIEWER |
+| POST | `/api/recommendations/{id}/acknowledgements` | 권고 확인 | OPERATOR |
+| POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | MANAGER |
+| POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | MANAGER |
+| GET | `/api/plans` | 계획 목록과 진행률 | VIEWER |
+| POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
+| GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | VIEWER |
+| GET, POST, PATCH | `/api/users`, `/api/users/{id}` | 사용자 목록·생성·역할 변경 | ADMIN |
+| GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | MANAGER |
+
+**투입 계획 검증 규칙 (POST /api/plans)**
+
+- CSV 열: `plan_id, seq, spec, qty, planned_start, priority, note` (기준정보 투입 계획 시트와 같음).
+- `spec`은 기준정보 사양 시트에 있어야 한다.
+- `qty`는 1 이상 정수, `seq`는 겹치지 않아야 한다.
+- 빈 파일, 열 이름이 다른 파일은 거부한다. 틀린 행은 행 번호와 이유를 모두 돌려준다.
+- 같은 파일을 두 번 올리면 계획이 두 개 생기지 않는다 (파일 해시로 확인).
+
+**WebSocket**
+
+- 주소: `/ws` (STOMP). 로그인 세션이 있어야 연결된다.
+- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`.
+- 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양. Vue는 받은 것을 목록에 덮어쓴다.
+- AGV 위치는 서버가 AGV마다 초당 2번까지만 보낸다. 화면은 그 사이를 보간해서 그린다 (AGENTS.md §8).
+
+**정지 권고 규칙 (11/16 결정)**
+
+OnTrack은 매초 아래 여유를 계산하고, 단계에 따라 `LINE_STOP_RISK` 경보를 `/topic/alerts`로 보낸다. 설비를 멈추는 것은 권고를 본 사람이 SMWP에서 한다.
+
+```text
+여유     = T_full − T_clear
+T_full  = (BF 칸 수 − 점유 칸 수) × 택트 + t_next
+T_clear = max(ETA_agv→BF, ETA_cell_ready)
+```
+
+- `t_next`: 다음 차가 M5를 나올 때까지 남은 시간.
+- `ETA_agv→BF`: 가장 빨리 BF에 올 수 있는 차체 AGV의 남은 작업 시간 + 구간 거리표 이동 시간. FMS task의 `eta_s`와 AGV 위치로 계산한다.
+- `ETA_cell_ready`: BF 맨 앞 차의 목적 셀(S4 대체 포함)이 차를 받을 수 있게 되는 예상 시간. AGV가 와도 내려놓을 셀이 없으면 BF는 비지 않기 때문이다. 셀이 고장이거나 키트가 0이면 무한대로 보고 바로 권고한다.
+- **단계:** 여유 < 124초(1택트) → WARNING(주의 표시). 여유 < 0 → CRITICAL(정지 권고, 확인 필요).
+- **해제:** 여유 ≥ 154초(1택트 + 30초)인 상태가 10초 이어지면 해제. 경계값 근처에서 경보가 깜빡이지 않게 하기 위해서다.
+- **메시지:** 남은 초, 원인 후보(셀 고장, 키트 결품, 차체 AGV 부족(충전·통신 끊김 포함), 목적 셀 만차), 조치 제안(유휴 AGV 우선 배정, S4 대체 투입).
+- 같은 원인이면 열려 있는 권고 하나를 갱신한다. 실제로 BF가 차고 M5가 막히면 권고가 아니라 라인 상태 경보(`BLOCKED`)로 바뀐다.
+- 기준값은 기준정보 운영 기준 시트에 있다 (택트 124초 기준).
+
+## 5. 권한표
+
+역할은 4개이고 위 역할은 아래 역할의 권한을 모두 가진다. 서버가 URL마다 권한을 확인하고, 화면은 버튼만 숨긴다. 화면에서 숨기는 것만으로는 막을 수 없기 때문이다.
+
+| 할 수 있는 일 | VIEWER | OPERATOR | MANAGER | ADMIN |
+| --- | --- | --- | --- | --- |
+| 3D 관제·설비·AGV·task 보기 | O | O | O | O |
+| 정지 권고·경보 확인 | | O | O | O |
+| task 수동 재배정 | | | O | O |
+| 투입 계획 업로드·발행 | | | O | O |
+| 변경 이력(감사 로그) 보기 | | | O | O |
+| 기준정보 업로드 | | | | O |
+| 사용자 만들기·역할 바꾸기 | | | | O |
+
+- **누구인가:** VIEWER = 보기만 하는 사람(방문자, 타 부서). OPERATOR = 현장 관제 요원. MANAGER = 생산 관리자. ADMIN = 시스템 관리자.
+- **테스트 계정:** 역할마다 하나씩 (`viewer1`, `operator1`, `manager1`, `admin1`). 비밀번호는 `.env`에만 두고 커밋하지 않는다.
+- **거부 응답:** 로그인 안 함 = 401, 권한 없음 = 403. 둘 다 6장의 오류 형식으로 보낸다.
+- **감사 로그:** 재배정, 권고 확인, 계획 발행, 기준정보 반영, 역할 변경은 누가·언제·무엇을 남긴다.
+- **SMWP:** 설비 쓰기는 SMWP의 자체 권한을 따른다. OnTrack 권한과 연동하지 않는다.
+
+## 6. 오류 응답과 미정 사항
+
+REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보낸다 (AGENTS.md §5). `errors`는 입력 검증에서만 채운다.
+
+```json
+{"status":400,"code":"PLAN_INVALID","message":"투입 계획에 틀린 행이 2개 있습니다","errors":[{"row":3,"field":"spec","reason":"없는 사양 S9"}],"ts":"2026-11-16T10:15:30+09:00"}
+```
+
+| code | status | 언제 |
+| --- | --- | --- |
+| `UNAUTHENTICATED` | 401 | 로그인 안 함 |
+| `FORBIDDEN` | 403 | 역할 권한 없음 |
+| `NOT_FOUND` | 404 | 없는 설비·AGV·task·계획 |
+| `PLAN_INVALID` | 400 | 투입 계획 검증 실패 |
+| `MASTER_DATA_INVALID` | 400 | 기준정보 검증 실패 (없는 노드를 가리키는 간선 등) |
+| `CONFLICT` | 409 | 이미 발행된 계획 재발행, 완료된 task 재배정 |
+
+**미정·확인 필요**
+
+- [ ] T3-6 브랜치의 `Role`은 `ADMIN`/`USER` 2개다. 이 문서의 4개로 바꿔야 한다 (조성원).
+- [ ] AGV 게이트웨이(Node-RED)가 VDA 5050 메시지를 그대로 중계만 할지, OnTrack용으로 바꿔 다시 보낼지 정해야 한다. 이 문서는 중계만 한다고 보고 OnTrack이 `uagv/.../state`를 직접 구독한다.
+- [ ] OPC UA 노드 이름은 기준정보 태그 시트(`OnTrackFactory/...`)를 따른다. 시뮬레이터와 설비 DAS 담당자가 같은 시트를 보는지 확인한다.
+- [ ] `line/{zone_id}/status` 토픽은 이 문서에서 새로 넣었다. 테스트 데이터 문서의 토픽 표에도 더한다.
+- [ ] 브로커 인증(사용자/비밀번호)을 화요일 전에 붙일지 정한다.
