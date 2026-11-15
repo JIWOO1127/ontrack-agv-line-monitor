@@ -11,13 +11,13 @@
 | [0004](0004-database.md) | DB: MySQL vs PostgreSQL | 채택 |
 | [0005](0005-frontend.md) | 프론트엔드: Vue vs React vs 상용 Web SCADA | 채택 |
 | [0006](0006-backend.md) | 백엔드: Spring Boot | 채택 |
-| [0007](0007-flyway.md) | 스키마 관리: Flyway | 제안 |
+| [0007](0007-flyway.md) | 스키마 관리: Flyway | 채택 |
 | [0008](0008-realtime-websocket.md) | 실시간 화면: WebSocket vs SSE | 채택 |
 | [0009](0009-deploy-ci.md) | 배포·CI: Docker, Compose, GitHub Actions | 채택 |
 | [0010](0010-collab-tools.md) | 협업 도구: Jira, Confluence, GitHub | 채택 |
 | [0011](0011-ai-usage.md) | AI 사용 규칙 | 채택 |
 | [0012](0012-mes-if-table.md) | MES 연동: I/F 테이블 | 제안 |
-| [0013](0013-testcontainers.md) | DB 테스트: Testcontainers | 제안 |
+| [0013](0013-testcontainers.md) | DB 테스트: Testcontainers | 채택 |
 | [0014](0014-observability.md) | 관측: Actuator + Prometheus + Grafana | 제안 |
 | [0015](0015-toxiproxy.md) | 장애 시험: Toxiproxy | 제안 |
 | [0016](0016-k6.md) | 부하 시험: k6 | 제안 |

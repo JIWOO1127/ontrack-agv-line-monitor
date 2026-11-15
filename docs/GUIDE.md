@@ -20,7 +20,7 @@ Docker, CI, Spring Boot, Vue를 처음 써도 따라올 수 있게 썼습니다.
 
 ### 준비물 (한 번만)
 - **Docker Desktop**: 설치 후 실행. 왼쪽 아래에 `Engine running`이 보이면 OK
-- **JDK 21 이상**: `java -version`으로 확인
+- **JDK 21**: `java -version`으로 확인. **25는 안 된다**(Gradle 8.14.3이 JDK 25에서 돌지 않음). 25가 깔려 있으면 지우지 말고 JDK 21을 하나 더 두고 Gradle만 21로 돌린다(8장 표)
 - **Node.js 24**: `node -v`로 확인
 - **Git**: `git --version`으로 확인
 
@@ -247,7 +247,9 @@ git push -u origin feat/T3-12-equipment-list   # 5) 올리기
 | 화면에 `DB: DOWN` | DB가 아직 준비 중. 10초 뒤 "다시 확인". 계속이면 `docker compose ps`로 db가 떠 있는지 확인 |
 | 화면에 `API: 연결 실패` | 백엔드가 안 떠 있음. IntelliJ 실행 상태나 `docker compose logs backend` 확인 |
 | `gradlew` 첫 실행이 오래 걸림 | Gradle을 내려받는 중. 정상 |
-| `JAVA_HOME` 오류 | JDK 21 이상 설치 후 IntelliJ 재시작 |
+| `JAVA_HOME` 오류 | JDK 21 설치 후 IntelliJ 재시작 |
+| `Unsupported class file major version 69`(또는 71), `Incompatible Gradle JVM` | Gradle이 JDK 25 이상으로 돌고 있음. IntelliJ: Settings → Build Tools → Gradle → Gradle JVM → Download JDK → 21(Temurin), 위치는 한글 없는 경로(예: `C:\study\jdks\temurin-21`). 터미널: Gradle 사용자 폴더의 `gradle.properties`에 `org.gradle.java.home=C:/study/jdks/temurin-21` |
+| 테스트에서 `GradleWorkerMain`을 찾을 수 없음(깨진 한글 메시지) | Windows 사용자 폴더 이름에 한글이 있으면 생긴다. Gradle 사용자 폴더를 한글 없는 곳으로: PowerShell `[Environment]::SetEnvironmentVariable("GRADLE_USER_HOME", "C:\study\gradle-home", "User")` 후 터미널·IntelliJ 재시작. IntelliJ의 Gradle user home도 같은 경로로 |
 | `npm ci` 오류 | `node -v`가 24인지 확인. `frontend` 폴더 안에서 실행했는지 확인 |
 | CI만 실패하고 내 PC에서는 됨 | 커밋 안 한 파일이 있는지 `git status` 확인 |
 

@@ -9,28 +9,31 @@
 
 ## 1. 프로젝트 요약
 
-TBD (주제가 정해지면 3줄 이내로 쓴다: 무엇을, 누구를 위해, 데이터가 어디서 어디로 흐르는지)
+OnTrack: 가상 의장공장(기아 PV5 EVO Plant East 기준)의 설비·차량·AGV 상태를 한 화면에 모으고, AGV 운반이 늦어 메인 라인이 멈추기 전에 관제 요원에게 정지를 권고하는 모니터링 시스템.
+설비(PLC·인버터·시뮬레이터) → 설비 DAS(Node-RED) → MQTT → OnTrack(Spring) → DB·WebSocket → Vue 3D 화면. AGV는 VDA 5050으로 같은 브로커에 붙는다.
+계약: `docs/design/interface.md`, 기준정보: 팀 기준정보 시트.
 
 ## 2. 기술 스택과 버전
 
 | 항목 | 버전 | 비고 |
 | --- | --- | --- |
-| Java | TBD | |
-| Spring Boot | TBD | |
-| DB | TBD | Docker 이미지 태그를 고정한다(`latest` 금지) |
-| 프론트엔드 | TBD | |
-| Node.js | TBD | `.nvmrc`에 적는다 |
-| 기타(메시지 브로커, 수집 도구 등) | TBD | |
+| Java | 21 | Gradle 8.14.3은 JDK 25에서 돌지 않는다. JDK 21을 쓴다(`docs/GUIDE.md`) |
+| Spring Boot | 4.1.2 | JdbcTemplate(ADR-0002), Flyway(ADR-0007) |
+| DB | PostgreSQL 17 (`postgres:17`) | Docker 이미지 태그를 고정한다(`latest` 금지) |
+| 프론트엔드 | Vue 3.5 + Vite 8 | |
+| Node.js | 24 | `.nvmrc`에 적는다 |
+| 메시지 브로커 | Mosquitto 2.0 (`eclipse-mosquitto:2.0.22`) | `infra/mosquitto/mosquitto.conf` |
+| 수집·시험 도구 | Node-RED(설비 DAS), Python 3.11(시뮬레이터·재생기) | |
 
 새 라이브러리를 추가하려면 PR 설명에 이유를 적는다. 비슷한 라이브러리가 이미 있으면 그것을 쓴다.
 
 ## 3. 자주 쓰는 명령
 
 ```bash
-# TBD: 구조가 정해지면 실제 명령으로 바꾼다
-docker compose up -d     # 인프라 실행
-./gradlew test           # 백엔드 테스트
-npm ci && npm run test   # 프론트엔드 테스트
+docker compose up -d                              # DB + MQTT 브로커
+cd backend && ./gradlew test                      # 백엔드 테스트 (Windows: .\gradlew.bat test)
+cd frontend && npm ci && npx vitest run           # 프론트엔드 테스트
+python -m unittest discover -s tools/replay -v    # 재생기 테스트
 ```
 
 작업을 마쳤다고 말하기 전에 **반드시 관련 테스트를 실행하고 결과를 보고한다.**
@@ -39,19 +42,24 @@ npm ci && npm run test   # 프론트엔드 테스트
 ## 4. 저장소 구조
 
 ```
-TBD: 주제가 정해지면 폴더 구조를 적는다
-
+backend/     Spring Boot (OnTrack 관제 서버)
+frontend/    Vue 화면
+tools/replay/  시험용 MQTT 재생기 (fixture → 브로커)
+infra/       브로커 등 인프라 설정
 docs/        설계 문서, API 명세
+  design/      인터페이스 계약(interface.md), 공유 fixture(fixtures/)
   adr/         기술 결정 기록
+  sdd/         작업별 plan.md·decision.md (T3-8 시범, 규칙화는 별도 PR)
   plan/        진행 중인 큰 작업의 계획 파일 (머지 후 삭제)
 ```
 
 ## 5. 백엔드 규칙 (Spring)
 
-- **패키지는 기능별로 나눈다** (예: `order`, `member`, `common`). TBD: 기능 목록.
+- **패키지는 기능별로 나누고, 그 안에 계층 폴더를 둔다** (11/16 결정). 예: `auth/controller`, `auth/service`, `auth/repository`, `auth/domain`, `auth/dto`. 필요 없는 폴더는 만들지 않는다.
+  기능 목록: `health`, `auth`, `user`, `tracking`(수집·실적), `common`. 새 기능은 기능 명세서 v2의 모듈을 따른다.
 - **계층:** Controller → Service → Repository. 한 칸씩만 호출한다(Controller가 Repository를 직접 부르지 않음).
 - **API 응답:** 엔티티를 그대로 반환하지 않고 DTO로 바꿔서 반환한다.
-- **의존성 주입:** 생성자 주입만 쓴다(`@RequiredArgsConstructor` + `final`). 필드 `@Autowired`는 쓰지 않는다.
+- **의존성 주입:** 생성자 주입만 쓴다(`final` 필드 + 생성자). 필드 `@Autowired`는 쓰지 않는다. Lombok은 쓰지 않는다(의존성에 없음).
 - **트랜잭션:** `@Transactional`은 Service에 붙인다. 읽기 전용이면 `readOnly = true`.
 - **외부 연결:** 인터페이스 뒤에 둔다. 테스트에서는 가짜 구현으로 바꿀 수 있게 한다.
 - **싱글톤 빈의 공유 상태:** 일반 `HashMap`을 쓰지 않는다. `ConcurrentHashMap`을 쓴다.
@@ -69,9 +77,7 @@ docs/        설계 문서, API 명세
 
 ## 7. 도구별 규칙
 
-TBD: 쓰기로 정한 도구만 남긴다.
-
-- **Node-RED를 쓰면:** `flows.json`은 담당자 한 명만 수정한다. 비밀값은 환경 변수(`${DB_PASSWORD}`)로 넣고, `flows_cred.json`은 커밋하지 않는다.
+- **Node-RED (설비 DAS):** `flows.json`은 설비 DAS 담당 한 명만 수정한다. 비밀값은 환경 변수(`${DB_PASSWORD}`)로 넣고, `flows_cred.json`은 커밋하지 않는다.
 
 ## 8. 프론트엔드 규칙
 
@@ -90,17 +96,17 @@ TBD: 쓰기로 정한 도구만 남긴다.
 
 아래 파일은 **변경안만 제시하고, 사람이 확인한 뒤 반영한다.**
 
-- DB 스키마와 마이그레이션 (TBD: 폴더 경로)
+- DB 스키마와 마이그레이션 (`backend/src/main/resources/db/migration/`)
 - `compose.yml`, `.github/` (인프라, CI)
 - `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/` (AI 규칙 자체)
 - `build.gradle`, `package.json`의 의존성
-- 한 명만 수정하기로 정한 파일 (TBD)
+- 한 명만 수정하기로 정한 파일 (Node-RED `flows.json`)
 
 ## 11. 보안·정보 규칙
 
 - **비밀값(비밀번호, 토큰, 키)은 코드와 커밋에 넣지 않는다.** `.env`는 커밋하지 않고, `.env.example`만 커밋한다.
 - **교육 자료 원본, 강의 예제 코드, 회사 내부 정보, 공개 금지 데이터는 AI 대화와 저장소에 넣지 않는다.**
-- **외부 제품명:** 교육용으로 받은 상용 도구의 이름은 README와 문서에 쓰지 않는다(일반 명칭으로 쓴다).
+- **외부 제품명:** 교육용으로 받은 상용 도구의 이름은 README와 문서에 쓰지 않는다(일반 명칭으로 쓴다). 현장 설비 조작 화면은 GitHub에서 "작업자 HMI"로 쓴다(11/16 결정, 강사님께 확인 중).
 - **숫자:** 직접 측정한 값만 쓴다. 측정 방법도 같이 적는다.
 
 ## 12. Git과 PR
@@ -148,7 +154,7 @@ AI가 한 번에 보는 정보가 적고 정확할수록 결과가 좋다. 대�
 | `to-tickets` | 기능을 작업(이슈) 단위로 쪼갤 때 |
 | `tdd` | 기능 구현할 때 |
 
-스킬 파일은 `.claude/skills/`(Claude Code)와 `.agents/skills/`(Codex)에 같은 내용으로 둔다. (TBD: 팀 합의 후 확정)
+스킬 파일은 `.claude/skills/`(Claude Code)와 `.agents/skills/`(Codex)에 같은 내용으로 둔다. 지금 설치된 것은 `grill-me`, `grilling`(PR #6)이고, `to-tickets`, `tdd`는 아직 없다.
 
 ## 14. 완료 기준 (Definition of Done)
 
