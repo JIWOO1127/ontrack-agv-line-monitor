@@ -1,0 +1,45 @@
+# 사용법
+#   개발: docker compose up -d            → DB만 뜬다. 백엔드·프론트는 각자 IDE에서 실행(빠른 수정·재시작).
+#   시연: docker compose --profile app up -d --build → DB + 백엔드 + 프론트 모두 컨테이너로 뜬다.
+# 값은 .env 에서 읽는다(.env.example 참고). .env 가 없으면 아래 기본값(로컬 전용)을 쓴다.
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${DB_NAME:-team3}
+      POSTGRES_USER: ${DB_USER:-team3}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-team3-local-only}
+    ports:
+      - "${DB_PORT:-5433}:5432"   # 로컬에 PostgreSQL(5432)이 이미 있어도 충돌하지 않게 5433
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-team3} -d ${DB_NAME:-team3}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-team3}
+      DB_USER: ${DB_USER:-team3}
+      DB_PASSWORD: ${DB_PASSWORD:-team3-local-only}
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    profiles: ["app"]
+    build: ./frontend
+    ports:
+      - "5173:80"   # 시연 주소: http://localhost:5173
+    depends_on:
+      - backend
+
+volumes:
+  db-data:

@@ -1,0 +1,61 @@
+# ─────────────────────────────────────────────────────────────
+# CI(자동 검사) 설정 파일
+# GitHub가 이 파일을 읽고, 아래 "언제"가 되면 GitHub 서버에서 검사를 돌린다.
+# 팀원이 설치하거나 실행할 것은 없다. 결과는 PR 화면의 ✅ / ❌ 로 본다.
+# 자세한 설명: docs/GUIDE.md 의 "CI" 부분
+# ─────────────────────────────────────────────────────────────
+
+name: CI                         # Actions 탭에 보이는 이름
+
+on:                              # [언제] 검사를 돌릴까
+  pull_request:                  #  - PR을 올리거나, PR 브랜치에 새로 push할 때
+  push:
+    branches: [main]             #  - main에 머지됐을 때
+
+concurrency:                     # 같은 브랜치에 새 push가 오면 이전 검사는 취소 (무료 시간 절약)
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:                            # [무엇을] 검사할까. 아래 3개 작업(job)이 있다
+
+  # ── 작업 1: 백엔드 ──────────────────────────────────────────
+  backend:
+    runs-on: ubuntu-latest       # GitHub가 빌려주는 리눅스 컴퓨터에서 실행
+    defaults:
+      run:
+        working-directory: backend   # 아래 명령은 backend 폴더 안에서 실행
+    steps:                       # 순서대로 실행되는 단계
+      - uses: actions/checkout@v4          # 1) 저장소 코드를 내려받기
+      - uses: actions/setup-java@v4        # 2) Java 21 설치
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle                    #    (라이브러리를 저장해 두고 다음에 재사용 → 빨라짐)
+      - run: chmod +x gradlew && ./gradlew --no-daemon test   # 3) 컴파일 + 테스트 실행
+
+  # ── 작업 2: 프론트엔드 ──────────────────────────────────────
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4          # 1) 코드 내려받기
+      - uses: actions/setup-node@v4        # 2) Node 설치 (버전은 .nvmrc 파일을 따름)
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci                        # 3) 라이브러리 설치 (package-lock.json 그대로)
+      - run: npx oxlint . && npx eslint .  # 4) 코드 규칙 검사 (린트)
+      - run: npx prettier --check src/     # 5) 코드 모양(들여쓰기 등) 검사
+      - run: npx vitest run                # 6) 테스트 실행
+      - run: npm run build                 # 7) 배포용 빌드가 되는지 확인
+
+  # ── 작업 3: Docker ──────────────────────────────────────────
+  docker:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]   # 작업 1, 2가 성공한 뒤에만 실행
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile app build   # Dockerfile로 이미지가 만들어지는지만 확인 (실행은 안 함)

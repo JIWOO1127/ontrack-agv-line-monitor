@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: backend
+  datasource:
+    # 값은 환경 변수로 받는다. 기본값은 로컬 개발용(compose.yml의 db 서비스).
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/team3}
+    username: ${DB_USER:team3}
+    password: ${DB_PASSWORD:team3-local-only}
+
+server:
+  port: 8080

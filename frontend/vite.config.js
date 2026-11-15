@@ -1,0 +1,21 @@
+import { fileURLToPath, URL } from 'node:url'
+
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import vueDevTools from 'vite-plugin-vue-devtools'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [vue(), vueDevTools()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  server: {
+    // 개발 중 /api 요청을 로컬 백엔드로 넘긴다 (CORS 설정 없이 개발 가능).
+    proxy: {
+      '/api': 'http://localhost:8080',
+    },
+  },
+})
