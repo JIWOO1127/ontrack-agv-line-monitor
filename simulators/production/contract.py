@@ -40,12 +40,14 @@ def to_message(event, start, msg_id=None, ts=None):
     if isinstance(event, EquipStatus):
         return PREFIX + f"equip/{event.equip_id}/status", {
             **head, "equip_id": event.equip_id, "state": event.state, "current_body_no": event.current_body_no,
-            "alarm_code": None, "source": "OPC_UA"}
+            "alarm_code": event.alarm_code, "source": "OPC_UA"}
     if isinstance(event, EquipEvent):
         body = {**head, "equip_id": event.equip_id, "event_type": event.event_type}
         if event.event_type == "JUDGMENT":
             body.update(body_no=event.body_no, result=event.result, ng_code=event.ng_code)
-        else:  # KIT_CONSUMED: 계약에는 필드가 정해져 있지 않다 → 추가 필드(허용). T3-18 정할 것
+        elif event.event_type == "KIT_CONSUMED":  # 계약에 필드가 정해져 있지 않다 → 추가 필드(허용). 확정 필요
             body.update(body_no=event.body_no, kit_code=event.kit_code, stock=event.stock)
+        else:  # FAULT(alarm_code) | RECOVER — 계약에 필드가 정해져 있지 않다. 확정 필요
+            body["alarm_code"] = event.alarm_code
         return PREFIX + f"equip/{event.equip_id}/event", body
     raise TypeError(f"모르는 사건 {event!r}")

@@ -39,17 +39,19 @@ class LineStatus:           # line/{zone_id}/status
 class EquipStatus:          # equip/{equip_id}/status
     t: float
     equip_id: str
-    state: str              # RUN | IDLE
+    state: str              # RUN | IDLE | FAULT
     current_body_no: str | None = None
+    alarm_code: str | None = None   # 고장이면 채운다
 
 
 @dataclass(frozen=True)
 class EquipEvent:           # equip/{equip_id}/event
     t: float
     equip_id: str
-    event_type: str         # JUDGMENT | KIT_CONSUMED
+    event_type: str         # JUDGMENT | KIT_CONSUMED | FAULT | RECOVER
     body_no: str | None = None
     result: str | None = None
     ng_code: str | None = None
     kit_code: str | None = None
     stock: int | None = None
+    alarm_code: str | None = None   # FAULT

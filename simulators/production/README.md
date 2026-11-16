@@ -1,8 +1,8 @@
-# 생산 시뮬레이터 (T3-18) — 코어(P1)
+# 생산 시뮬레이터 (T3-18) — 코어(P1) + MQTT 실행부 + 고장·결품(S14)
 
 투입 계획대로 차를 한 대씩 넣어 `IN → M1~M5 → BF → 셀 → Q1~Q3 → OUT` 으로 흘리고, 셀·검사에서 판정(OK/NG)을 낸다. 실제 공장 설비를 대신한다. 근거: `docs/plan/T3-18.md` §2, `docs/design/interface.md` §3.1·3.3~3.5.
 
-**지금 되는 것은 코어뿐이다(계획서 P1).** OPC UA 출력(P2)과 MQTT 구독(`plan/released`, `fms/task`)은 아직 없다. 시험은 `--dry-run` 과 단위 테스트로 한다.
+**코어(계획서 P1), MQTT 실행부, 고장·결품(S14)이 된다.** OPC UA 출력(P2)은 아직 없다. 설비 DAS(T3-9)가 없는 동안 이 프로그램이 `vehicle/event`·`equip`·`line` 메시지를 MQTT 로 직접 내는 **통합 시험용 임시 출력**이다(실행할 때 경고를 남긴다). 통합 시험에서는 재생기를 같이 돌리지 않는다.
 
 ## 실행
 
@@ -11,6 +11,8 @@ Python 3.11 이상.
 ```bash
 cd simulators
 python -m production --dry-run --spec CARGO --qty 2       # 브로커 없이 흐름과 "DAS 가 만들 메시지"를 출력
+python -m production --host localhost --port 1883           # MQTT 실행: plan/released·fms/task 를 받고 계약 메시지를 낸다
+python -m production --host localhost --port 1883 --fault S2-EQ1@120+300   # 고장 시연
 python -m unittest discover -s . -v                        # 시험 (저장소 루트에서는 -s simulators)
 ```
 
@@ -19,7 +21,9 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 | `--spec`, `--qty` | CARGO·PASSENGER·WAV·CHASSIS, 대수 |
 | `--seed` | 같은 seed 면 같은 결과 |
 | `--ng-rate` | 판정(셀·Q1~Q3)이 NG 일 확률 0~1. 기본 0 |
-| `--pickup-delay`, `--transit` | 가짜 AGV 가 BF 에서 싣기까지, 내려놓기까지 걸리는 초 |
+| `--pickup-delay`, `--transit` | (dry-run) 가짜 AGV 가 BF 에서 싣기까지, 내려놓기까지 걸리는 초 |
+| `--host`, `--port`, `--time-scale` | MQTT 실행: 브로커(기본 `localhost:1883`), 공정 시간 배속(설비 상태 재전송과 메시지 `ts` 는 실제 시각 그대로) |
+| `--fault`, `--supply`, `--stock`, `--enforce-stock` | 고장·결품 시연(위) |
 
 ## 규칙 (값은 모두 기준정보)
 
@@ -34,7 +38,10 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
   - `agv_delivered(body_no, zone)`: 셀(CHASSIS 는 Q1)에 내림 → 그 공정이 `ARRIVE`·`START`.
   - 셀 판정이 OK 로 끝난 차는 AGV 가 실어 갈 때까지 셀에 그대로 있다.
   - 내릴 공정(Q1 등)이 이미 차 있으면 거절하지 않고 **입구에서 기다렸다가 자리가 나면 들어간다.** FMS 는 다음 공정의 점유를 모른 채 셀 판정 OK 만으로 두 번째 구간을 내보내므로, 두 번째 구간이 겹치면 실제로 생기는 일이다(FMS·실제 AGV 통합 시험에서 발견). 이때 AGV 는 FMS 에 이미 `COMPLETED` 로 보고된 뒤라 쉬는 것으로 보이지만, 현실에서는 내려놓을 때까지 대기해야 한다 → FMS 에 "다음 공정 가득" 입력이 없는 한계로 남긴다.
-- **키트**: 셀 시작 때 `per_vehicle` 개를 쓰고 `equip/{장비}/event` `KIT_CONSUMED` 를 낸다. **재고가 0 이어도 멈추지 않는다**(부품 AGV 공급이 FMS 쪽에 아직 없다).
+- **키트**: 셀 시작 때 `per_vehicle` 개를 쓰고 `equip/{장비}/event` `KIT_CONSUMED` 를 낸다. 기본은 **재고가 0 이어도 멈추지 않는다**(부품 AGV 공급이 FMS 쪽에 아직 없다).
+- **결품(`--enforce-stock`)**: 켜면 재고가 없는 셀은 `ARRIVE` 만 하고 `START` 하지 못한 채 키트가 공급될 때까지 기다린다(NG 재작업은 키트를 다시 쓰지 않는다). 공급은 `--supply S2:KIT-S2@600+5` 처럼 시연 옵션으로 한다. 처음 재고는 `--stock S2:KIT-S2=0`. S4 의 패신저·WAV 는 기준정보상 재고 0 으로 시작하므로 공급이 없으면 계속 기다린다.
+- **고장(`--fault S2-EQ1@120+300`)**: 설비가 `FAULT` 가 되면 `equip/{장비}/event` `FAULT`(`alarm_code`)와 `equip/{장비}/status` `FAULT` 가 나가고, 그 공정은 복구될 때까지 작업 시간이 멈췄다가 남은 시간만큼 이어진다(`RECOVER` 이벤트). 메인 라인(M1~M5) 고장은 `line/{구역}/status` 를 `STOP`(사유 "설비")으로 낸다. FMS 는 셀 장비 ID 앞부분(`S2-EQ1` → S2)으로 셀을 알아, 고장 난 기본 셀 대신 넘침 셀로 돌린다(`REASSIGN_CELL_FAULT`).
+- **라인 상태**: `line/{구역}/status` 는 BF(점유 칸 수)와 M1~M5 를 낸다.
 - **S1 셀**: 실물 PLC 연결(11/17) 전이라 시뮬레이터가 `S1-PLC1` 상태도 대신 낸다(계획서 §2.3).
 
 ## 코드
@@ -44,6 +51,8 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 | `factory.py` | 코어. `tick(dt)`(가짜 시계), `apply_plan`, `agv_picked_up`, `agv_delivered`, `drain()` |
 | `events.py` | 코어가 내는 사건(도메인). MQTT·OPC UA 를 모른다 |
 | `contract.py` | 사건 → 계약 메시지(`vehicle/event`, `line/*/status`, `equip/*/status`·`event`). 설비 DAS 가 만들 모양을 보여 주는 용도 |
+| `node.py`, `app.py` | MQTT 메시지 처리(판단)와 paho 연결. `plan/released`·`fms/task` 구독, 설비·라인 상태 1초 재전송 |
+| `options.py` | 고장·공급·재고 시연 옵션 |
 | `dryrun.py` | 브로커 없이 코어와 가짜 AGV 를 돌리는 도구 |
 
 ## 시험할 때 주의
@@ -54,8 +63,8 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 
 | 항목 | 상태 |
 |---|---|
-| OPC UA 서버(P2) | 없음. 노드 이름(`OnTrackFactory/...`)을 서지우님과 확정해야 한다 |
-| `plan/released`·`fms/task` 구독 | 없음. `fms/task` 의 `TO_DROPOFF`(실음)·`COMPLETED`(내림)로 위 두 호출을 하게 연결할 예정(plan §6.2 A안, interface.md §2 구독자 표에 추가 필요) |
-| NG·고장 확률 값 | 기준정보에 값이 없다. `--ng-rate` 로 시험하고, 고장(FAULT·RECOVER) 주입(S14)은 아직 |
-| 결품(키트 0 이면 셀 정지) | 아직 |
-| `KIT_CONSUMED` 필드 | 계약에 필드가 없어 `body_no`, `kit_code`, `stock` 을 추가 필드로 넣었다. 확정 필요 |
+| OPC UA 서버(P2) | 없음. 노드 이름(`OnTrackFactory/...`)을 서지우님과 확정해야 한다. 생기면 MQTT 직접 출력은 임시 모드로 내려간다 |
+| `plan/released`·`fms/task` 구독 | 됨. `TO_DROPOFF`(실음)·`COMPLETED`(내림)로 위 두 호출을 한다(plan §6.2 A안). `interface.md` §2 구독자 표에 "생산 시뮬레이터" 를 더하는 PR 이 필요하다 |
+| NG·고장 확률 값 | 기준정보에 값이 없다. NG 는 `--ng-rate`, 고장은 `--fault` 예약으로만(확률로 자동 고장은 없다) |
+| 키트 공급 | FMS 에 부품 공급 작업(S07)이 없어 `--supply` 로만 한다 |
+| `KIT_CONSUMED`·`FAULT`·`RECOVER` 필드 | 계약에 필드가 없어 `KIT_CONSUMED` 는 `body_no`, `kit_code`, `stock`, `FAULT` 는 `alarm_code`(값은 임시로 `EQ_FAULT`)를 추가 필드로 넣었다. 고장 시 `line/{M구역}/status STOP` 도 계약에 없다. 확정 필요 |

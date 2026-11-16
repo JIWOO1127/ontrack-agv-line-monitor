@@ -3,6 +3,7 @@
   cd simulators
   python -m production --dry-run --spec CARGO --qty 2          # 코어만(브로커 없음)
   python -m production --host localhost --port 1883            # MQTT: plan/released·fms/task 를 받고 계약 메시지를 낸다
+  python -m production ... --fault S2-EQ1@120+300              # 고장 시연(120초에 고장, 300초 뒤 복구). 옵션 설명은 --help
 """
 import argparse
 import logging
@@ -13,7 +14,7 @@ import threading
 from datetime import datetime
 
 from common import masterdata
-from production import dryrun
+from production import dryrun, options
 from production.contract import KST
 from production.factory import Factory
 from production.node import ProductionNode
@@ -34,6 +35,7 @@ def main(argv=None):
     p.add_argument("--pickup-delay", type=float, default=20.0, help="(dry-run 가짜 AGV) 도착 후 싣기까지 초")
     p.add_argument("--transit", type=float, default=30.0, help="(dry-run 가짜 AGV) 싣고 내려놓기까지 초")
     p.add_argument("-v", "--verbose", action="store_true")
+    options.add_arguments(p)
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
@@ -42,7 +44,11 @@ def main(argv=None):
         return 0 if done == a.qty else 1
     from production.app import ProductionRunner  # paho-mqtt 는 실행할 때만 필요
     master = masterdata.load(a.master_data)
-    factory = Factory(master, datetime.now(KST), seed=a.seed, ng_rate=a.ng_rate)
+    factory = Factory(master, datetime.now(KST), seed=a.seed, ng_rate=a.ng_rate, enforce_stock=a.enforce_stock)
+    try:
+        options.schedule(factory, a.fault, a.supply, a.stock)
+    except ValueError as e:
+        p.error(str(e))
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

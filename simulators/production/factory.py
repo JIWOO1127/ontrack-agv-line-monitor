@@ -29,7 +29,8 @@ class Body:
 
 
 class Factory:
-    def __init__(self, master: MasterData, start: datetime, seed=0, ng_rate=0.0, rng=None, takt_sec=None):
+    def __init__(self, master: MasterData, start: datetime, seed=0, ng_rate=0.0, rng=None, takt_sec=None,
+                 enforce_stock=False):
         self.m = master
         self.start = start.astimezone(KST)
         self.now = 0.0
@@ -48,6 +49,10 @@ class Factory:
         self.entry_wait = []    # AGV 가 내렸는데 들어갈 자리가 아직 없는 차(AGV 가 기다리는 것으로 본다)
         self.counter = {}       # yymmdd -> 마지막 번호
         self.stock = dict(master.initial_stock)
+        self.enforce_stock = enforce_stock  # 켜면 재고가 없는 셀은 시작하지 못하고 기다린다(결품)
+        self.faults = {}        # equip_id -> alarm_code (지금 고장 난 설비)
+        self._zone_of = {e: z for z, eqs in master.equipment_by_zone.items() for e, _ in eqs}
+        self._schedule = []     # (시각, 순번, 함수) — 시험·시연용 예약(고장·공급)
         self._equip_state = {}
         self._line_state = {}
 
@@ -93,15 +98,67 @@ class Factory:
     def _advance(self, dt):
         self.now += dt
         self.since_register += dt
+        self._run_schedule()
         for body in list(self.bodies.values()):
-            if body.state == "PROCESSING":
+            if body.state == "PROCESSING" and not self._halted(body.zone):  # 고장 난 공정은 시간이 멈춘다
                 body.left -= dt
                 if body.left <= 1e-9:
                     self._finish(body)
+        self._start_waiting_for_kit()
         self._register()
         self._move_downstream_first()
         self._enter_waiting()
         self._line_status()
+
+    # ---- 고장·결품(S14) ----
+    def at(self, t, fn):
+        """시뮬레이션 t 초에 fn() 을 부른다(고장·복구·공급 예약)."""
+        self._schedule.append((float(t), len(self._schedule), fn))
+        self._schedule.sort(key=lambda x: (x[0], x[1]))
+
+    def _run_schedule(self):
+        while self._schedule and self._schedule[0][0] <= self.now + 1e-9:
+            self._schedule.pop(0)[2]()
+
+    def inject_fault(self, equip_id, alarm_code="EQ_FAULT"):
+        """설비가 고장 난다 → FAULT 이벤트·상태, 그 공정은 복구될 때까지 작업 시간이 멈춘다."""
+        if equip_id not in self._zone_of:
+            raise ValueError(f"없는 설비 {equip_id}")
+        if equip_id in self.faults:
+            return False
+        self.faults[equip_id] = alarm_code
+        self.events.append(EquipEvent(self.now, equip_id, "FAULT", alarm_code=alarm_code))
+        self._equip_status(self._zone_of[equip_id])
+        self._line_status()
+        return True
+
+    def recover(self, equip_id):
+        if equip_id not in self.faults:
+            return False
+        del self.faults[equip_id]
+        self.events.append(EquipEvent(self.now, equip_id, "RECOVER"))
+        self._equip_status(self._zone_of[equip_id])
+        self._line_status()
+        return True
+
+    def supply_kit(self, zone, kit_code, qty):
+        """부품 AGV 가 키트를 가져왔다(FMS 에는 아직 공급 작업이 없어 시험에서 직접 넣는다)."""
+        self.stock[(zone, kit_code)] = self.stock.get((zone, kit_code), 0) + int(qty)
+
+    def _halted(self, zone):
+        return any(self._zone_of.get(e) == zone for e in self.faults)
+
+    def _needs_kit(self, body):
+        zone = body.zone
+        kit, per = self.m.kit_per_vehicle.get(body.spec, (None, 0))
+        if not (self.enforce_stock and kit and zone.startswith("S") and body.attempt == 0):
+            return False
+        return self.stock.get((zone, kit), 0) < per
+
+    def _start_waiting_for_kit(self):
+        for body in list(self.bodies.values()):
+            if body.state == "WAIT_KIT" and not self._needs_kit(body):
+                self._start(body)
 
     # ---- 투입 ----
     def _register(self):
@@ -170,6 +227,10 @@ class Factory:
 
     def _start(self, body):
         zone = body.zone
+        if self._needs_kit(body):  # 결품: ARRIVE 는 했지만 키트가 올 때까지 START 하지 못한다
+            body.state = "WAIT_KIT"
+            self._equip_status(zone)
+            return
         body.state = "PROCESSING"
         body.left = self._cycle(zone, body)
         body.attempt += 1
@@ -252,34 +313,50 @@ class Factory:
 
     def _equip_status(self, zone):
         for equip_id, _ in self.m.equipment_by_zone.get(zone, []):
-            body = next((b for b in self.occupancy.get(zone, []) if b.state == "PROCESSING"), None)
-            state = ("RUN", body.body_no) if body else ("IDLE", None)
+            state = self._compute_equip(zone, equip_id)
             if self._equip_state.get(equip_id) != state:
                 self._equip_state[equip_id] = state
-                self.events.append(EquipStatus(self.now, equip_id, state[0], state[1]))
+                self.events.append(EquipStatus(self.now, equip_id, state[0], state[1], state[2]))
 
-    def _line_status(self):
+    def _compute_equip(self, zone, equip_id):
+        body = next((b for b in self.occupancy.get(zone, []) if b.state == "PROCESSING"), None)
+        if equip_id in self.faults:
+            return ("FAULT", body.body_no if body else None, self.faults[equip_id])
+        if body and not self._halted(zone):
+            return ("RUN", body.body_no, None)
+        return ("IDLE", None, None)
+
+    def _line_state_of(self):
+        """라인 구역별 (상태, 점유 칸 수). 설비 고장 = STOP, M5 가 BF 만차로 못 비우면 BLOCKED."""
         occupied = len(self.occupancy.get("BF", []))
         blocked = any(b.state == "READY" for b in self.occupancy.get("M5", [])) and occupied >= self.bf_capacity
-        new = {"BF": ("RUN", occupied), "M5": ("BLOCKED" if blocked else "RUN", None)}
-        for zone, (state, occ) in new.items():
+        new = {"BF": ("RUN", occupied)}
+        for zone in ("M1", "M2", "M3", "M4", "M5"):
+            if self._halted(zone):
+                new[zone] = ("STOP", None)
+            else:
+                new[zone] = ("BLOCKED" if zone == "M5" and blocked else "RUN", None)
+        return new
+
+    def _line_event(self, zone, state, occ):
+        reason = {"BLOCKED": "물류(BF 만차)", "STOP": "설비"}.get(state)
+        return LineStatus(self.now, zone, state, occ, self.bf_capacity if zone == "BF" else None, reason)
+
+    def _line_status(self):
+        for zone, (state, occ) in self._line_state_of().items():
             if self._line_state.get(zone) != (state, occ):
                 self._line_state[zone] = (state, occ)
-                self.events.append(LineStatus(
-                    self.now, zone, state, occ, self.bf_capacity if zone == "BF" else None,
-                    "물류(BF 만차)" if state == "BLOCKED" else None))
+                self.events.append(self._line_event(zone, state, occ))
 
     def status_snapshot(self):
         """지금의 설비·라인 상태. 설비 DAS 처럼 1초마다 마지막 값을 다시 보낼 때 쓴다(없던 설비는 IDLE)."""
         out = []
         for zone in self.m.equipment_by_zone:
             for equip_id, _ in self.m.equipment_by_zone[zone]:
-                state, body = self._equip_state.get(equip_id, ("IDLE", None))
-                out.append(EquipStatus(self.now, equip_id, state, body))
-        for zone in ("BF", "M5"):
-            state, occ = self._line_state.get(zone, ("RUN", 0 if zone == "BF" else None))
-            out.append(LineStatus(self.now, zone, state, occ, self.bf_capacity if zone == "BF" else None,
-                                  "물류(BF 만차)" if state == "BLOCKED" else None))
+                state, body, alarm = self._equip_state.get(equip_id, ("IDLE", None, None))
+                out.append(EquipStatus(self.now, equip_id, state, body, alarm))
+        for zone, (state, occ) in self._line_state_of().items():
+            out.append(self._line_event(zone, state, occ))
         return out
 
     def _clock(self):
