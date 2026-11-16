@@ -37,6 +37,21 @@ class AgvSpec:
     speed_loaded_mps: float
 
 
+@dataclass(frozen=True)
+class Zone:
+    zone_id: str
+    zone_type: str
+    seq: int | None
+    cycle_sec: float | None  # 시트에 숫자가 없으면(IN·BF·OUT·S4 의 "사양별 셀과 같음") None
+
+
+@dataclass(frozen=True)
+class Spec:
+    spec_code: str
+    default_cell: str | None  # "없음" 이면 None (CHASSIS)
+    overflow_cell: str | None
+
+
 @dataclass
 class MasterData:
     agvs: list
@@ -44,6 +59,11 @@ class MasterData:
     stations: dict
     edge_length: dict = field(default_factory=dict)  # (from, to) -> m, 양방향 모두 들어 있다
     settings: dict = field(default_factory=dict)  # 운영 기준 시트 item -> value
+    zones: dict = field(default_factory=dict)  # zone_id -> Zone (생산 시뮬레이터)
+    specs: dict = field(default_factory=dict)  # spec_code -> Spec
+    equipment_by_zone: dict = field(default_factory=dict)  # zone_id -> [(equip_id, material)] 시트 순서
+    kit_per_vehicle: dict = field(default_factory=dict)  # spec_code -> (kit_code, 대수당 개수)
+    initial_stock: dict = field(default_factory=dict)  # (zone_id, kit_code) -> 처음 재고
 
     def setting(self, item: str, default=None):
         return self.settings.get(item, default)
@@ -86,4 +106,21 @@ def load(directory=None) -> MasterData:
         st = stations.get(a.home_station)
         if st is None or st.node_id not in nodes:
             raise ValueError(f"{a.agv_id}: 대기 스테이션 {a.home_station} 의 노드를 모른다")
-    return MasterData(agvs, nodes, stations, edge_length, settings)
+    zones = {}
+    for r in _rows(d, "zones.json"):
+        cycle = r.get("cycle_sec")
+        zones[r["zone_id"]] = Zone(r["zone_id"], r["zone_type"], r.get("seq"),
+                                   float(cycle) if isinstance(cycle, (int, float)) else None)
+    specs = {}
+    for r in _rows(d, "specs.json"):
+        cell = r["default_cell"]
+        over = r["overflow_cell"]
+        specs[r["spec_code"]] = Spec(r["spec_code"], None if cell == "없음" else cell,
+                                     None if over == "없음" else over)
+    equipment_by_zone = {}
+    for r in _rows(d, "equipment.json"):
+        equipment_by_zone.setdefault(r["zone_id"], []).append((r["equip_id"], r.get("material")))
+    kit_per_vehicle = {r["spec_code"]: (r["kit_code"], int(r["per_vehicle"])) for r in _rows(d, "kits.json")}
+    initial_stock = {(r["zone_id"], r["kit_code"]): int(r["init_stock"]) for r in _rows(d, "inventory_policy.json")}
+    return MasterData(agvs, nodes, stations, edge_length, settings, zones, specs, equipment_by_zone,
+                      kit_per_vehicle, initial_stock)
