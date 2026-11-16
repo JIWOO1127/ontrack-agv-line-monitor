@@ -1,6 +1,6 @@
 # 투입 계획 저장·목록 (T3-11, S01·M10)
 
-- 상태: **초안 (11/16)**. V4 표는 사람 리뷰 전 변경안이다(AGENTS.md §6·§10).
+- 상태: **초안 (11/16)**. V4 표는 PM 리뷰·승인(11/16) 뒤 Flyway V4로 옮겼다(AGENTS.md §6·§10).
 - 범위: 검증을 통과한 계획의 저장, 같은 파일·같은 `plan_id` 처리, `GET /api/plans` 목록. CSV 파서·검증기, 컨트롤러, MQTT 발행은 다른 담당이다.
 - 상위 문서: `docs/api/plans.md`(API 초안), `docs/design/interface.md` §3.6·§4·§5·§6.
 - 표시: **[계약]** = interface.md에 있음, **[PM]** = PM이 정함, **[제안]** = 팀 확인 필요.
@@ -9,7 +9,7 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `docs/design/plan-schema.sql` | V4 변경안. 리뷰 뒤 `db/migration/V4__create_production_plan.sql`로 옮긴다 |
+| `backend/src/main/resources/db/migration/V4__create_production_plan.sql` | Flyway V4. 승인된 변경안(예전 `docs/design/plan-schema.sql`)을 그대로 옮겼다 |
 | `plan/domain/ValidatedPlan`, `PlanLine`, `Priority` | 검증기 → 저장 서비스로 넘기는 공유 타입. 검증기 테스트에 맞춘 모양 |
 | `plan/domain/StoredPlan`, `PlanStatus`, `FileHash` | 저장된 계획, 상태, 파일 해시 |
 | `plan/repository/PlanRepository`, `JdbcPlanRepository` | 표 읽기·쓰기 |
@@ -81,7 +81,7 @@
 
 ## 4. 시험
 
-`PlanStorePostgresTest`: Testcontainers PostgreSQL 17에 V1·V2(Flyway)와 이 V4 변경안을 반영하고, `@Transactional` 프록시를 거쳐 확인한다. Docker가 없으면 건너뛰고, CI에서는 항상 돈다.
+`PlanStorePostgresTest`: Testcontainers PostgreSQL 17에 Flyway V1~V4를 반영하고, `@Transactional` 프록시를 거쳐 확인한다. Docker가 없으면 건너뛰고, CI에서는 항상 돈다.
 
 | 경우 | 테스트 |
 | --- | --- |

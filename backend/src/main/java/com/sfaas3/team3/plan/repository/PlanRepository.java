@@ -5,10 +5,10 @@ import com.sfaas3.team3.plan.domain.StoredPlan;
 import java.util.List;
 import java.util.Optional;
 
-/** 투입 계획 표(production_plan, production_plan_item; docs/design/plan-schema.sql). 트랜잭션은 Service가 연다. */
+/** 투입 계획 표(production_plan, production_plan_item; db/migration/V4__create_production_plan.sql). 트랜잭션은 Service가 연다. */
 public interface PlanRepository {
 
-    /** 리뷰 후 V4를 적용한 DB에서 두 계획 표를 조회할 수 있는지 확인한다. */
+    /** Flyway V4를 반영한 DB에서 두 계획 표를 조회할 수 있는지 확인한다. */
     boolean hasPlanTables();
 
     /**

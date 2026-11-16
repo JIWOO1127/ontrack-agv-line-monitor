@@ -7,7 +7,7 @@
 
 ## 0. 서버 모드 사용 조건
 
-업로드·목록·발행 API를 구현했다. 서버 모드로 시험하려면 [V4 SQL 변경안](../design/plan-schema.sql)을 리뷰 후 시험 DB에 반영해야 한다. V4 적용 전 저장·조회·발행은 `501 NOT_IMPLEMENTED`이고, 잘못된 CSV는 먼저 `400 PLAN_INVALID`를 반환한다.
+업로드·목록·발행 API를 구현했다. 계획 표는 Flyway V4(`backend/src/main/resources/db/migration/V4__create_production_plan.sql`)로 서버가 시작할 때 반영된다. 반영 조건은 `docs/api/plans.md` §5.1에 있다. V4가 반영되지 않은 DB(Flyway를 끈 경우 등)에서는 저장·조회·발행이 `501 NOT_IMPLEMENTED`이고, 잘못된 CSV는 먼저 `400 PLAN_INVALID`를 반환한다.
 
 ## 1. 공통
 

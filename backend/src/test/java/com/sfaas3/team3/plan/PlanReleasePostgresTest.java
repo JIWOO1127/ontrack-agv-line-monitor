@@ -23,8 +23,6 @@ import com.sfaas3.team3.tracking.support.MutableClock;
 import com.sfaas3.team3.tracking.support.RequiresDocker;
 import com.sfaas3.team3.tracking.support.TrackingDb;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.sql.Connection;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
@@ -41,10 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.testcontainers.junit.jupiter.Container;
@@ -54,7 +50,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 투입 계획 발행 (POST /api/plans/{plan_id}/releases의 서비스) — 실제 PostgreSQL 17 + V4 변경안 + 가짜 MQTT 발행기.
+ * 투입 계획 발행 (POST /api/plans/{plan_id}/releases의 서비스) — 실제 PostgreSQL 17 + Flyway V1~V4 + 가짜 MQTT 발행기.
  * 서비스는 @Transactional 프록시를 거쳐 부른다(실패 시 롤백, 동시 발행 확인).
  */
 @Testcontainers
@@ -82,10 +78,7 @@ class PlanReleasePostgresTest {
     @BeforeAll
     static void migrate() throws Exception {
         jdbc = TrackingDb.migrate(PG);
-        dataSource = jdbc.getDataSource();
-        try (Connection c = dataSource.getConnection()) {
-            ScriptUtils.executeSqlScript(c, new FileSystemResource(Path.of("../docs/design/plan-schema.sql")));
-        }
+        dataSource = jdbc.getDataSource(); // 계획 표는 Flyway V4가 만든다
     }
 
     @BeforeEach

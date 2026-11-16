@@ -91,4 +91,4 @@
 | PUBACK 시간 초과 → VALIDATED, 재시도는 같은 `msg_id`·version | `…PUBACK_시간_초과는_…` |
 | 실제 Mosquitto 2.0.22: retained 수신, 별도 client_id로 구독 연결 유지, 연결 없음 `NOT_SENT`, 브로커 정지(pause) 시 `UNCONFIRMED` | `PahoMessagePublisherTest` |
 
-서비스 시험은 가짜 발행기(`plan/support/FakeMessagePublisher`)와 Testcontainers PostgreSQL 17(V1·V2 + V4 변경안)을 쓴다. Docker가 없으면 건너뛰고 CI에서는 항상 돈다.
+서비스 시험은 가짜 발행기(`plan/support/FakeMessagePublisher`)와 Testcontainers PostgreSQL 17(Flyway V1~V4)을 쓴다. Docker가 없으면 건너뛰고 CI에서는 항상 돈다.

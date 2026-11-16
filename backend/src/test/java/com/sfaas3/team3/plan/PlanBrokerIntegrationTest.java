@@ -22,7 +22,6 @@ import com.sfaas3.team3.tracking.support.TrackingDb;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalTime;
@@ -40,10 +39,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -83,10 +80,7 @@ class PlanBrokerIntegrationTest {
         try (PostgreSQLContainer pg = TrackingDb.container()) {
             pg.start();
             JdbcTemplate jdbc = TrackingDb.migrate(pg);
-            DataSource ds = jdbc.getDataSource();
-            try (Connection c = ds.getConnection()) {
-                ScriptUtils.executeSqlScript(c, new FileSystemResource(Path.of("../docs/design/plan-schema.sql")));
-            }
+            DataSource ds = jdbc.getDataSource(); // 계획 표는 Flyway V4가 만든다
             Tx.dataSource = ds;
 
             try (PahoMessagePublisher publisher = new PahoMessagePublisher(brokerUrl, "ontrack-pub-it",

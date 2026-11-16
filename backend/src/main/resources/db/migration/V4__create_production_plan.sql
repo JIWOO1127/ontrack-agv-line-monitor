@@ -1,5 +1,5 @@
--- T3-11 투입 계획(S01·M10) 표 — Flyway V4 변경안 (사람 리뷰 전, AGENTS.md §6·§10)
--- 리뷰가 끝나면 backend/src/main/resources/db/migration/V4__create_production_plan.sql로 옮긴다.
+-- T3-11 투입 계획(S01·M10) 표 — Flyway V4 (PM 리뷰·승인 11/16, AGENTS.md §6·§10)
+-- 승인된 변경안(docs/design/plan-schema.sql)을 그대로 옮겼다. 바꿀 내용은 새 마이그레이션(V5~)으로 더한다.
 -- V3은 M9 경보(PR #24)가 쓴다. 이 파일은 V1(users)만 참조하고 V3에 기대지 않는다.
 -- 설명: docs/design/plan-store.md
 --

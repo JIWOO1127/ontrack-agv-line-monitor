@@ -1,6 +1,6 @@
 # 투입 계획 업로드·발행 API (S01·M10) — 초안
 
-- 상태: **투입 계획 API 구현 및 V4 스키마 리뷰용**. 아래 제안 표시는 구현에서 채택한 동작 중 팀 확인이 필요한 항목이다.
+- 상태: **투입 계획 API 구현, V4 스키마는 Flyway로 반영(PM 승인 11/16)**. 아래 제안 표시는 구현에서 채택한 동작 중 팀 확인이 필요한 항목이다.
 - 계약 원본: `docs/design/interface.md` §3.6(`plan/released`)·§4(REST·검증 규칙)·§5(권한)·§6(오류). 이 문서는 그 상세다.
 - 화면: 화면 설계서 §5 투입 계획(`/plans`), 프론트 PR #20(`frontend/src/api/plans.js`, `mappers.js`).
 - 작업: Jira T3-11, Confluence 「투입 계획 업로드·발행」(PM 진행 순서).
@@ -26,7 +26,7 @@
 | POST | `/api/plans/{plan_id}/releases` | 본문 없음 | `200` + 계획 1건 **[제안]** | 이미 발행함 `409 CONFLICT` **[PM·계약 §6]**, 없는 계획 `404 NOT_FOUND` **[계약 §6]**, MQTT 발행 실패 `503` **[제안]** |
 
 - **진행률은 이번 통합에서 뺀다 [PM].** `GET /api/plans`는 `released`(투입 대수)와 `done`(완료 대수)를 보내지 않는다. 화면 설계서 §5의 "계획별 상태와 진행률" 중 진행률은 나중에 한다.
-- V4 적용 전에는 저장·목록·발행 요청에 `501 NOT_IMPLEMENTED`를 반환한다. 업로드 데이터가 유효하지 않으면 저장소를 조회하기 전에 `400 PLAN_INVALID`를 반환한다.
+- 계획 표(V4)가 없는 DB에서는 저장·목록·발행 요청에 `501 NOT_IMPLEMENTED`를 반환한다(조건은 §5.1). 업로드 데이터가 유효하지 않으면 저장소를 조회하기 전에 `400 PLAN_INVALID`를 반환한다.
 
 ## 2. CSV 형식과 검증
 
@@ -222,11 +222,26 @@ PLAN-261116-01,2,CHASSIS,1,09:26:00,긴급,샤시캡은 셀 없이 BF → Q1
 - `ontrack.tracking.enabled=false`이면 MQTT 연결이 없다. 이때 발행은 `503`이다 **[제안]**.
 - retained는 토픽당 마지막 메시지 하나만 남는다. 계획을 둘 이상 발행하면 나중에 접속한 구독자는 **마지막 계획만** 받는다.
 
-## 5. 저장 (참고: V4 마이그레이션 변경안 대상)
+## 5. 저장 (Flyway V4)
 
-- V3은 M9(경보)가 쓴다. 계획 표는 [V4 SQL 변경안](../design/plan-schema.sql)으로 준비했고, 사람이 리뷰한 뒤 반영한다(AGENTS.md §6·§10).
+- V3은 M9(경보)가 쓴다. 계획 표는 [V4__create_production_plan.sql](../../backend/src/main/resources/db/migration/V4__create_production_plan.sql)이다. PM이 변경안(`docs/design/plan-schema.sql`)을 리뷰·승인했고(11/16), 내용을 바꾸지 않고 옮겼다(AGENTS.md §6·§10). 바꿀 내용은 새 마이그레이션(V5~)으로 더한다.
 - 계획에는 `UNIQUE(plan_id)`와 `UNIQUE(file_hash)`, 계획 행에는 `UNIQUE(plan_id, seq)`와 `UNIQUE(plan_id, row_no)`를 둔다.
 - 발행은 감사 로그 대상이다(`interface.md` §5). 감사 로그 표가 아직 없으므로 로그로만 남긴다 **[제안]**.
+
+### 5.1 V4가 반영되는 조건
+
+V4는 OnTrack 서버가 시작할 때 Spring Boot의 Flyway가 반영한다. 사람이 SQL을 직접 실행하지 않는다.
+
+| 조건 | 결과 |
+| --- | --- |
+| `spring.flyway.enabled`가 켜져 있다(기본값 켜짐. `src/test/resources`의 테스트 기본값만 꺼져 있다) | 꺼져 있으면 V4가 반영되지 않고, 계획 API는 `501 NOT_IMPLEMENTED`다 |
+| 서버가 붙는 DB(`DB_URL`, 기본 `compose.yml`의 db)가 비어 있다 | V1~V4를 차례로 반영한다 |
+| 서버가 붙는 DB에 V1~V3이 이미 반영되어 있다(`flyway_schema_history`) | V4만 더한다. 기존 데이터는 그대로다 |
+| V4까지 반영된 DB로 다시 시작한다 | 아무것도 반영하지 않는다 |
+| 예전 변경안(`plan-schema.sql`)을 같은 DB에 손으로 실행해 `production_plan`이 이미 있다 | V4가 `relation already exists`로 실패하고 서버가 뜨지 않는다. 그 DB의 두 계획 표를 지운 뒤 다시 시작한다(지우기 전에 담당자와 확인) |
+
+- 반영 확인: `SELECT version FROM flyway_schema_history ORDER BY installed_rank;`에 `4`가 있어야 한다.
+- 검증: 일회용 PostgreSQL 17(Testcontainers)에서 빈 DB와 V1~V3 DB 두 경우를 확인한다(`PlanMigrationPostgresTest`). V4 뒤 HTTP 흐름(업로드 201, 같은 파일 200, 목록 200, 발행 200, 재발행 409)은 `PlanApiPostgresTest`가 가짜 MQTT 발행기로 확인한다.
 
 ## 6. 프론트가 확인할 항목
 

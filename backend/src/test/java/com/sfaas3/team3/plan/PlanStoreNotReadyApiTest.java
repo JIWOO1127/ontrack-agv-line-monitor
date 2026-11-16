@@ -24,7 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * 계획 표(V4 변경안)가 반영되기 전의 실제 구성: 저장 단계가 없으므로 검증을 통과해도 201을 돌려주지 않는다.
+ * 계획 표(Flyway V4)가 없는 DB(Flyway를 끈 경우 등)의 구성: 저장 단계가 없으므로 검증을 통과해도 201을 돌려주지 않는다.
  * 검증 실패는 그대로 400 PLAN_INVALID다.
  */
 @SpringBootTest

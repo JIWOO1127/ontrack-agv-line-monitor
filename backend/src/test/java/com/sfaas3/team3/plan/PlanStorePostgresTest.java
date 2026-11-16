@@ -18,8 +18,6 @@ import com.sfaas3.team3.plan.service.PlanStoreService;
 import com.sfaas3.team3.tracking.support.RequiresDocker;
 import com.sfaas3.team3.tracking.support.TrackingDb;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.sql.Connection;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -39,12 +37,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.testcontainers.junit.jupiter.Container;
@@ -52,15 +48,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * 투입 계획 저장·목록 — 일회용 PostgreSQL 17(Testcontainers) + 운영 마이그레이션(V1·V2) + V4 변경안(docs/design/plan-schema.sql).
+ * 투입 계획 저장·목록 — 일회용 PostgreSQL 17(Testcontainers) + 운영 마이그레이션(Flyway V1~V4, V4__create_production_plan.sql).
  * 서비스는 스프링 컨텍스트의 @Transactional 프록시를 거쳐 부른다(롤백·동시성 확인).
  * Docker가 없는 PC에서는 건너뛰고, CI에서는 항상 돈다(@RequiresDocker).
  */
 @Testcontainers
 @RequiresDocker
 class PlanStorePostgresTest {
-
-    static final Path V4_PROPOSAL = Path.of("../docs/design/plan-schema.sql");
 
     @Container
     static final PostgreSQLContainer PG = TrackingDb.container();
@@ -73,10 +67,7 @@ class PlanStorePostgresTest {
     @BeforeAll
     static void migrate() throws Exception {
         jdbc = TrackingDb.migrate(PG);
-        dataSource = jdbc.getDataSource();
-        try (Connection c = dataSource.getConnection()) {
-            ScriptUtils.executeSqlScript(c, new FileSystemResource(V4_PROPOSAL));
-        }
+        dataSource = jdbc.getDataSource(); // 계획 표는 Flyway V4가 만든다
         operatorId = jdbc.queryForObject(
                 "INSERT INTO users (employee_no, password_hash, name, role) VALUES ('00000101', 'x', '관제', 'OPERATOR') "
                         + "RETURNING id", Long.class);
