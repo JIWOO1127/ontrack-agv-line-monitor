@@ -1,4 +1,4 @@
-package com.sfaas3.team3.health;
+package com.sfaas3.team3.health.repository;
 
 import java.time.OffsetDateTime;
 
