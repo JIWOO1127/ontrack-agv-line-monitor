@@ -24,7 +24,8 @@ public class MasterDataQueryService {
      * + 3D 자동 배치의 설비(화면 설계서 3.1). 순서는 응답·문서에 쓰는 순서다.
      */
     public static final List<String> API_SHEETS = List.of(
-            "zones", "stations", "nodes", "edges", "routes", "equipment", "agvs", "specs", "codes");
+            "zones", "stations", "nodes", "edges", "routes", "equipment", "agvs", "specs", "codes",
+            "routing", "settings");
 
     private final MasterDataReader reader;
 
