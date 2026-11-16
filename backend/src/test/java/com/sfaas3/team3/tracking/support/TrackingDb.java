@@ -31,7 +31,7 @@ public final class TrackingDb {
     /** 테스트끼리 섞이지 않게 M8 표를 비운다. users(V1)는 건드리지 않는다. */
     public static void clear(JdbcTemplate jdbc) {
         jdbc.execute("TRUNCATE work_order_event, work_order_step, work_order, equipment_event, equipment_state, "
-                + "line_state, agv_state RESTART IDENTITY");
+                + "line_state, agv_state, fms_task, fms_task_event, fms_task_assignment RESTART IDENTITY");
     }
 
     public static int count(JdbcTemplate jdbc, String table) {

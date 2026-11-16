@@ -3,9 +3,12 @@ package com.sfaas3.team3.tracking.repository;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineState;
+import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
+import java.time.Instant;
 
 /**
  * M8 상태 저장소. 같은 값을 두 번 저장해도 결과가 같다 (AGENTS.md §6).
@@ -48,4 +51,25 @@ public interface TrackingRepository {
     void saveAgv(AgvStatus status);
 
     TrackingSnapshot loadAll();
+
+    // ---- FMS task (T3-26) ----
+    // 기본은 저장하지 않는다(메모리만). DB 표(V5)가 반영되면 JdbcTrackingRepository가 구현한다 (decision D-068)
+
+    /**
+     * task 현재 상태(1행)와 상태 변화 이력(revision마다 1행).
+     *
+     * @param msgId      반영한 fms/task 메시지 ID
+     * @param prevStatus 반영하기 전 상태. 처음 받은 task면 null
+     */
+    default void saveTask(FmsTask task, String msgId, String prevStatus) {
+    }
+
+    /** 배정 이력(메시지마다 1행). task보다 먼저 와도 저장한다 */
+    default void saveAssignment(TaskAssignment assignment) {
+    }
+
+    /** 진행 중인 task 전부 + finishedAfter 이후에 끝난 task, task마다 마지막 배정 */
+    default TaskSnapshot loadTasks(Instant finishedAfter) {
+        return TaskSnapshot.empty();
+    }
 }

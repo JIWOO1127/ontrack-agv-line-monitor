@@ -946,3 +946,72 @@
 - 출처: 서지우 지시(방식, 5초, 기본 경보 제외, 개수와 로그) → Claude 구현(기다리는 동안 갱신·해제도 안 함, 검사 라인도 같이 기다림은 Claude 판단, **서지우 확인 전**)
 - 영향도: significant (재시작 뒤 최대 5초 동안 정지 권고가 나오지 않는다)
 - 충돌: D-064의 V4 변경안을 대신한다
+
+---
+
+아래 D-066~D-069는 FMS task 수신 결정이다(Jira T3-26, 브랜치 `feat/T3-26-fms-task`). 응답 모양은 `docs/api/tracking.md` "task", 계획은 `docs/plan/T3-26.md`. PLANNED 처리·V5 승인·보관 시간 결정 요청은 서지우 지시, 세부는 Claude가 정했고 **서지우 확인 전**이다.
+
+## D-066 task는 어느 상태로 처음 와도 새로 만든다 (PLANNED를 가정하지 않는다)
+
+- 날짜: 2026-11-16
+- 문제: 통합 시험에서 FMS가 계획 발행 뒤 `fms/task`에 `PLANNED` task를 발행하지 않았다. OnTrack이 "PLANNED로 만들고 그 뒤 상태를 바꾼다"고 짜면, 첫 메시지(`ASSIGNED` 등)를 잃는다. 또 공통 코드 시트의 첫 상태는 `REQUESTED`인데 계약 3.7과 FMS는 `PLANNED`다
+- 선택
+  - **처음 보는 `task_id`는 상태와 관계없이 새 task로 만든다.** 그 뒤에는 `revision`이 더 클 때만 반영한다(같거나 작으면 `STALE`, 상태·알림 없음)
+  - 상태 검사는 시트 10개 + `PLANNED`(11개)를 받는다. 어느 쪽으로 맞출지는 확인 필요
+  - `revision`을 필수로 받는다(없으면 `MISSING_FIELD`). 계약 3.7 예시와 fixture(`fms-task.json`)에 FMS가 이미 보내는 `plan_seq`·`spec`·`leg`·`block_cause`·`revision`을 더했다(필드 추가라 v1)
+  - 배정(`fms/assignment`)은 task와 따로 둔다. FMS는 배정을 task보다 **먼저** 발행한다(`FmsMqttHandler.afterChange`: assignment → task). task가 없으면 저장만 하고 알리지 않으며, task가 오면 붙여서 보낸다. 배정 순서는 `ts`로 본다(더 옛 시각이 늦게 오면 `STALE`)
+- 근거: 테스트 `PLANNED_없이_ASSIGNED로_처음_와도_새_task로_만든다`, `revision이_더_작은_옛_상태가_늦게_와도_되돌리지_않는다`, `assignment가_task보다_먼저_와도_잃지_않고_task가_오면_붙는다`
+- 출처: 서지우 지시(통합 시험 결과) → Claude 구현. revision 필수·REQUESTED도 받음은 Claude 판단
+- 영향도: significant (계약 3.7 필드 추가, FMS와의 약속)
+- 충돌: 없음. **정예림 님 확인 필요:** ① PLANNED task를 발행하지 않는 것이 의도인지 ② `revision`을 모든 `fms/task`에 넣는지 ③ 시트(REQUESTED)와 계약(PLANNED) 중 어느 이름으로 맞출지
+
+## D-067 끝난 task는 30분 동안 메모리에 둔다
+
+- 날짜: 2026-11-16
+- 문제: task는 차 한 대에 2건씩 계속 쌓인다(택트 124초 기준 시간당 약 58건, 계산값). 끝난 task(COMPLETED·CANCELLED·FAILED)를 메모리에 얼마나 둘 것인가
+- 검토한 옵션
+  1. 끝난 뒤 30분(서버가 받은 시각 기준), 1초 판정 타이머가 뺀다
+  2. 개수 제한(최근 N건)
+  3. 계속 둠(하루 약 1,400건, 계산값)
+- 선택: 1 (`TaskTracker.FINISHED_RETENTION`)
+  - 30분 = 관제 요원이 "방금 끝난 운반"을 볼 수 있는 시간(가정) + 중복 기억 10분(D-049)보다 길게. 중복 기억이 먼저 사라지면, 늦게 다시 온 옛 메시지가 빠진 task를 되살릴 수 있다
+  - task가 끝내 오지 않은 배정도 30분 뒤 뺀다
+  - 뺄 때 `/topic/tasks`로 알리지 않는다(화면은 새로 고칠 때 목록에서 없어진다). DB에는 남는다(V5 반영 뒤)
+  - 숫자는 코드 상수다. 운영 기준 시트에 행이 없고, `application.yml` 키를 늘리지 않았다
+- 근거: 테스트 `끝난_task는_30분_동안_남고_그_뒤_메모리에서_빠진다`(29분 59초 남음, 30분 빠짐, 진행 중 task는 남음, 알림 없음), `task가_끝내_오지_않은_배정도_30분_뒤_빠진다`
+- 출처: 서지우 지시(정하라) → Claude 결정(30분)
+- 영향도: local
+- 충돌: 없음. 남은 것: 화면이 빠진 task를 계속 들고 있을 수 있다(알림이 없어서)
+
+## D-068 task 저장(V5)은 변경안만, 그전에는 메모리로 동작
+
+- 날짜: 2026-11-16
+- 문제: task 현재 상태와 이력을 DB에 저장해야 하지만, 마이그레이션은 AI가 직접 반영하지 않는다(AGENTS.md §10)
+- 선택
+  - 변경안: `docs/plan/T3-26-V5__create_fms_task.sql`. 표 3개 `fms_task`(현재 1행, `UNIQUE (task_id)`), `fms_task_event`(revision마다 1행, `UNIQUE (task_id, revision)`·`UNIQUE (msg_id)`), `fms_task_assignment`(배정 메시지마다 1행, `UNIQUE (msg_id)`). 시간은 `timestamptz`. 배정이 먼저 올 수 있어 외래 키는 걸지 않는다
+  - 저장 SQL 계획: `fms_task`는 `ON CONFLICT (task_id) DO UPDATE ... WHERE fms_task.revision < EXCLUDED.revision`(DB에서도 되돌아가지 않음), 이력은 `ON CONFLICT DO NOTHING`
+  - 코드는 나눠 둔다: `TrackingRepository`에 `saveTask`·`saveAssignment`·`loadTasks`를 **기본 메서드(아무것도 안 함)**로 더했다. 지금 `JdbcTrackingRepository`는 구현하지 않아 메모리만 쓴다. `restore()`는 이미 `loadTasks`를 부르고(복구 중 알림 없음, D-044), 다시 온 옛 task 메시지는 revision 비교가, 배정은 복구한 msg_id가 막는다
+  - 승인 뒤: V5 파일을 migration 폴더로 옮기고, `JdbcTrackingRepository`에 세 메서드를 구현하고, PostgreSQL 테스트(저장 두 번 1행, 옛 revision 저장 안 됨, 복구)를 더한다
+- 근거: 복구 경로 테스트 `복구한_task는_알리지_않고_옛_revision은_다시_반영하지_않는다`(가짜 저장소)
+- 출처: 서지우 지시 → Claude 구현
+- 영향도: significant (DB, 재시작 동작)
+- 충돌: 없음. ~~승인 전 한계: 재시작하면 task 목록이 빈 채로 시작한다~~
+- → 11/16 서지우 승인. `V5__create_fms_task.sql`로 옮기고(머리 주석만 바꿈), `JdbcTrackingRepository`에 `saveTask`·`saveAssignment`·`loadTasks`를 구현했다
+  - 복구 SQL: `fms_task`는 끝나지 않은 것 + `received_at > 지금 − 30분`, 배정은 그 task들 + 30분 안에 받은 배정(task보다 먼저 온 것) 중 task마다 `ts`가 가장 늦은 1건(`DISTINCT ON`)
+  - 테스트(실패 먼저 확인: 7개 모두 실패 → 구현 뒤 통과) `JdbcTaskRepositoryTest` 7개: 같은 task 두 번 1줄 / 새 revision 이력(이전 상태) / 옛 revision으로 DB 안 되돌아감 / 배정 먼저·두 번 1줄 / timestamptz 왕복 / 복구 범위 / 재시작 끝까지(알림 0, 옛 task STALE, 배정 DUPLICATE). `FmsTaskMigrationPostgresTest`: V1~V4 DB에 V5만 더함
+  - `PlanMigrationPostgresTest`(T3-11 V4 확인)가 "최신까지 반영"이라 V5가 생기자 실패했다(반영 수 4 → 5). 반영 목표를 `"4"`로 고정했다. 검사 내용은 그대로다(조성원 님 알림 필요)
+  - `TrackingSubscriptionTest`의 "앱이 뜨면 마이그레이션 전부 반영" 기대값에 `"5"`를 더했다(명세 변경)
+  - `gradlew test --rerun` 619개, 실패 0, 건너뜀 25(다른 작업의 PostgreSQL·브로커 통합 테스트, 환경 변수 필요)
+
+## D-069 M9 연결은 다음 작업: FmsEtaSource (계획만)
+
+- 날짜: 2026-11-16
+- 문제: 정지 권고의 `ETA_agv→BF`는 지금 AGV 위치 근사(`AgvPositionEtaSource`, D-056)다. FMS task가 들어왔으니 `eta_s`를 쓸 수 있다
+- 선택(이번에는 구현하지 않음)
+  - `EtaSource` 구현 `FmsEtaSource`: BF(`ST-BF-OUT`)로 오는 차체 AGV task(`leg` 1, 진행 중 상태)의 `eta_s`를 쓴다. task가 오래되었으면(받은 지 오래되어 `eta_s`를 믿을 수 없으면) 기존 근사값(`AgvPositionEtaSource`)을 쓴다. "오래됨" 기준은 그때 정한다
+  - 설정 `ontrack.alert.eta-source=position|fms`(기존 `ontrack:` 아래, 기본 `position`)
+  - 이번 PR은 `AlertService`의 `TrackingChange` switch에 `TASK -> 무시` 한 줄만 더했다(새 종류라 컴파일에 필요)
+- 전제: **FMS가 진행 중에도 `eta_s`를 갱신해야 한다(T3-27).** 지금 FMS는 배정 때 한 번 계산하고 갱신하지 않는다(`FmsMessages` 주석)
+- 출처: 서지우 지시
+- 영향도: local (계획)
+- 충돌: 없음

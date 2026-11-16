@@ -3,13 +3,15 @@ package com.sfaas3.team3.tracking.service;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineState;
+import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * M8의 현재 상태 저장소: 설비·라인·차량·AGV의 최신값과 설비별 최근 이력.
+ * M8의 현재 상태 저장소: 설비·라인·차량·AGV·FMS task의 최신값과 설비별 최근 이력.
  * 지금 구현은 서버 메모리(InMemoryCurrentStateStore). OnTrack을 여러 대 띄우면 Redis 구현으로 바꾼다 (decision D-049).
  * 원본은 DB(TrackingRepository)이고, 이 저장소는 빠르게 읽기 위한 사본이다.
  *
@@ -48,4 +50,22 @@ public interface CurrentStateStore {
     void putAgv(AgvStatus status);
 
     List<AgvStatus> allAgvs();
+
+    // ---- FMS task (T3-26). 배정은 task와 따로 둔다: 배정이 task보다 먼저 올 수 있다 ----
+
+    Optional<FmsTask> getTask(String taskId);
+
+    void putTask(FmsTask task);
+
+    void removeTask(String taskId);
+
+    List<FmsTask> allTasks();
+
+    Optional<TaskAssignment> getTaskAssignment(String taskId);
+
+    void putTaskAssignment(TaskAssignment assignment);
+
+    void removeTaskAssignment(String taskId);
+
+    List<TaskAssignment> allTaskAssignments();
 }

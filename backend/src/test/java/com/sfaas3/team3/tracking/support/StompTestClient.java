@@ -54,6 +54,18 @@ public final class StompTestClient {
         return this;
     }
 
+    /**
+     * POST /api/auth/logout (CSRF 헤더). ADMIN은 활성 세션이 하나뿐이라(ADMIN_ALREADY_LOGGED_IN),
+     * 같은 앱에서 ADMIN으로 다시 로그인하는 테스트가 있으면 끝날 때 부른다 (T3-26)
+     */
+    public void logout() throws Exception {
+        HttpResponse<String> csrf = http.send(HttpRequest.newBuilder(uri("/api/auth/csrf")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        String token = JsonPath.read(csrf.body(), "$.token");
+        http.send(HttpRequest.newBuilder(uri("/api/auth/logout")).header("X-XSRF-TOKEN", token)
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     /** 세션 쿠키가 있으면 붙여서 연결한다. 없으면 쿠키 없이 연결한다(거부 확인용) */
     public StompSession connect() throws Exception {
         WebSocketStompClient stomp = new WebSocketStompClient(new StandardWebSocketClient());

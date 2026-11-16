@@ -1,0 +1,29 @@
+package com.sfaas3.team3.tracking.dto;
+
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.annotation.JsonNaming;
+
+/**
+ * 인터페이스 계약 3.7 `ontrack/v1/fms/task`. 받은 그대로 담는다(검사 전).
+ * plan_seq·spec·leg·block_cause·revision은 FMS가 보내는 추가 필드(T3-26). revision은 순서 판단에 꼭 쓴다.
+ * FMS가 더 보내는 unit·ready·priority 등은 쓰지 않아 담지 않는다(모르는 필드는 무시).
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+public record FmsTaskMessage(
+        String msgId,
+        String ts,
+        String taskId,
+        String type,
+        String status,
+        String bodyNo,
+        String planId,
+        Integer planSeq,
+        String spec,
+        Integer leg,
+        String fromStation,
+        String toStation,
+        String agvId,
+        Integer etaS,
+        String blockCause,
+        Integer revision) implements IncomingMessage { // task마다 바뀐 횟수라 int로 충분하다
+}

@@ -9,6 +9,8 @@
 | `vehicle-event-body-registered.json` | `ontrack/v1/vehicle/event` | 3.5 |
 | `vehicle-event-step.json` | `ontrack/v1/vehicle/event` | 3.5 |
 | `agv-state.json` | `uagv/v2/ontrack/{agv_id}/state` | 3.9 (VDA 5050 2.1.0) |
+| `fms-task.json` | `ontrack/v1/fms/task` | 3.7 (T3-26) |
+| `fms-assignment.json` | `ontrack/v1/fms/assignment` | 3.8 (T3-26) |
 | `plan/plan-it-ok.csv`, `plan/plan-it-invalid.csv` | `POST /api/plans` 입력 (T3-11 통합 시험) | 4 |
 | `plan/plan-released-it.example.json` | `ontrack/v1/plan/released` (정상 CSV를 발행한 실제 메시지) | 3.6 |
 

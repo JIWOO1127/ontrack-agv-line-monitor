@@ -3,13 +3,17 @@ package com.sfaas3.team3.tracking.service;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.ProductionSummary;
 import com.sfaas3.team3.tracking.domain.StateDurations;
+import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage;
 import com.sfaas3.team3.tracking.dto.EquipStatusMessage;
+import com.sfaas3.team3.tracking.dto.FmsAssignmentMessage;
+import com.sfaas3.team3.tracking.dto.FmsTaskMessage;
 import com.sfaas3.team3.tracking.dto.IncomingMessage;
 import com.sfaas3.team3.tracking.dto.LineStatusMessage;
 import com.sfaas3.team3.tracking.dto.MessageParser;
@@ -20,6 +24,7 @@ import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
 import com.sfaas3.team3.tracking.repository.InMemoryDuplicateFilter;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
+import com.sfaas3.team3.tracking.repository.TaskSnapshot;
 import com.sfaas3.team3.tracking.repository.TrackingSnapshot;
 import java.time.Clock;
 import java.time.Duration;
@@ -48,6 +53,8 @@ public class TrackingService {
     static final Duration MAX_FUTURE = Duration.ofSeconds(5);
     /** 차량 이벤트는 보낸 설비 ID가 없으므로 토픽 하나를 보낸 곳으로 본다 */
     public static final String VEHICLE_EVENT_SOURCE = "vehicle-event";
+    /** fms/task·fms/assignment는 FMS 한 곳이 보낸다 (계약 2장 "발행자는 토픽마다 하나") */
+    public static final String FMS_SOURCE = "fms";
     /**
      * 중복 확인용으로 키를 기억하는 시간. QoS 1 재전송은 보통 몇 초 안에 온다.
      * 차량 이벤트는 이 시간이 지나도 DB의 msg_id UNIQUE가 한 번 더 막는다 (decision D-049).
@@ -65,6 +72,7 @@ public class TrackingService {
     private final EquipmentTracker equipments;
     private final LineTracker lines;
     private final AgvTracker agvs;
+    private final TaskTracker tasks;
     // 거부 이유별 개수. 거부된 메시지는 표에 저장하지 않고 로그와 개수로만 남긴다 (decision D-010)
     private final Map<RejectReason, AtomicLong> rejected = new ConcurrentHashMap<>();
     // nodeStates·edgeStates가 없는 AGV state. 거부하지 않고 "작업 여부 모름"으로 받되, 거부처럼 개수와 로그로 남긴다 (D-065)
@@ -103,6 +111,7 @@ public class TrackingService {
         this.equipments = new EquipmentTracker(store);
         this.lines = new LineTracker(store);
         this.agvs = new AgvTracker(store);
+        this.tasks = new TaskTracker(store);
         this.repository = repository;
         this.listeners = List.copyOf(listeners);
     }
@@ -122,7 +131,9 @@ public class TrackingService {
             if (!duplicates.firstTime(dedupKey(message), DUPLICATE_TTL)) {
                 return HandleResult.duplicate(); // 이미 반영한 메시지: 상태를 건드리지 않는다
             }
-            apply(message, ts, receivedAt);
+            if (!apply(message, ts, receivedAt)) {
+                return HandleResult.stale(); // 옛 revision의 task 등: 상태를 되돌리지 않는다 (T3-26)
+            }
             return HandleResult.accepted();
         } catch (RejectedMessageException e) {
             rejected.computeIfAbsent(e.reason(), r -> new AtomicLong()).incrementAndGet();
@@ -179,12 +190,32 @@ public class TrackingService {
             vehicles.apply(toMessage(event), event.ts());
             duplicates.firstTime(event.msgId(), DUPLICATE_TTL);
         }
-        log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}", snapshot.equipments().size(),
-                snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size());
+        // task: 진행 중 + 보관 시간 안에 끝난 것. 다시 온 옛 task 메시지는 revision 비교가 막는다
+        TaskSnapshot taskSnapshot = repository.loadTasks(restoredAt.minus(TaskTracker.FINISHED_RETENTION));
+        tasks.restore(taskSnapshot);
+        taskSnapshot.assignments().forEach(a -> duplicates.firstTime(a.msgId(), DUPLICATE_TTL));
+        log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}", snapshot.equipments().size(),
+                snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size(),
+                taskSnapshot.tasks().size());
     }
 
-    /** 메모리에 반영하고, 바뀐 상태를 바로 저장한 뒤 바깥에 알린다 (건별 저장, decision D-041). */
-    private void apply(IncomingMessage message, Instant ts, Instant receivedAt) {
+    /**
+     * 보관 시간(30분)이 지난 끝난 task를 메모리에서 뺀다. DB에는 남는다. 화면에 따로 알리지 않는다 (decision D-067).
+     * TrackingRunner가 1초마다 부른다.
+     */
+    public synchronized void evictFinishedTasks() {
+        int removed = tasks.evict(clock.instant());
+        if (removed > 0) {
+            log.debug("끝난 task {}건을 메모리에서 뺐다", removed);
+        }
+    }
+
+    /**
+     * 메모리에 반영하고, 바뀐 상태를 바로 저장한 뒤 바깥에 알린다 (건별 저장, decision D-041).
+     *
+     * @return 반영했으면 true. 옛 revision의 task처럼 반영하지 않았으면 false
+     */
+    private boolean apply(IncomingMessage message, Instant ts, Instant receivedAt) {
         switch (message) {
             case EquipStatusMessage m -> {
                 EquipmentEvent event = equipments.apply(m, ts, receivedAt);
@@ -207,7 +238,27 @@ public class TrackingService {
                 repository.saveAgv(agvs.find(m.serialNumber()).orElseThrow());
                 notifyChange(TrackingChange.Kind.AGV, m.serialNumber());
             }
+            case FmsTaskMessage m -> {
+                String prevStatus = tasks.find(m.taskId()).map(FmsTask::status).orElse(null);
+                Optional<FmsTask> applied = tasks.apply(m, ts, receivedAt);
+                if (applied.isEmpty()) {
+                    return false;
+                }
+                repository.saveTask(applied.get(), m.msgId(), prevStatus);
+                notifyChange(TrackingChange.Kind.TASK, m.taskId());
+            }
+            case FmsAssignmentMessage m -> {
+                Optional<TaskAssignment> applied = tasks.applyAssignment(m, ts, receivedAt);
+                if (applied.isEmpty()) {
+                    return false;
+                }
+                repository.saveAssignment(applied.get()); // task보다 먼저 와도 저장한다
+                if (tasks.find(m.taskId()).isPresent()) {
+                    notifyChange(TrackingChange.Kind.TASK, m.taskId()); // task가 없으면 화면에 보낼 것이 없다
+                }
+            }
         }
+        return true;
     }
 
     /** 1초마다 오므로 AGV마다 처음 한 번만 경고 로그를 남기고, 나머지는 개수만 센다 */
@@ -290,6 +341,20 @@ public class TrackingService {
         return equipments.history(equipId);
     }
 
+    /** 메모리에 있는 FMS task 전부 (순서 없음) */
+    public List<FmsTask> tasks() {
+        return tasks.all();
+    }
+
+    public Optional<FmsTask> task(String taskId) {
+        return tasks.find(taskId);
+    }
+
+    /** task의 마지막 배정. task보다 먼저 온 배정도 있다 */
+    public Optional<TaskAssignment> taskAssignment(String taskId) {
+        return tasks.assignment(taskId);
+    }
+
     /** 보낸 곳의 최근 시계 차이(수신 시각 − ts). 양수 = 늦게 도착, 음수 = 보낸 PC 시계가 빠름 */
     public Optional<Duration> clockSkew(String sourceId) {
         return Optional.ofNullable(clockSkews.get(sourceId));
@@ -316,6 +381,8 @@ public class TrackingService {
             case LineStatusMessage m -> m.zoneId();
             case VehicleEventMessage m -> VEHICLE_EVENT_SOURCE;
             case AgvStateMessage m -> m.serialNumber();
+            case FmsTaskMessage m -> FMS_SOURCE;
+            case FmsAssignmentMessage m -> FMS_SOURCE;
         };
     }
 
@@ -330,6 +397,8 @@ public class TrackingService {
             case LineStatusMessage m -> m.msgId();
             case VehicleEventMessage m -> m.msgId();
             case AgvStateMessage m -> "agv:" + m.serialNumber() + ":" + m.headerId() + ":" + m.timestamp();
+            case FmsTaskMessage m -> m.msgId();
+            case FmsAssignmentMessage m -> m.msgId();
         };
     }
 }

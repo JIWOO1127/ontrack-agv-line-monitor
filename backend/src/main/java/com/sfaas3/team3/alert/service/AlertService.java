@@ -100,6 +100,7 @@ public class AlertService {
                 return rules.onAgv(s, now);
             }).orElse(List.of());
             case VEHICLE -> List.of(); // 차량 변화는 1초 판정에서 본다
+            case TASK -> List.of();    // FMS task는 아직 경보에 쓰지 않는다 (M9 연결은 다음 작업, decision D-069)
         };
         changed.forEach(after -> apply(after, null));
     }

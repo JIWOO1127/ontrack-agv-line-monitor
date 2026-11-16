@@ -2,11 +2,13 @@ package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
 import com.sfaas3.team3.tracking.dto.ZoneResponse;
 import java.util.Comparator;
@@ -15,7 +17,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 설비·구역·차량·AGV 조회 (docs/api/tracking.md). REST와 WebSocket이 같은 DTO를 쓰도록 여기서 한 번만 바꾼다.
+ * 설비·구역·차량·AGV·FMS task 조회 (docs/api/tracking.md). REST와 WebSocket이 같은 DTO를 쓰도록 여기서 한 번만 바꾼다.
  * 현재 상태 저장소(메모리)를 읽으므로 DB 트랜잭션이 없다. 그래서 @Transactional을 붙이지 않는다.
  *
  * 설비·구역·AGV 목록은 기준정보 전부를 내보내고, 메시지를 아직 못 받은 것은 상태가 null이다(11/16 결정).
@@ -104,6 +106,36 @@ public class TrackingQueryService {
 
     private AgvResponse toAgv(String agvId) {
         return tracking.agv(agvId).map(AgvResponse::from).orElseGet(() -> AgvResponse.unknown(agvId));
+    }
+
+    // ---- FMS task (T3-26) ----
+
+    /**
+     * 메모리에 있는 task, updated_at이 늦은 것부터(같으면 task_id 순).
+     *
+     * @param status 이 상태만. null이면 거르지 않음. 상태 코드가 아니면 400 VALIDATION_ERROR
+     * @param agvId  이 AGV가 맡은 것만. null이면 거르지 않음
+     */
+    public List<TaskResponse> tasks(String status, String agvId) {
+        if (status != null && !MessageValidator.TASK_STATUSES.contains(status)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "알 수 없는 task 상태입니다.");
+        }
+        return tracking.tasks().stream()
+                .filter(t -> status == null || status.equals(t.status()))
+                .filter(t -> agvId == null || agvId.equals(t.agvId()))
+                .map(this::toTask)
+                .sorted(Comparator.comparing(TaskResponse::updatedAt, Comparator.reverseOrder())
+                        .thenComparing(TaskResponse::taskId))
+                .toList();
+    }
+
+    public TaskResponse task(String taskId) {
+        return tracking.task(taskId).map(this::toTask)
+                .orElseThrow(() -> notFound("task를 찾을 수 없습니다."));
+    }
+
+    private TaskResponse toTask(FmsTask task) {
+        return TaskResponse.from(task, tracking.taskAssignment(task.taskId()).orElse(null));
     }
 
     /** 전역 예외 처리기가 404 NOT_FOUND 오류 형식으로 바꾼다. 메시지에 입력값을 넣지 않는다 */

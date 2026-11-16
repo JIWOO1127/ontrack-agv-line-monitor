@@ -77,7 +77,8 @@ class RealtimeEndToEndTest {
 
     @Test
     void 브로커로_보낸_차량_이벤트가_WebSocket_구독자에게_온다() throws Exception {
-        StompSession session = new StompTestClient(port).login(ADMIN_NO, ADMIN_PASSWORD).connect();
+        StompTestClient client = new StompTestClient(port).login(ADMIN_NO, ADMIN_PASSWORD);
+        StompSession session = client.connect();
         BlockingQueue<String> vehicles = StompTestClient.subscribe(session, RealtimeChannels.VEHICLES);
         BlockingQueue<String> equipments = StompTestClient.subscribe(session, RealtimeChannels.EQUIPMENTS);
 
@@ -103,6 +104,43 @@ class RealtimeEndToEndTest {
             publisher.disconnect();
             publisher.close();
             session.disconnect();
+            client.logout(); // ADMIN 세션은 하나뿐: 다음 테스트가 다시 로그인할 수 있게
+        }
+    }
+
+    /** T3-26: FMS가 브로커로 보낸 배정·task → M8 → /topic/tasks. 배정을 먼저 보낸다(실제 FMS 순서) */
+    @Test
+    void 브로커로_보낸_FMS_task가_WebSocket_구독자에게_배정과_함께_온다() throws Exception {
+        StompTestClient client = new StompTestClient(port).login(ADMIN_NO, ADMIN_PASSWORD);
+        StompSession session = client.connect();
+        BlockingQueue<String> tasks = StompTestClient.subscribe(session, RealtimeChannels.TASKS);
+
+        MqttClient publisher = new MqttClient(mqttUrl(), "fms-e2e", new MemoryPersistence());
+        publisher.connect();
+        try {
+            // 구독(MQTT·STOMP)이 붙을 때까지 revision을 올려 가며 0.5초마다 보낸다(옛 revision은 반영되지 않으므로)
+            String taskId = "PLAN-E2E-01-1-1-L1";
+            publish(publisher, msg.fmsAssignment(taskId, "AGV-B02"));
+            String task = null;
+            for (int revision = 2; revision < 32 && task == null; revision++) {
+                publish(publisher, msg.fmsTask(taskId, "ASSIGNED", revision).with("agv_id", "AGV-B02"));
+                task = tasks.poll(500, TimeUnit.MILLISECONDS);
+            }
+            assertThat(task).as("task 메시지").isNotNull();
+            assertThat((String) JsonPath.read(task, "$.task_id")).isEqualTo(taskId);
+            assertThat((String) JsonPath.read(task, "$.status")).isEqualTo("ASSIGNED");
+            // 배정이 task보다 먼저 왔어도 붙어 있다. 단, 구독이 붙기 전에 배정이 브로커를 지나갔으면 null일 수 있어
+            // 배정을 한 번 더 보내 task가 있는 상태의 배정 알림으로 확인한다
+            publish(publisher, msg.fmsAssignment(taskId, "AGV-B02").with("reason", "MANUAL"));
+            String reassigned = tasks.poll(10, TimeUnit.SECONDS);
+            assertThat(reassigned).as("배정 알림").isNotNull();
+            assertThat((String) JsonPath.read(reassigned, "$.assignment.reason")).isEqualTo("MANUAL");
+            assertThat((String) JsonPath.read(reassigned, "$.assignment.agv_id")).isEqualTo("AGV-B02");
+        } finally {
+            publisher.disconnect();
+            publisher.close();
+            session.disconnect();
+            client.logout(); // ADMIN 세션은 하나뿐: 다음 테스트가 다시 로그인할 수 있게
         }
     }
 

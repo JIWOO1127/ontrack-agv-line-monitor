@@ -4,10 +4,12 @@ import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipState;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.StateDurations;
 import com.sfaas3.team3.tracking.domain.StepRecord;
+import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage.AgvError;
@@ -26,7 +28,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * M8 표(V2__create_tracking.sql)의 JdbcTemplate 구현.
+ * M8 표(V2__create_tracking.sql)와 FMS task 표(V5__create_fms_task.sql)의 JdbcTemplate 구현.
  * - SQL은 모두 파라미터 바인딩(?)만 쓴다 (AGENTS.md §6).
  * - 상태 표는 ON CONFLICT DO UPDATE(덮어쓰기), 이력 표는 ON CONFLICT DO NOTHING(처음 것만)이라
  *   같은 값을 두 번 저장해도 결과가 같다.
@@ -267,6 +269,101 @@ public class JdbcTrackingRepository implements TrackingRepository {
 
     private static EquipState equipState(String value) {
         return value == null ? null : EquipState.valueOf(value);
+    }
+
+    // ---------- FMS task (V5__create_fms_task.sql, T3-26 decision D-068) ----------
+
+    @Override
+    public void saveTask(FmsTask task, String msgId, String prevStatus) {
+        // 1) 현재 상태. WHERE: revision이 더 클 때만 덮어쓴다 → DB에서도 옛 상태로 되돌아가지 않는다
+        jdbc.update("""
+                INSERT INTO fms_task (task_id, type, status, body_no, plan_id, plan_seq, spec, leg,
+                                      from_station, to_station, agv_id, eta_s, block_cause, revision,
+                                      ts, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (task_id) DO UPDATE SET
+                    type = EXCLUDED.type, status = EXCLUDED.status, body_no = EXCLUDED.body_no,
+                    plan_id = EXCLUDED.plan_id, plan_seq = EXCLUDED.plan_seq, spec = EXCLUDED.spec,
+                    leg = EXCLUDED.leg, from_station = EXCLUDED.from_station, to_station = EXCLUDED.to_station,
+                    agv_id = EXCLUDED.agv_id, eta_s = EXCLUDED.eta_s, block_cause = EXCLUDED.block_cause,
+                    revision = EXCLUDED.revision, ts = EXCLUDED.ts, received_at = EXCLUDED.received_at
+                WHERE fms_task.revision < EXCLUDED.revision
+                """,
+                task.taskId(), task.type(), task.status(), task.bodyNo(), task.planId(), task.planSeq(),
+                task.spec(), task.leg(), task.fromStation(), task.toStation(), task.agvId(), task.etaS(),
+                task.blockCause(), task.revision(), time(task.ts()), time(task.receivedAt()));
+
+        // 2) 상태 변화 이력. (task_id, revision)이나 msg_id가 이미 있으면 넣지 않는다 (ON CONFLICT 대상 없이 = 모든 UNIQUE)
+        jdbc.update("""
+                INSERT INTO fms_task_event (msg_id, task_id, revision, prev_status, status, agv_id, eta_s,
+                                            block_cause, ts, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                msgId, task.taskId(), task.revision(), prevStatus, task.status(), task.agvId(), task.etaS(),
+                task.blockCause(), time(task.ts()), time(task.receivedAt()));
+    }
+
+    @Override
+    public void saveAssignment(TaskAssignment a) {
+        // 배정 메시지마다 1행. task보다 먼저 와도 저장한다(외래 키 없음). 같은 msg_id는 한 번만
+        jdbc.update("""
+                INSERT INTO fms_task_assignment (msg_id, task_id, agv_id, prev_agv_id, reason, detail,
+                                                 ts, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (msg_id) DO NOTHING
+                """,
+                a.msgId(), a.taskId(), a.agvId(), a.prevAgvId(), a.reason(), a.detail(),
+                time(a.ts()), time(a.receivedAt()));
+    }
+
+    /** 진행 중인 task 전부 + finishedAfter 뒤에 끝난 task. 배정은 그 task들과 최근 배정 중 task마다 마지막 1건 */
+    @Override
+    public TaskSnapshot loadTasks(Instant finishedAfter) {
+        List<FmsTask> tasks = jdbc.query("""
+                SELECT * FROM fms_task
+                WHERE status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED') OR received_at > ?
+                ORDER BY task_id
+                """, (rs, n) -> task(rs), time(finishedAfter));
+        // DISTINCT ON: task마다 ORDER BY의 첫 줄(가장 늦은 ts)만 남긴다 (PostgreSQL)
+        List<TaskAssignment> assignments = jdbc.query("""
+                SELECT DISTINCT ON (a.task_id) a.*
+                FROM fms_task_assignment a
+                WHERE a.received_at > ?
+                   OR a.task_id IN (SELECT t.task_id FROM fms_task t
+                                    WHERE t.status NOT IN ('COMPLETED', 'CANCELLED', 'FAILED') OR t.received_at > ?)
+                ORDER BY a.task_id, a.ts DESC, a.id DESC
+                """, (rs, n) -> new TaskAssignment(
+                        rs.getString("msg_id"),
+                        rs.getString("task_id"),
+                        rs.getString("agv_id"),
+                        rs.getString("prev_agv_id"),
+                        rs.getString("reason"),
+                        rs.getString("detail"),
+                        instant(rs, "ts"),
+                        instant(rs, "received_at")),
+                time(finishedAfter), time(finishedAfter));
+        return new TaskSnapshot(tasks, assignments);
+    }
+
+    private static FmsTask task(ResultSet rs) throws SQLException {
+        return new FmsTask(
+                rs.getString("task_id"),
+                rs.getString("type"),
+                rs.getString("status"),
+                rs.getString("body_no"),
+                rs.getString("plan_id"),
+                rs.getObject("plan_seq", Integer.class), // null 칸은 null로 (getInt는 0이 된다)
+                rs.getString("spec"),
+                rs.getObject("leg", Integer.class),
+                rs.getString("from_station"),
+                rs.getString("to_station"),
+                rs.getString("agv_id"),
+                rs.getObject("eta_s", Integer.class),
+                rs.getString("block_cause"),
+                rs.getLong("revision"),
+                instant(rs, "ts"),
+                instant(rs, "received_at"));
     }
 
     /** Instant → timestamptz. PostgreSQL 드라이버는 OffsetDateTime을 timestamptz로 바인딩한다 */

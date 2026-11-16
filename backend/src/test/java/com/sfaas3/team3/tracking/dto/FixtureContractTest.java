@@ -35,7 +35,9 @@ class FixtureContractTest {
                 Arguments.of("equip-status", EquipStatusMessage.class),
                 Arguments.of("line-status", LineStatusMessage.class),
                 Arguments.of("vehicle-event-body-registered", VehicleEventMessage.class),
-                Arguments.of("vehicle-event-step", VehicleEventMessage.class));
+                Arguments.of("vehicle-event-step", VehicleEventMessage.class),
+                Arguments.of("fms-task", FmsTaskMessage.class),
+                Arguments.of("fms-assignment", FmsAssignmentMessage.class));
     }
 
     @ParameterizedTest(name = "{0}")

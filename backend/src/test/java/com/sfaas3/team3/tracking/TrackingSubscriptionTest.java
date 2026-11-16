@@ -57,19 +57,21 @@ class TrackingSubscriptionTest {
     JdbcTemplate jdbc;
 
     @Test
-    void 앱이_뜨면_Flyway가_V1_V2_V3_V4를_반영한다() { // V3: M9 경보 표(T3-19), V4: 투입 계획 표(T3-11)
+    void 앱이_뜨면_Flyway가_V1부터_V5까지_반영한다() { // V3: M9 경보(T3-19), V4: 투입 계획(T3-11), V5: FMS task(T3-26)
         assertThat(jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class))
-                .containsExactly("1", "2", "3", "4");
+                .containsExactly("1", "2", "3", "4", "5");
     }
 
     @Test
-    void M8이_받는_토픽_4종을_구독한다() {
+    void M8이_받는_토픽_6종을_구독한다() { // FMS 2종은 T3-26
         assertThat(subscriber.topics).containsExactlyInAnyOrder(
                 "ontrack/v1/equip/+/status",
                 "ontrack/v1/line/+/status",
                 "ontrack/v1/vehicle/event",
-                "uagv/v2/ontrack/+/state");
+                "uagv/v2/ontrack/+/state",
+                "ontrack/v1/fms/task",
+                "ontrack/v1/fms/assignment");
     }
 
     @Test

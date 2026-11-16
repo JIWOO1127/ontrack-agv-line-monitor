@@ -3,7 +3,9 @@ package com.sfaas3.team3.tracking.repository;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineState;
+import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import java.util.List;
@@ -23,6 +25,8 @@ public class InMemoryCurrentStateStore implements CurrentStateStore {
     private final Map<String, LineState> lines = new ConcurrentHashMap<>();
     private final Map<String, Vehicle> vehicles = new ConcurrentHashMap<>();
     private final Map<String, AgvStatus> agvs = new ConcurrentHashMap<>();
+    private final Map<String, FmsTask> tasks = new ConcurrentHashMap<>();
+    private final Map<String, TaskAssignment> taskAssignments = new ConcurrentHashMap<>();
 
     @Override
     public Optional<EquipmentState> getEquipment(String equipId) {
@@ -92,5 +96,45 @@ public class InMemoryCurrentStateStore implements CurrentStateStore {
     @Override
     public List<AgvStatus> allAgvs() {
         return List.copyOf(agvs.values());
+    }
+
+    @Override
+    public Optional<FmsTask> getTask(String taskId) {
+        return Optional.ofNullable(tasks.get(taskId));
+    }
+
+    @Override
+    public void putTask(FmsTask task) {
+        tasks.put(task.taskId(), task);
+    }
+
+    @Override
+    public void removeTask(String taskId) {
+        tasks.remove(taskId);
+    }
+
+    @Override
+    public List<FmsTask> allTasks() {
+        return List.copyOf(tasks.values());
+    }
+
+    @Override
+    public Optional<TaskAssignment> getTaskAssignment(String taskId) {
+        return Optional.ofNullable(taskAssignments.get(taskId));
+    }
+
+    @Override
+    public void putTaskAssignment(TaskAssignment assignment) {
+        taskAssignments.put(assignment.taskId(), assignment);
+    }
+
+    @Override
+    public void removeTaskAssignment(String taskId) {
+        taskAssignments.remove(taskId);
+    }
+
+    @Override
+    public List<TaskAssignment> allTaskAssignments() {
+        return List.copyOf(taskAssignments.values());
     }
 }

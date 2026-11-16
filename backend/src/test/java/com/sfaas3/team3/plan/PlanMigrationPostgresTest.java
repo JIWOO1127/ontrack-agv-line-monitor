@@ -25,6 +25,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class PlanMigrationPostgresTest {
 
     static final String HASH = "a".repeat(64);
+    /** 이 테스트는 V4를 확인한다. V5(T3-26 FMS task) 이후가 생겨도 V4까지만 반영해 같은 것을 본다 */
+    static final String V4 = "4";
 
     @Test
     void 빈_DB에는_V1부터_V4까지_차례로_반영된다() {
@@ -32,7 +34,7 @@ class PlanMigrationPostgresTest {
             pg.start();
             DataSource ds = dataSource(pg);
 
-            MigrateResult result = flyway(ds, null).migrate();
+            MigrateResult result = flyway(ds, V4).migrate();
 
             assertThat(result.migrationsExecuted).isEqualTo(4);
             JdbcTemplate jdbc = new JdbcTemplate(ds);
@@ -53,7 +55,7 @@ class PlanMigrationPostgresTest {
             jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) "
                     + "VALUES ('00000101', 'x', '관제', 'OPERATOR')");
 
-            MigrateResult result = flyway(ds, null).migrate();
+            MigrateResult result = flyway(ds, V4).migrate();
 
             assertThat(result.migrationsExecuted).isEqualTo(1);
             assertThat(result.targetSchemaVersion).isEqualTo("4");
@@ -63,7 +65,7 @@ class PlanMigrationPostgresTest {
             assertPlanTablesWork(jdbc);
 
             // 같은 DB로 앱을 다시 띄워도(재시작) 더 반영할 것이 없다
-            assertThat(flyway(ds, null).migrate().migrationsExecuted).isZero();
+            assertThat(flyway(ds, V4).migrate().migrationsExecuted).isZero();
         }
     }
 

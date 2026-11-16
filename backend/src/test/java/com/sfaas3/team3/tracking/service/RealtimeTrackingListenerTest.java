@@ -13,6 +13,7 @@ import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
 import com.sfaas3.team3.tracking.dto.ZoneResponse;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
@@ -64,6 +65,19 @@ class RealtimeTrackingListenerTest {
         assertThat(sent.getFirst().channel()).isEqualTo(RealtimeChannels.EQUIPMENTS);
         assertThat(sent.getFirst().message()).isEqualTo(query.equipment("S1-PLC1"));
         assertThat(((EquipmentResponse) sent.getFirst().message()).state()).isEqualTo("RUN");
+    }
+
+    @Test
+    void FMS_task가_바뀌면_topic_tasks로_상세와_같은_모양이_나가고_옛_revision은_안_나간다() {
+        start(TrackingRepository.NONE);
+
+        send(msg.fmsTask("PLAN-261116-01-1-1-L1", "TO_PICKUP", 3));
+        send(msg.fmsTask("PLAN-261116-01-1-1-L1", "ASSIGNED", 2)); // 늦게 온 옛 상태
+
+        assertThat(sent).hasSize(1);
+        assertThat(sent.getFirst().channel()).isEqualTo(RealtimeChannels.TASKS);
+        assertThat(sent.getFirst().message()).isEqualTo(query.task("PLAN-261116-01-1-1-L1"));
+        assertThat(((TaskResponse) sent.getFirst().message()).status()).isEqualTo("TO_PICKUP");
     }
 
     @Test

@@ -1,0 +1,9 @@
+{
+  "msg_id": "a3c94f7e-1b2d-4e8f-9a60-2c5d7e8f1a34",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "task_id": "T-000123",
+  "agv_id": "AGV-B02",
+  "prev_agv_id": "AGV-B01",
+  "reason": "REASSIGN_AGV_LOST",
+  "detail": "AGV-B01 통신 끊김 5초"
+}

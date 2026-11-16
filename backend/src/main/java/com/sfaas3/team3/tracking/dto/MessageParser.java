@@ -14,6 +14,8 @@ public class MessageParser {
     private static final Pattern LINE_STATUS = Pattern.compile("ontrack/v1/line/[^/]+/status");
     private static final String VEHICLE_EVENT = "ontrack/v1/vehicle/event";
     private static final Pattern AGV_STATE = Pattern.compile("uagv/v2/ontrack/[^/]+/state");
+    private static final String FMS_TASK = "ontrack/v1/fms/task";
+    private static final String FMS_ASSIGNMENT = "ontrack/v1/fms/assignment";
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -38,6 +40,12 @@ public class MessageParser {
         }
         if (AGV_STATE.matcher(topic).matches()) {
             return AgvStateMessage.class;
+        }
+        if (FMS_TASK.equals(topic)) {
+            return FmsTaskMessage.class;
+        }
+        if (FMS_ASSIGNMENT.equals(topic)) {
+            return FmsAssignmentMessage.class;
         }
         throw new RejectedMessageException(RejectReason.UNKNOWN_TOPIC, topic);
     }

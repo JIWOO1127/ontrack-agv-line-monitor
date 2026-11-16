@@ -1,0 +1,18 @@
+{
+  "msg_id": "5b0e2c1a-9f3d-4c55-8a21-7d6f0e4b9c10",
+  "ts": "2026-11-16T10:15:31.500+09:00",
+  "task_id": "T-000123",
+  "type": "BODY_TRANSFER",
+  "status": "ASSIGNED",
+  "body_no": "PV5-261116-0003",
+  "plan_id": "PLAN-261116-01",
+  "plan_seq": 3,
+  "spec": "CARGO",
+  "leg": 1,
+  "from_station": "ST-BF-OUT",
+  "to_station": "ST-S2-N",
+  "agv_id": "AGV-B01",
+  "eta_s": 48,
+  "block_cause": null,
+  "revision": 2
+}

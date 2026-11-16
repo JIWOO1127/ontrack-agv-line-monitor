@@ -111,6 +111,29 @@ public final class Messages {
         return new Msg(VEHICLE_TOPIC, stamp(node));
     }
 
+    public static final String FMS_TASK_TOPIC = "ontrack/v1/fms/task";
+    public static final String FMS_ASSIGNMENT_TOPIC = "ontrack/v1/fms/assignment";
+
+    /** FMS task (계약 3.7). 나머지 필드는 fixture 값(AGV-B01, ST-BF-OUT → ST-S2-N 등) */
+    public Msg fmsTask(String taskId, String status, int revision) {
+        ObjectNode node = fixture("fms-task");
+        node.put("task_id", taskId);
+        node.put("status", status);
+        node.put("revision", revision);
+        return new Msg(FMS_TASK_TOPIC, stamp(node));
+    }
+
+    /** FMS 배정 (계약 3.8). 첫 배정처럼 prev_agv_id는 null, 이유 NEAREST */
+    public Msg fmsAssignment(String taskId, String agvId) {
+        ObjectNode node = fixture("fms-assignment");
+        node.put("task_id", taskId);
+        node.put("agv_id", agvId);
+        node.putNull("prev_agv_id");
+        node.put("reason", "NEAREST");
+        node.put("detail", "가장 가까운 쉬는 AGV (21.5 m)");
+        return new Msg(FMS_ASSIGNMENT_TOPIC, stamp(node));
+    }
+
     /** VDA 5050 state. msg_id·ts 대신 headerId·timestamp(UTC)를 넣는다. */
     public Msg agvState(String agvId, long headerId) {
         ObjectNode node = fixture("agv-state");

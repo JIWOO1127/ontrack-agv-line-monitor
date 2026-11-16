@@ -18,6 +18,8 @@
 | GET | `/api/vehicles/{body_no}` | 200 차량 1대 | 받은 적 없으면 404 |
 | GET | `/api/agvs` | 200 목록. **기준정보의 AGV 전부** | |
 | GET | `/api/agvs/{agv_id}` | 200 AGV 1대 | 기준정보에 없으면 404 |
+| GET | `/api/tasks` | 200 목록. 받은 FMS task(`?status=`, `?agv_id=`로 거름). T3-26 | |
+| GET | `/api/tasks/{task_id}` | 200 task 1건 | 받은 적 없으면(또는 보관 시간이 지나 메모리에서 빠졌으면) 404 |
 
 **메시지를 아직 못 받은 설비·구역·AGV**도 목록에 나온다(3D 화면이 기준정보 전체를 그려야 해서, 11/16 결정).
 이때 ID 말고는 모두 `null`(설비·구역 `state: null`, AGV `comm_lost: null`), 목록 필드는 `[]`이다.
@@ -41,7 +43,7 @@
 | `/topic/zones` | 구역 1개 | 라인 상태를 반영할 때, 통신 끊김 판정 때 |
 | `/topic/vehicles` | 차량 1대 | 차량 이벤트를 반영할 때 |
 | `/topic/agvs` | AGV 1대 | AGV state를 반영할 때. **AGV마다 초당 2번까지**, 그 사이 값은 마지막 것만 |
-| `/topic/tasks` | (FMS 작업 때) | 아직 보내지 않음 |
+| `/topic/tasks` | task 1건 (상세와 같은 모양) | `fms/task`를 반영할 때(revision이 올랐을 때만), task가 있는 상태에서 `fms/assignment`를 반영할 때. T3-26 |
 | `/topic/alerts` | (M9 정지 권고 때) | 아직 보내지 않음 |
 
 - 서버를 다시 켤 때(복구)는 보내지 않는다. 다시 연결하면 REST로 목록을 다시 받는다.
@@ -171,3 +173,72 @@
 받은 적 없는 AGV: `{"agv_id":"AGV-P02","x":null,"y":null,"theta":null,"last_node_id":null,"driving":null,"battery_charge":null,"order_id":null,"loads":[],"errors":[],"remaining_nodes":null,"remaining_edges":null,"comm_lost":null,"last_ts":null,"last_received_at":null}`
 
 화면은 AGV 위치가 초당 2번까지만 오므로 그 사이를 보간해서 그린다(계약 §4).
+
+## FMS task `task` (T3-26)
+
+FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합친 모양이다. 목록 항목 = 상세 = `/topic/tasks` 메시지.
+
+```json
+{
+  "task_id": "PLAN-261116-01-1-2-L1",
+  "type": "BODY_TRANSFER",
+  "status": "TO_PICKUP",
+  "body_no": "PV5-261116-0003",
+  "plan_id": "PLAN-261116-01",
+  "plan_seq": 1,
+  "spec": "CARGO",
+  "leg": 1,
+  "from_station": "ST-BF-OUT",
+  "to_station": "ST-S2-N",
+  "agv_id": "AGV-B01",
+  "eta_s": 48,
+  "block_cause": null,
+  "revision": 3,
+  "assignment": {
+    "agv_id": "AGV-B01",
+    "prev_agv_id": null,
+    "reason": "NEAREST",
+    "detail": "가장 가까운 쉬는 AGV (21.5 m)",
+    "assigned_at": "2026-11-16T10:15:30.12+09:00"
+  },
+  "updated_at": "2026-11-16T10:15:31.5+09:00"
+}
+```
+
+| 필드 | 뜻 |
+| --- | --- |
+| `task_id` | FMS가 정한 ID. **AGV state의 `order_id`(VDA 5050 `orderId`)와 같다**(계약 3.9). AGV 카드는 `agv.order_id`로 이 task를 찾는다. 형식은 `{plan_id}-{plan_seq}-{unit}-L{leg}`(예 `PLAN-261116-01-1-2-L2` = 계획 1번 줄의 2번째 차, 셀 → 검사 운반). 형식은 FMS의 가정이라 **OnTrack은 이 문자열을 쪼개 쓰지 않는다** |
+| `type` | `BODY_TRANSFER` 차체 운반, `KIT_SUPPLY` 키트 공급, `CHARGE` 충전 (계약 3.7) |
+| `status` | 공통 코드 "운송 작업 상태": `ASSIGNED` → `TO_PICKUP` → `LOADING` → `TO_DROPOFF` → `UNLOADING` → `COMPLETED`, 막힘 `BLOCKED`, 실패 `FAILED`, 취소 `CANCELLED`. 예정 `PLANNED`(계약)·`REQUESTED`(기준정보 시트)도 받는다. **task는 어느 상태로 처음 와도 새로 만든다**(PLANNED가 먼저 온다고 가정하지 않음, decision D-066) |
+| `body_no` | 운반하는 차체. 아직 모르면 `null` |
+| `plan_id`, `plan_seq` | 투입 계획과 그 줄 번호 |
+| `spec` | 사양 코드(`CARGO` 등) |
+| `leg` | 차 한 대의 몇 번째 운반인가. `1` BF → 셀, `2` 셀 → 검사 |
+| `from_station` / `to_station` | 기준정보 스테이션 ID. `leg` 1의 `to_station`은 배정 때 셀이 정해지기 전에는 `null`일 수 있다 |
+| `agv_id` | 지금 맡은 AGV(`fms/task`의 값). 배정 전이면 `null` |
+| `eta_s` | 남은 작업 시간(초, FMS 계산). 지금 FMS는 **배정 때 한 번 계산하고 진행 중에는 갱신하지 않는다**. 끝나면 `0` 또는 `null` |
+| `block_cause` | `BLOCKED`일 때 이유(FMS가 보낸 글자 그대로). 아니면 `null` |
+| `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게) |
+| `assignment` | 마지막 배정(`fms/assignment`). 받은 적 없으면 `null`. `reason`은 `NEAREST` 가장 가까움, `REASSIGN_CELL_FAULT` 셀 고장 재배정, `REASSIGN_AGV_LOST` AGV 통신 끊김 재배정, `MANUAL` 수동. `prev_agv_id`는 재배정 전 AGV(지금 FMS는 늘 `null`), `assigned_at`은 배정 메시지의 시각. assignment가 task보다 먼저 와도 버리지 않고, task가 오면 붙여서 보낸다 |
+| `updated_at` | 이 task에 반영한 마지막 메시지(`fms/task` 또는 `fms/assignment`)의 시각(FMS 시계) |
+
+**목록 `GET /api/tasks`**
+
+- 순서: `updated_at`이 늦은 것부터(같으면 `task_id` 순).
+- `?status=TO_PICKUP`: 그 상태만. 위 상태 코드가 아니면 `400 VALIDATION_ERROR`.
+- `?agv_id=AGV-B01`: 그 AGV가 맡은(`agv_id`) task만. 모르는 AGV면 빈 목록.
+- 둘 다 주면 둘 다 맞는 것만.
+- 끝난 task(`COMPLETED`·`CANCELLED`·`FAILED`)는 **끝난 뒤 30분 동안** 목록과 상세에 남고, 그 뒤 메모리에서 빠진다(decision D-067). 빠질 때 `/topic/tasks`로 따로 알리지 않는다. 화면은 다시 연결하거나 새로 고칠 때 목록에서 없어진다.
+- 재시작하면 DB(V5 `fms_task`, `fms_task_assignment`)에서 진행 중인 task 전부와 30분 안에 끝난 task, 마지막 배정을 복구한다. 복구할 때는 `/topic/tasks`로 보내지 않는다. 브로커가 다시 보낸 옛 메시지는 반영되지 않는다(task는 revision, 배정은 msg_id).
+
+**`mappers.js`(`mapTask`)와 비교** (화면은 이번에 고치지 않는다)
+
+이름이 같은 필드는 모두 같은 뜻이다. 다른 점만 적는다.
+
+| 서버 필드 | `mapTask` | 차이 |
+| --- | --- | --- |
+| `updated_at` | `updatedAt` (`updated_at` 없으면 `ts`) | 서버는 `ts`를 보내지 않는다. 늘 `updated_at`을 읽는다 |
+| `plan_id`, `plan_seq`, `spec`, `leg` | 읽지 않음 | 서버만 보냄 |
+| `block_cause`, `revision` | 읽지 않음 | 서버만 보냄. 화면이 쓰려면 `mapTask`에 더한다 |
+| `assignment` (`agv_id`, `prev_agv_id`, `reason`, `detail`, `assigned_at`) | 읽지 않음 | 배정 이유를 보여 주려면 `mapTask`에 더한다(계약 3.8의 목적) |
+| `status` 값 11개 | 화면 `TASK_STATUS_LABEL`에 모두 있음(`PLANNED`, `REQUESTED` 포함) | 차이 없음 |

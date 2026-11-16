@@ -127,8 +127,14 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 `type`은 `BODY_TRANSFER`(차체 운반), `KIT_SUPPLY`(키트 공급), `CHARGE`(충전). `status`는 기준정보 공통 코드의 운송 작업 상태를 쓴다: `PLANNED`(예정) → `ASSIGNED` → `TO_PICKUP` → `LOADING` → `TO_DROPOFF` → `UNLOADING` → `COMPLETED`. 막히면 `BLOCKED`, 실패하면 `FAILED`, 취소하면 `CANCELLED`.
 
 ```json
-{"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48}
+{"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","plan_seq":3,"spec":"CARGO","leg":1,"from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48,"block_cause":null,"revision":2}
 ```
+
+- `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
+- **`revision`은 OnTrack이 꼭 받는다.** task를 바꿀 때마다 1씩 올린다. OnTrack은 같은 `task_id`에서 받은 것보다 작거나 같은 `revision`을 반영하지 않는다(늦게 온 옛 상태로 되돌아가지 않게). 없으면 거부한다.
+- OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).
+- 공통 코드 시트의 첫 상태는 `REQUESTED`(요청됨)이고 이 절은 `PLANNED`다. OnTrack은 둘 다 받는다(어느 것으로 맞출지 확인 필요).
+- `fms/assignment`는 FMS가 `fms/task`보다 먼저 보낼 수 있다. OnTrack은 먼저 온 배정을 버리지 않는다.
 
 ### 3.8 배정 `fms/assignment`
 
@@ -165,7 +171,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/zones` | 메인 라인·BF 구역 상태(IN, M1~M5, BF) | OPERATOR |
 | GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | OPERATOR |
 | GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task = `order_id`) | OPERATOR |
-| GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | OPERATOR |
+| GET | `/api/tasks`, `/api/tasks/{task_id}` | task 목록 (`?status=`, `?agv_id=`)·상세. 응답 모양은 `docs/api/tracking.md` (T3-26) | OPERATOR |
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
 | GET | `/api/recommendations`, `/api/recommendations/{id}` | 정지 권고·경보 목록·상세(`?status=`, `type`으로 구분. `docs/api/alerts.md`) | OPERATOR |
 | POST | `/api/recommendations/{id}/acknowledgements` | 권고·경보 확인. 이미 확인·해제면 409 `CONFLICT` | OPERATOR |
