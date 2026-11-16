@@ -42,6 +42,11 @@ docker compose -f compose.test.yml run --rm it
 | `DB_URL` | `jdbc:postgresql://localhost:5433/team3` | PostgreSQL JDBC URL |
 | `DB_USER` | `team3` | DB 사용자 |
 | `DB_PASSWORD` | `team3-local-only` | DB 비밀번호 |
+| `MASTER_DATA_DIR` | `../docs/design/master-data` | 기준정보 JSON 폴더(작업 폴더 기준). 시작할 때 16개를 검사하고 틀리면 시작하지 않는다 |
+| `MASTER_DATA_ENABLED` | `true` | 기준정보 시작 검사 사용 여부 |
+| `MASTER_DATA_LOAD_TO_DB` | `false` | 검사 통과 후 `master_data_row`에 적재. 테이블 반영 전에는 false |
+
+> Docker 이미지에는 `docs/`가 없어서 `MASTER_DATA_DIR`과 폴더 마운트가 필요하다. 설명·compose 변경안: [기준정보 시작 검사·적재](../docs/design/master-data-load.md)
 
 운영 비밀번호를 코드나 저장소에 기록하지 않는다. 로컬 값은 커밋되지 않는 루트 `.env`에 보관하고, 키 목록만 `.env.example`로 관리한다.
 

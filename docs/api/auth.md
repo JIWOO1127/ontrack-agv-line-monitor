@@ -19,6 +19,7 @@
 - `status`: HTTP 상태 코드(숫자). `code`: 아래 오류 코드 표. `message`: 사람이 읽는 설명.
 - `errors`: 입력 검증 오류에서만 채운다(`field` = 요청 JSON·쿼리 파라미터 이름, `reason`). 그 밖에는 `[]`.
 - `ts`: 응답 시각, `+09:00`. 입력값·SQL·스택 트레이스는 넣지 않는다.
+- 컨트롤러 밖 오류(필터 예외, 컨테이너가 거부한 요청)가 가는 `/error`도 같은 형식이다. `/error`를 직접 부르면 `404 NOT_FOUND`.
 
 ## CSRF (프론트 필수)
 
@@ -36,7 +37,7 @@
 | POST | `/api/auth/login` | 누구나 (+CSRF) | 200 `{employee_no, name, role}` (ADMIN은 활성 세션 1개) |
 | GET | `/api/auth/me` | 로그인 | 200 `{employee_no, name, role}` |
 | GET | `/api/auth/events` | 로그인 | 200 `text/event-stream` (세션 상태 통지) |
-| POST | `/api/auth/logout` | 누구나 (+CSRF) | 204 (세션 무효화) |
+| POST | `/api/auth/logout` | 누구나 (+CSRF) | 204 (세션 무효화, 로그인하지 않았어도 204 — 계약 표는 OPERATOR, 결정 대기) |
 | GET | `/api/users?page=0&size=20` | ADMIN | 200 `{items, total}` |
 | POST | `/api/users` | ADMIN (+CSRF) | 201 `{employee_no, name, role:"OPERATOR", active:true}` |
 | PATCH | `/api/users/{employee_no}` | ADMIN (+CSRF) | 200 `{employee_no, name, role, active}` |

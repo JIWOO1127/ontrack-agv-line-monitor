@@ -245,7 +245,7 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 
 ## 6. 오류 응답과 미정 사항
 
-REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보낸다 (AGENTS.md §5). Spring Security가 직접 보내는 401·403도 같은 형식이다. `errors`는 입력 검증에서만 채우고 그 밖에는 `[]`다. 입력 검증 항목은 `{"field","reason"}`, 파일 행 검증(투입 계획 등)은 `row`를 더한다. 로그인 오류도 이 형식으로 보낸다(T3-6에서 맞춤).
+REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보낸다 (AGENTS.md §5). Spring Security가 직접 보내는 401·403과 서블릿 컨테이너가 넘기는 오류(`/error`)도 같은 형식이다(T3-11). `errors`는 입력 검증에서만 채우고 그 밖에는 `[]`다. 입력 검증 항목은 `{"field","reason"}`, 파일 행 검증(투입 계획 등)은 `row`를 더한다. 로그인 오류도 이 형식으로 보낸다(T3-6에서 맞춤).
 
 ```json
 {"status":400,"code":"PLAN_INVALID","message":"투입 계획에 틀린 행이 2개 있습니다","errors":[{"row":3,"field":"spec","reason":"없는 사양 S9"}],"ts":"2026-11-16T10:15:30+09:00"}
@@ -272,6 +272,8 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 - [x] T3-6 `Role`의 `USER`를 `OPERATOR`로 바꿨다(코드·DB 값·문서). 기존 DB 변환은 `docs/design/users-schema.md`.
 - [x] 사용자 관리 URL을 `/api/users`로 맞췄다(`/api/admin/users`·`PATCH .../active` 없앰). `{id}`는 사번, PATCH 본문은 `{"active":bool}`.
 - [x] 401 코드 이름을 `UNAUTHENTICATED`로 맞췄다.
+- [ ] `GET /api/master-data/{sheet}` 구현(T3-11)의 확정 대기: 허용 시트 9개(`zones`, `stations`, `nodes`, `edges`, `routes`, `equipment`, `agvs`, `specs`, `codes`), 응답 `{sheet, sheet_name, rows}`, 모르는 시트 `404 NOT_FOUND`, 적재 전 `200` + 빈 `rows`. 근거와 나머지 항목은 `docs/design/master-data-load.md` 9.4.
+- [ ] 로그아웃 최소 권한: 표는 OPERATOR인데 지금은 로그인하지 않은 요청도 `204`다(세션이 이미 끝난 화면이 로그아웃을 눌러도 오류가 나지 않게). 401로 바꿀지 정한다 (T3-11, 조성원).
 - [ ] REST JSON도 snake_case(§1)로 맞췄다(T3-6). 화면(mockup)의 로그인·사용자 관리 호출은 아직 camelCase·옛 경로라 프론트 작업에서 바꿔야 한다.
 - [ ] AGV 게이트웨이(Node-RED)가 VDA 5050 메시지를 그대로 중계만 할지, OnTrack용으로 바꿔 다시 보낼지 정해야 한다. 이 문서는 중계만 한다고 보고 OnTrack이 `uagv/.../state`를 직접 구독한다.
 - [ ] OPC UA 노드 이름은 기준정보 태그 시트(`OnTrackFactory/...`)를 따른다. 시뮬레이터와 설비 DAS 담당자가 같은 시트를 보는지 확인한다.
