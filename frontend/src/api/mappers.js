@@ -395,3 +395,41 @@ export function mapPlanItem(s) {
     releasedAt: toMs(pick(s, 'released_at', 'releasedAt')),
   }
 }
+
+/* ───────── 관리 (T3-23) ───────── */
+// 관제 요원 계정 (docs/api/auth.md GET /api/users)
+export function mapUser(s) {
+  if (!s) return null
+  const employeeNo = pick(s, 'employee_no', 'employeeNo')
+  if (!employeeNo) return null
+  return {
+    employeeNo: String(employeeNo),
+    name: s.name ?? '',
+    active: s.active !== false,
+    createdAt: toMs(pick(s, 'created_at', 'createdAt')),
+    lastLoginAt: toMs(pick(s, 'last_login_at', 'lastLoginAt')),
+  }
+}
+
+// 기준정보 버전 (docs/api/master-data-admin.md GET /api/master-data/versions)
+export function mapMasterVersion(s) {
+  if (!s) return null
+  const version = num(s.version)
+  if (version === null) return null
+  return {
+    version,
+    appliedAt: toMs(pick(s, 'applied_at', 'appliedAt')),
+    appliedBy: pick(s, 'applied_by', 'appliedBy') ?? '',
+    source: s.source ?? '',
+    summary: s.summary ?? '',
+  }
+}
+
+// 기준정보 적용 결과 {version, applied_at, row?}
+export function mapMasterApplied(s) {
+  return {
+    version: num(s?.version),
+    appliedAt: toMs(pick(s, 'applied_at', 'appliedAt')),
+    row: s?.row && typeof s.row === 'object' ? s.row : null,
+  }
+}

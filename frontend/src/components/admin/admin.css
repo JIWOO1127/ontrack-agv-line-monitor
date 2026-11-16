@@ -1,0 +1,75 @@
+/* 관리 화면 공용 (접두어 ad-). 카드·버튼·표는 투입 계획(pv-)과 같은 것을 쓴다 */
+.ad-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ad-input,
+.ad-select,
+.ad-textarea {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  min-width: 0;
+}
+.ad-textarea {
+  height: 56px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+.ad-input:focus-visible,
+.ad-select:focus-visible,
+.ad-textarea:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -1px;
+}
+.ad-input.bad,
+.ad-select.bad,
+.ad-textarea.bad {
+  border-color: var(--critical);
+}
+.ad-scroll {
+  max-height: calc(100vh - 300px);
+  min-height: 160px;
+  overflow: auto;
+}
+.ad-row-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.ad-row-actions .pv-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+}
+.ad-card tr.is-selected td {
+  background: var(--surface-3);
+}
+.ad-card td.dim,
+.ad-dim {
+  color: var(--text-3);
+}
+.ad-msg {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--text-2);
+  background: var(--surface-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.ad-msg.bad {
+  border-left-color: var(--critical);
+  background: var(--critical-bg);
+  color: var(--critical);
+}
+.ad-err {
+  color: var(--critical);
+  font-size: var(--fs-sm);
+}

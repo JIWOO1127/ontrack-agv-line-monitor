@@ -61,7 +61,14 @@ function columnsOf(rows) {
   return [...seen]
 }
 
+// 가짜 모드에서 관리 화면(masterAdmin.js)이 바꾼 기준정보. 있으면 파일 대신 이것을 준다(새로 고치면 사라짐)
+let fakeOverride = null
+export function setFakeMasterOverride(sheets) {
+  fakeOverride = sheets ? structuredClone(sheets) : null
+}
+
 async function fetchFakeSheets() {
+  if (fakeOverride) return structuredClone(fakeOverride)
   const out = {}
   const entries = Object.entries(fakeLoaders)
   const loaded = await Promise.all(entries.map(([, load]) => load()))

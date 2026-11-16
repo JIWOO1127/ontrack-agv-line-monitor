@@ -10,6 +10,7 @@ import * as auth from '@/api/auth'
 
 vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
 vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
+vi.mock('@/views/AdminView.vue', () => ({ default: { template: '<div>admin</div>' } }))
 
 async function setup(path = '/') {
   const pinia = createPinia()
@@ -33,6 +34,14 @@ describe('AppHeader', () => {
     expect(text).toContain('투입 계획')
     expect(text).toContain('가짜 데이터')
     expect(text).toContain('관제 요원 1116')
+  })
+
+  it('관리 메뉴는 ADMIN만 보인다', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('[data-test="nav-admin"]').exists()).toBe(false)
+    await useSessionStore().login('00000001', 'admin')
+    await flushPromises()
+    expect(wrapper.find('[data-test="nav-admin"]').text()).toBe('관리')
   })
 
   it('실시간 연결 상태를 보여 준다', async () => {

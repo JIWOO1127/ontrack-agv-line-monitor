@@ -9,6 +9,7 @@ import * as auth from '@/api/auth'
 // 관제·계획 화면 본체(3D 등)는 이 테스트와 상관없으므로 빈 컴포넌트로 바꾼다
 vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
 vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
+vi.mock('@/views/AdminView.vue', () => ({ default: { template: '<div>admin</div>' } }))
 
 describe('라우터 가드', () => {
   beforeEach(async () => {
@@ -48,6 +49,17 @@ describe('라우터 가드', () => {
     expect(r.currentRoute.value.name).toBe('plans')
     await r.push('/login?redirect=//evil.example')
     expect(r.currentRoute.value.name).toBe('control')
+  })
+
+  it('관리(/admin)는 ADMIN만, 관제 요원은 관제로', async () => {
+    await useSessionStore().login('20261116', 'pw1')
+    const r = make()
+    await r.push('/admin')
+    expect(r.currentRoute.value.name).toBe('control')
+    await useSessionStore().login('00000001', 'admin')
+    await r.push('/admin')
+    expect(r.currentRoute.value.name).toBe('admin')
+    expect(document.title).toBe('관리 · OnTrack')
   })
 
   it('없는 주소는 관제로', async () => {
