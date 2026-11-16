@@ -110,7 +110,7 @@ class ProductionNodeTest(unittest.TestCase):
         status = lambda out: [m for m in out if "/status" in m[0]]
         self.assertEqual([], status(second))
         equip_rows = sum(len(v) for v in M.equipment_by_zone.values())
-        self.assertEqual(equip_rows + 6, len(status(third)), "설비 전부 + 라인 6구역(BF, M1~M5)")
+        self.assertEqual(equip_rows + 7, len(status(third)), "설비 전부 + 라인 7구역(IN, M1~M5, BF)")
         self.assertTrue(any(m[0] == "ontrack/v1/line/BF/status" for m in status(third)))
 
     def test_initial_messages_show_every_equipment_idle(self):

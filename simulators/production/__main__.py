@@ -23,6 +23,9 @@ from production.node import ProductionNode
 def main(argv=None):
     p = argparse.ArgumentParser(prog="production", description="생산 시뮬레이터(T3-18). OPC UA 출력(P2)은 아직 없다.")
     p.add_argument("--dry-run", action="store_true", help="브로커 없이 코어를 돌려 DAS 가 만들 메시지를 화면에 출력")
+    p.add_argument("--output", choices=["mqtt", "opcua"], default="mqtt",
+                   help="출력 방식. mqtt = 계약 메시지를 MQTT 로 직접(설비 DAS 가 없는 동안 통합 시험용 임시). "
+                        "opcua = OPC UA 노드에 쓰고 설비 DAS 가 토픽으로 바꾼다(아직 없음, P2). DAS 를 붙이면 opcua 로 바꾼다")
     p.add_argument("--host", default=os.environ.get("MQTT_HOST", "localhost"))
     p.add_argument("--port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
     p.add_argument("--master-data", default=None, help="기준정보 폴더(기본: docs/design/master-data)")
@@ -42,6 +45,8 @@ def main(argv=None):
     if a.dry_run:
         done = dryrun.run(a.spec, a.qty, a.seed, a.ng_rate, pickup_delay=a.pickup_delay, transit=a.transit)
         return 0 if done == a.qty else 1
+    if a.output == "opcua":
+        p.error("--output opcua 는 아직 없다(P2: OPC UA 서버와 노드 이름 확정 필요). 지금은 --output mqtt")
     from production.app import ProductionRunner  # paho-mqtt 는 실행할 때만 필요
     master = masterdata.load(a.master_data)
     factory = Factory(master, datetime.now(KST), seed=a.seed, ng_rate=a.ng_rate, enforce_stock=a.enforce_stock)

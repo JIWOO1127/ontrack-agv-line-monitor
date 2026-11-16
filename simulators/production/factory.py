@@ -331,7 +331,7 @@ class Factory:
         occupied = len(self.occupancy.get("BF", []))
         blocked = any(b.state == "READY" for b in self.occupancy.get("M5", [])) and occupied >= self.bf_capacity
         new = {"BF": ("RUN", occupied)}
-        for zone in ("M1", "M2", "M3", "M4", "M5"):
+        for zone in ("IN", "M1", "M2", "M3", "M4", "M5"):  # OnTrack 은 IN~BF 구역마다 line 상태가 와야 통신 끊김으로 보지 않는다
             if self._halted(zone):
                 new[zone] = ("STOP", None)
             else:

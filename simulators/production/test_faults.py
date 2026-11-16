@@ -92,6 +92,17 @@ class FaultTest(unittest.TestCase):
         out = f.drain()
         self.assertEqual("RUN", [e for e in out if isinstance(e, LineStatus) and e.zone_id == "M2"][0].state)
 
+    def test_every_in_to_bf_zone_reports_a_line_status_so_onTrack_does_not_see_comm_loss(self):
+        f = Factory(M, START)
+        zones = {e.zone_id for e in f.status_snapshot() if isinstance(e, LineStatus)}
+        self.assertEqual({"IN", "M1", "M2", "M3", "M4", "M5", "BF"}, zones)
+
+    def test_in_equipment_fault_stops_the_in_line(self):
+        f = Factory(M, START)
+        f.inject_fault("IN-EQ1")
+        stop = [e for e in f.drain() if isinstance(e, LineStatus) and e.zone_id == "IN"][0]
+        self.assertEqual("STOP", stop.state)
+
     def test_second_fault_on_the_same_equipment_is_ignored_and_unknown_equipment_raises(self):
         f = cell_with_body()
         self.assertTrue(f.inject_fault("S2-EQ1"))
