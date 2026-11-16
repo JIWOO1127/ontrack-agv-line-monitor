@@ -143,23 +143,23 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | 메서드 | URL | 하는 일 | 최소 권한 |
 | --- | --- | --- | --- |
 | POST | `/api/auth/login` | 로그인 | 모두 |
-| POST | `/api/auth/logout` | 로그아웃 | VIEWER |
-| GET | `/api/auth/me` | 내 정보와 역할. 화면은 이걸로 버튼을 숨김 | VIEWER |
-| GET | `/api/equipments`, `/api/equipments/{equip_id}` | 설비 목록·상세(현재 상태, 최근 이벤트 20개) | VIEWER |
-| GET | `/api/zones` | 메인 라인·BF 구역 상태 | VIEWER |
-| GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | VIEWER |
-| GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task) | VIEWER |
-| GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | VIEWER |
-| POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | MANAGER |
-| GET | `/api/recommendations` | 정지 권고 목록 | VIEWER |
+| POST | `/api/auth/logout` | 로그아웃 | OPERATOR |
+| GET | `/api/auth/me` | 내 정보와 역할. 화면은 이걸로 버튼을 숨김 | OPERATOR |
+| GET | `/api/equipments`, `/api/equipments/{equip_id}` | 설비 목록·상세(현재 상태, 최근 이벤트 20개) | OPERATOR |
+| GET | `/api/zones` | 메인 라인·BF 구역 상태 | OPERATOR |
+| GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | OPERATOR |
+| GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task) | OPERATOR |
+| GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | OPERATOR |
+| POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
+| GET | `/api/recommendations` | 정지 권고 목록 | OPERATOR |
 | POST | `/api/recommendations/{id}/acknowledgements` | 권고 확인 | OPERATOR |
-| POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | MANAGER |
-| POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | MANAGER |
-| GET | `/api/plans` | 계획 목록과 진행률 | VIEWER |
+| POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | OPERATOR |
+| POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
+| GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
 | POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
-| GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | VIEWER |
+| GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | OPERATOR |
 | GET, POST, PATCH | `/api/users`, `/api/users/{id}` | 사용자 목록·생성·역할 변경 | ADMIN |
-| GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | MANAGER |
+| GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
 
 **투입 계획 검증 규칙 (POST /api/plans)**
 
@@ -211,21 +211,23 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 
 ## 5. 권한표
 
-역할은 4개이고 위 역할은 아래 역할의 권한을 모두 가진다. 서버가 URL마다 권한을 확인하고, 화면은 버튼만 숨긴다. 화면에서 숨기는 것만으로는 막을 수 없기 때문이다.
+역할은 2개다(11/16 결정). ADMIN은 OPERATOR의 권한을 모두 가진다. 서버가 URL마다 권한을 확인하고, 화면은 버튼만 숨긴다. 화면에서 숨기는 것만으로는 막을 수 없기 때문이다.
 
-| 할 수 있는 일 | VIEWER | OPERATOR | MANAGER | ADMIN |
-| --- | --- | --- | --- | --- |
-| 3D 관제·설비·AGV·task 보기 | O | O | O | O |
-| 정지 권고·경보 확인 | | O | O | O |
-| task 수동 재배정 | | | O | O |
-| 투입 계획 업로드·발행 | | | O | O |
-| 변경 이력(감사 로그) 보기 | | | O | O |
-| 기준정보 업로드 | | | | O |
-| 사용자 만들기·역할 바꾸기 | | | | O |
+| 할 수 있는 일 | OPERATOR | ADMIN |
+| --- | --- | --- |
+| 3D 관제·설비·AGV·task 보기 | O | O |
+| 정지 권고·경보 확인 | O | O |
+| task 수동 재배정 | O | O |
+| 투입 계획 업로드·발행 | O | O |
+| 변경 이력(감사 로그) 보기 | | O |
+| 기준정보 업로드 | | O |
+| 사용자 만들기·비활성화 | | O |
+| 고장·시나리오 주입(시험·시연용) | | O |
 
-- **누구인가:** VIEWER = 보기만 하는 사람(방문자, 타 부서). OPERATOR = 현장 관제 요원. MANAGER = 생산 관리자. ADMIN = 시스템 관리자.
+- **누구인가:** OPERATOR = 관제 요원(현장 관제, 계획 발행). ADMIN = 시스템 관리자. 정확히 1명이고 비활성화할 수 없다(T3-6 규칙).
+- **왜 2개인가:** 4개(조회·관제 요원·책임자·관리자)는 시연에서 차이를 보여 줄 장면이 적고, 책임자만 하는 일이 계획 발행과 수동 재배정뿐이었다. 서버가 URL마다 역할을 확인하므로 나중에 늘려도 이 표와 설정만 바꾸면 된다.
 - **로그인 ID:** 사번 8자리 숫자(앞자리 0 유지). 처음 관리자는 환경 변수로 한 번 만든다(T3-6 로그인 작업).
-- **테스트 계정:** 역할마다 사번 하나씩. 비밀번호는 `.env`에만 두고 커밋하지 않는다.
+- **테스트 계정:** OPERATOR 사번 하나 이상, ADMIN은 처음 관리자 계정. 비밀번호는 `.env`에만 두고 커밋하지 않는다.
 - **거부 응답:** 로그인 안 함 = 401, 권한 없음 = 403. 둘 다 6장의 오류 형식으로 보낸다.
 - **감사 로그:** 재배정, 권고 확인, 계획 발행, 기준정보 반영, 역할 변경은 누가·언제·무엇을 남긴다.
 - **작업자 HMI:** 설비 쓰기는 작업자 HMI의 자체 권한을 따른다. OnTrack 권한과 연동하지 않는다.
@@ -253,7 +255,7 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 
 **미정·확인 필요**
 
-- [ ] T3-6 브랜치의 `Role`은 `ADMIN`/`USER` 2개다. 이 문서의 4개로 바꿔야 한다 (조성원). 11/16 결정: 로그인 ID는 사번, 역할은 4개.
+- [ ] T3-6 브랜치의 `Role`은 `ADMIN`/`USER`다. 11/16 결정으로 역할은 2개이므로 `USER`를 `OPERATOR`로 이름만 바꾼다 (조성원).
 - [ ] 사용자 관리 URL이 다르다: 이 문서는 `/api/users`, 로그인 작업은 `/api/admin/users`와 `PATCH .../active`. 하나로 맞춘다 (조성원).
 - [ ] 401 코드 이름: 이 문서 `UNAUTHENTICATED`, 로그인 작업 `UNAUTHORIZED`. 하나로 맞춘다 (조성원).
 - [ ] AGV 게이트웨이(Node-RED)가 VDA 5050 메시지를 그대로 중계만 할지, OnTrack용으로 바꿔 다시 보낼지 정해야 한다. 이 문서는 중계만 한다고 보고 OnTrack이 `uagv/.../state`를 직접 구독한다.
