@@ -3,8 +3,10 @@
 실행: python -m unittest discover -s tools/replay -v
 """
 
+import io
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -14,7 +16,9 @@ from replay import (
     ScenarioError,
     load_fixtures,
     load_scenario,
+    main,
     parse_scenario,
+    resolve_client_id,
 )
 
 KST = timezone(timedelta(hours=9))
@@ -388,6 +392,269 @@ class LineStopRiskScenarioTest(unittest.TestCase):
 
     def test_해제를_볼_수_있게_다시_오른_뒤_10초보다_오래_보낸다(self):
         self.assertGreater(self.steps[-1].at, 52 + 10)
+
+
+def run_excluding(lines, exclude, heartbeat=1.0):
+    fixtures = load_fixtures(FIXTURE_DIR)
+    steps = parse_scenario(lines, fixtures)
+    fake = FakeTime()
+    pub = ListPublisher(fake)
+    replayer = Replayer(steps, fixtures, pub, clock=fake.clock, wall=fake.wall, sleep=fake.sleep,
+                        heartbeat=heartbeat, exclude=exclude)
+    replayer.run()
+    return pub, replayer
+
+
+class ExcludeTopicTest(unittest.TestCase):
+    """--exclude-topic: 접두어가 맞는 토픽은 보내지 않는다 (T3-22, AGV 시뮬레이터와 같이 쓸 때)"""
+
+    def test_접두어가_맞는_토픽은_처음에도_1초_재전송에도_보내지_않는다(self):
+        pub, replayer = run_excluding([line(at=0, fixture="agv-state"),
+                                       line(at=0, fixture="equip-status"),
+                                       line(at=2, fixture="vehicle-event-step")], ["uagv/"])
+        self.assertEqual(pub.on("uagv/v2/ontrack/AGV-B01/state"), [])
+        self.assertEqual([s[0] for s in pub.on("ontrack/v1/equip/S2-EQ1/status")], [0, 1, 2])
+        self.assertEqual(len(pub.on("ontrack/v1/vehicle/event")), 1)
+        self.assertEqual(replayer.skipped, 1)  # 시나리오 줄 1개를 건너뜀 (재전송은 세지 않음)
+
+    def test_접두어를_여러_개_줄_수_있다(self):
+        pub, _ = run_excluding([line(at=0, fixture="agv-state"),
+                                line(at=0, fixture="equip-status", set={"equip_id": "Q-CV1"}),
+                                line(at=0, fixture="equip-status", set={"equip_id": "S2-EQ1"})],
+                               ["uagv/", "ontrack/v1/equip/Q-CV1/"])
+        self.assertEqual({s[1] for s in pub.sent}, {"ontrack/v1/equip/S2-EQ1/status"})
+
+    def test_제외한_줄을_resend해도_보내지_않고_멈추지_않는다(self):
+        pub, replayer = run_excluding([line(at=0, fixture="vehicle-event-step", label="dup"),
+                                       line(at=1, resend="dup"),
+                                       line(at=2, fixture="equip-status")], ["ontrack/v1/vehicle/"])
+        self.assertEqual({s[1] for s in pub.sent}, {"ontrack/v1/equip/S2-EQ1/status"})
+        self.assertEqual(replayer.skipped, 2)
+
+    def test_제외하지_않으면_전과_같다(self):
+        lines = [line(at=0, fixture="agv-state"), line(at=2, fixture="vehicle-event-step")]
+        with_empty, _ = run_excluding(lines, [])
+        self.assertEqual([s[1] for s in with_empty.sent], [s[1] for s in run(lines).sent])
+
+    def test_명령줄에서_basic을_uagv_빼고_미리보기(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main([str(BASIC), "--dry-run", "--exclude-topic", "uagv/"])
+        self.assertEqual(code, 0)
+        topics = [row.split(" ", 1)[0] for row in out.getvalue().splitlines() if row.startswith(("ontrack/", "uagv/"))]
+        self.assertTrue(topics)
+        self.assertFalse([t for t in topics if t.startswith("uagv/")])
+
+    def test_빈_접두어는_거부한다(self):
+        # 빈 문자열은 모든 토픽과 맞아 아무것도 보내지 않게 된다
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            main([str(BASIC), "--dry-run", "--exclude-topic", " "])
+        self.assertEqual(ctx.exception.code, 2)
+
+
+INTEGRATION = Path(__file__).resolve().parent / "scenarios" / "integration.jsonl"
+PLAN_ID = "PLAN-261116-01"
+MAIN_LINE = ["M1", "M2", "M3", "M4", "M5"]
+
+
+class IntegrationScenarioTest(unittest.TestCase):
+    """integration.jsonl: 11/16 통합 시험용. AGV는 시뮬레이터, 배차는 FMS가 맡는다 (T3-22)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixtures = load_fixtures(FIXTURE_DIR)
+        cls.steps = load_scenario(INTEGRATION, cls.fixtures)
+        fake = FakeTime()
+        cls.pub = ListPublisher(fake)
+        Replayer(cls.steps, cls.fixtures, cls.pub, clock=fake.clock, wall=fake.wall, sleep=fake.sleep).run()
+        cls.events = [(t, p) for t, _, p, _ in cls.pub.on("ontrack/v1/vehicle/event")]
+        cls.registered = [p for _, p in cls.events if p["event_type"] == "BODY_REGISTERED"]
+
+    def test_AGV_state는_보내지_않는다(self):
+        # AGV state는 시뮬레이터가 보낸다. 같은 토픽에 두 발행자가 있으면 안 된다(계약 §2)
+        self.assertFalse([s for s in self.steps if s.fixture == "agv-state"])
+        self.assertFalse([s for s in self.pub.sent if not s[1].startswith("ontrack/v1/")])
+
+    def test_ID는_기준정보_시트_값이다(self):
+        equipment = {e["equip_id"] for e in master_rows("equipment")}
+        line_zones = {"IN", *MAIN_LINE, "BF"}  # 계약 §3: 라인 상태는 IN, M1~M5, BF
+        for s in self.steps:
+            v = s.values
+            with self.subTest(line=s.lineno):
+                if "equip_id" in v:
+                    self.assertIn(v["equip_id"], equipment)
+                if "zone_id" in v:
+                    self.assertIn(v["zone_id"], line_zones)
+
+    def test_검사_라인_설비_상태도_보낸다(self):
+        sent = {s.values["equip_id"] for s in self.steps if s.fixture == "equip-status"}
+        self.assertTrue({"Q-CV1", "Q1-EQ1", "Q2-EQ1", "Q3-EQ1"} <= sent)
+
+    def test_차량은_투입_계획_PLAN_261116_01의_순번과_사양을_따른다(self):
+        plan = {r["seq"]: r for r in master_rows("production_plan") if r["plan_id"] == PLAN_ID}
+        self.assertTrue(self.registered)
+        used = {}
+        for e in self.registered:
+            with self.subTest(body=e["body_no"]):
+                self.assertEqual(e["plan_id"], PLAN_ID)
+                self.assertIn(e["plan_seq"], plan)
+                self.assertEqual(e["spec"], plan[e["plan_seq"]]["spec"])
+                self.assertRegex(e["body_no"], r"^PV5-261116-\d{4}$")
+                used[e["plan_seq"]] = used.get(e["plan_seq"], 0) + 1
+        for seq, n in used.items():
+            self.assertLessEqual(n, plan[seq]["qty"], f"순번 {seq}의 대수")
+        self.assertEqual(len({e["body_no"] for e in self.registered}), len(self.registered))
+
+    def steps_of(self, body):
+        return [(p["step_id"], p["phase"]) for _, p in self.events
+                if p["event_type"] == "STEP" and p["body_no"] == body]
+
+    def test_차마다_M1부터_M5를_거쳐_BF_도착에서_끝난다(self):
+        # BF 이후(셀·검사)는 FMS·AGV 시뮬레이터가 옮기는 구간이라 재생기가 보내지 않는다
+        expected = [(z, ph) for z in MAIN_LINE for ph in ("ARRIVE", "START", "END")] + [("BF", "ARRIVE")]
+        for e in self.registered:
+            with self.subTest(body=e["body_no"]):
+                self.assertEqual(self.steps_of(e["body_no"]), expected)
+                first_step = next(t for t, p in self.events if p.get("body_no") == e["body_no"]
+                                  and p["event_type"] == "STEP")
+                registered_at = next(t for t, p in self.events if p is e)
+                self.assertLess(registered_at, first_step)
+
+    def bf_at(self, t):
+        return [p for sent, _, p, _ in self.pub.on("ontrack/v1/line/BF/status") if sent <= t][-1]
+
+    def on_m5_at(self, t):
+        """t초에 M5에서 일하는 중(START 뒤, END 전)인 차"""
+        current = {}
+        for sent, p in self.events:
+            if sent <= t and p["event_type"] == "STEP":
+                current[p["body_no"]] = (p["step_id"], p["phase"])
+        return [b for b, step in current.items() if step in (("M5", "ARRIVE"), ("M5", "START"))]
+
+    def test_BF_도착마다_점유가_늘고_칸_수를_넘지_않는다(self):
+        for t, p in self.events:
+            if p.get("step_id") == "BF":
+                with self.subTest(body=p["body_no"]):
+                    before = self.bf_at(t - 0.5)["occupied"]
+                    self.assertEqual(self.bf_at(t)["occupied"], before + 1)
+        for _, _, p, _ in self.pub.on("ontrack/v1/line/BF/status"):
+            self.assertLessEqual(p["occupied"], p["capacity"])
+
+    def test_정지_권고_장면_BF_2칸이_찬_동안_M5에_차가_있다(self):
+        # 여유 = (2 − 점유) × 124 + t_next − ETA. 2칸이 차고 M5에 차가 있으면 여유 < 124초 → WARNING
+        full = [t for t, _, p, _ in self.pub.on("ontrack/v1/line/BF/status") if p["occupied"] == p["capacity"]]
+        self.assertTrue(full, "BF 2칸이 차는 때가 있어야 한다")
+        self.assertTrue([t for t in full if self.on_m5_at(t)], "그때 M5에 차가 있어야 한다")
+
+    def test_업로드용_계획_CSV는_기준정보_투입_계획과_같다(self):
+        import csv
+        path = INTEGRATION.parent / "plan-261116-01.csv"
+        with open(path, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        expected = [r for r in master_rows("production_plan") if r["plan_id"] == PLAN_ID]
+        self.assertEqual(len(rows), len(expected))
+        for got, want in zip(rows, expected):
+            with self.subTest(seq=want["seq"]):
+                for key in ("plan_id", "seq", "spec", "qty", "planned_start", "priority"):
+                    self.assertEqual(got[key], str(want[key]))
+
+    def test_BF는_AGV가_실어_갔을_추정_시각마다_줄어_끝에는_빈다(self):
+        # BF 상태는 이 재생이 1초마다 다시 보내므로, 줄이는 것도 이 파일이 한다(수동으로 보내면 덮어써짐)
+        drops = []
+        last = None
+        for t, _, p, _ in self.pub.on("ontrack/v1/line/BF/status"):
+            if last is not None and p["occupied"] < last:
+                drops.append(t)
+            last = p["occupied"]
+        self.assertEqual(len(drops), len(self.registered))
+        self.assertEqual(last, 0)
+
+
+MANUAL_DIR = Path(__file__).resolve().parent / "scenarios" / "manual"
+
+
+def write_temp(lines):
+    import tempfile
+    f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+    f.write("\n".join(lines) + "\n")
+    f.close()
+    return f.name
+
+
+def dry_run(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+class NowModeTest(unittest.TestCase):
+    """--now: 통합 재생이 도는 중에 사람이 이벤트 파일을 지금 시각으로 보낸다 (T3-22)"""
+
+    def sent(self, out):
+        # 한 줄 = "토픽 [retained] {JSON}". 상태 토픽에만 [retained]가 붙는다
+        return [json.loads(row[row.index("{"):]) for row in out.splitlines() if row.startswith("ontrack/")]
+
+    def test_보낼_때마다_지금_시각과_새_msg_id를_넣는다(self):
+        path = str(MANUAL_DIR / "0001-S2.jsonl")
+        before = datetime.now(KST)
+        code, out1, _ = dry_run([path, "--now", "--dry-run"])
+        _, out2, _ = dry_run([path, "--now", "--dry-run"])
+        self.assertEqual(code, 0)
+        first, second = self.sent(out1), self.sent(out2)
+        self.assertEqual(len(first), 3)
+        for m in first:
+            ts = datetime.fromisoformat(m["ts"])
+            self.assertLess(abs((ts - before).total_seconds()), 60)  # 파일에 적힌 시각이 아니라 지금
+        self.assertFalse({m["msg_id"] for m in first} & {m["msg_id"] for m in second})
+
+    def test_상태_토픽이_든_파일은_거부한다(self):
+        # 통합 재생이 같은 상태 토픽을 1초마다 다시 보내므로, 손으로 보낸 값은 1초 안에 덮어써진다
+        path = write_temp([line(at=0, fixture="line-status", set={"zone_id": "BF", "occupied": 0})])
+        code, out, err = dry_run([path, "--now", "--dry-run"])
+        self.assertEqual(code, 2)
+        self.assertIn("상태 토픽", err)
+        self.assertEqual(self.sent(out), [])
+
+    def test_now가_아니면_상태_토픽도_보낸다(self):
+        path = write_temp([line(at=0, fixture="line-status", set={"zone_id": "BF", "occupied": 0})])
+        code, out, _ = dry_run([path, "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.sent(out)), 1)
+
+    def test_client_id는_통합_재생과_겹치지_않는다(self):
+        # 같은 client_id로 붙으면 브로커가 먼저 붙은 쪽(통합 재생)을 끊는다
+        self.assertEqual(resolve_client_id(None, now=False), "replay-1")
+        self.assertEqual(resolve_client_id(None, now=True), "replay-now-1")
+        self.assertEqual(resolve_client_id("replay-2", now=True), "replay-2")
+
+
+class ManualFilesTest(unittest.TestCase):
+    """manual/: 1구간 task COMPLETED를 본 뒤 사람이 보내는 셀 이벤트"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixtures = load_fixtures(FIXTURE_DIR)
+        cls.files = sorted(MANUAL_DIR.glob("*.jsonl"))
+        cls.bodies = {s.values["body_no"]: s.values["spec"] for s in load_scenario(INTEGRATION, cls.fixtures)
+                      if s.fixture == "vehicle-event-body-registered"}
+
+    def test_차량_0001_S2와_0003_S2_S4_파일이_있다(self):
+        self.assertEqual({f.stem for f in self.files}, {"0001-S2", "0003-S2", "0003-S4"})
+
+    def test_셀마다_ARRIVE_START_END_OK이고_차량_이벤트만_있다(self):
+        cells = {s["spec_code"]: {s["default_cell"], s["overflow_cell"]} for s in master_rows("specs")}
+        for f in self.files:
+            with self.subTest(file=f.name):
+                steps = load_scenario(f, self.fixtures)
+                self.assertTrue(all(s.fixture == "vehicle-event-step" for s in steps))
+                body, cell = f.stem.split("-")
+                body_no = f"PV5-261116-{body}"
+                self.assertIn(body_no, self.bodies)  # integration.jsonl에서 등록한 차
+                self.assertIn(cell, cells[self.bodies[body_no]])
+                got = [(s.values["body_no"], s.values["step_id"], s.values["phase"], s.values["result"]) for s in steps]
+                self.assertEqual(got, [(body_no, cell, "ARRIVE", None), (body_no, cell, "START", None),
+                                       (body_no, cell, "END", "OK")])
 
 
 if __name__ == "__main__":

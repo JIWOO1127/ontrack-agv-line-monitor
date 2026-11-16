@@ -1,0 +1,132 @@
+# 통합 시험 장면 (T3-22, 11/16 17:30). 재생: python tools/replay/replay.py tools/replay/scenarios/integration.jsonl --hold 300
+# AGV state(uagv/...)는 넣지 않는다. AGV는 AGV 시뮬레이터, 배차는 FMS가 맡는다. 순서는 docs/plan/integration-1116.md
+#
+# 재생기가 보내는 것: 설비 상태 23대, 라인 상태 IN·M1~M5·BF, 차량 이벤트(BODY_REGISTERED, STEP M1~M5, BF ARRIVE)
+# 재생기가 안 보내는 것: AGV state, BF END, 셀(S1~S4)·검사(Q1~Q3)·OUT STEP. BF 이후는 AGV 도착 시각을 재생기가 모른다
+#   - FMS는 BF ARRIVE에서 1구간(BF→셀, CHASSIS는 BF→Q1)을 배차하고, 셀 END(OK)에서 2구간(셀→Q1)을 배차한다
+#   - 셀 END는 오늘 사람이 보낸다: manual/ 파일을 --now 로 (1구간 task COMPLETED를 본 뒤)
+#   - BF 점유는 이 파일이 줄인다. 이 재생이 BF 상태를 1초마다 다시 보내서, 손으로 보낸 BF 값은 1초 안에 덮어써진다
+#
+# 차량은 투입 계획 PLAN-261116-01(docs/design/master-data/production_plan.json)을 따른다. plan_seq = 계획의 seq(행 번호)
+#   0001 CARGO seq 1 / 0002 CHASSIS seq 5 / 0003 CARGO seq 1
+#   계획 발행(plan/released)이 먼저 있어야 FMS가 task를 만들고, 그 뒤 BODY_REGISTERED로 차체 번호를 붙인다
+#
+# 정지 권고 (docs/api/alerts.md): 여유 = (2 − BF 점유) × 124 + t_next − ETA_AGV
+#   BF 2/2이고 메인 라인에 차가 있으면 t_next ≤ 124라서 여유 < 124(주의 기준) → AGV와 상관없이 WARNING
+#   CRITICAL(여유 < 0)은 쉬는 차체 AGV에 달렸다: 대기 장소(D_WB, 18초)에 있으면 M5 시작 뒤 106초가 지나야 하고,
+#   쉬는 AGV가 하나도 없으면(CANNOT_CLEAR) 바로 뜬다
+#
+# | 초    | 메시지                                   | 정지 권고 (쉬는 AGV가 대기 장소에 있을 때)       |
+# | 0     | 시작 상태, BF 0/2                        | 없음                                         |
+# | 3~40  | 차량 1 등록 → M1~M5 → 40초 BF 도착 1/2   | 없음. FMS가 40초에 1구간 배차                 |
+# | 10~47 | 차량 2 → 47초 BF 도착 2/2                | ★ WARNING (여유 = 124 − 18 = 106). 원인 BODY_AGV_SHORTAGE |
+# | 47~66 | 차량 3이 M5에서 기다림 (BF가 참)          | WARNING 유지. 여유가 1초에 1씩 줄어듦           |
+# | 65    | BF 1/2 (추정: 차량 1을 AGV가 실어 감)     | 여유 ≥ 154 → 해제 시간 세기 시작               |
+# | 66~67 | 차량 3 M5 END → BF 도착 2/2              | 메인 라인에 차 없음(NO_RISK)                   |
+# | 72    | BF 1/2 (추정: 차량 2를 AGV가 실어 감)     |                                              |
+# | ~75   |                                          | CLEARED (65초 + 10초)                         |
+# | 90    | BF 0/2 (추정: 차량 3을 AGV가 실어 감)     |                                              |
+#
+# 추정 시각: 배차 시각 + 대기 장소→BF 18초(route_matrix) + 싣기 5초(시뮬레이터 --dwell-sec 기본) ≈ 23초 뒤에 BF 점유를 줄인다
+#   AGV가 늦으면 화면에서 차체가 아직 BF에 있는데 점유가 먼저 줄어 보일 수 있다
+#   차량 3(67초 도착)은 대기 장소에 쉬는 차체 AGV가 남아 있다고 보고 90초에 줄인다. 시뮬레이터를 2대만 켜면 맞지 않는다
+# 같은 날 다시 재생하면 차체 번호가 겹친다. DB를 비우고(또는 FMS를 재시작하고) 다시 한다
+#
+# ── 0초: 시작 상태. 설비 23대(기준정보 설비 시트 전부), 라인 IN·M1~M5·BF ──
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "IN-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M1-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M2-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M3-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M3-EQ2", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M4-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "M5-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "BF-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S1-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S1-PLC1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S3-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S3-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S4-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S4-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q2-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q3-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q-CV1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "CHA-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "CHB-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "IN", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M1", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M2", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M3", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M4", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M5", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 0, "capacity": 2, "stop_reason": null}}
+# ── 차량 1 (CARGO, 계획 순번 1) → FMS가 S2로 ──
+{"at": 3, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-261116-0001", "spec": "CARGO", "plan_id": "PLAN-261116-01", "plan_seq": 1}}
+{"at": 5, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 6, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+# ── 차량 2 (CHASSIS, 계획 순번 5, 셀 없음) → FMS가 Q1로 ──
+{"at": 10, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-261116-0002", "spec": "CHASSIS", "plan_id": "PLAN-261116-01", "plan_seq": 5}}
+{"at": 11, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 12, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 12, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 13, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 13, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+# ── 차량 3 (CARGO, 계획 순번 1) → S2가 차 1에 잡혀 있으면 S4로 ──
+{"at": 17, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-261116-0003", "spec": "CARGO", "plan_id": "PLAN-261116-01", "plan_seq": 1}}
+{"at": 18, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 18, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 19, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 19, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 19, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 20, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 20, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 20, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 25, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+{"at": 25, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 25, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 26, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 26, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 26, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 27, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 27, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 27, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 32, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 32, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+{"at": 32, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 33, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 33, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 33, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 34, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+{"at": 34, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 34, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 39, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+{"at": 39, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 39, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+# 재생기는 여기까지. 이 뒤(BF→셀→검사)는 FMS 배차 + AGV 시뮬레이터 몫
+{"at": 40, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0001", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 40, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 40, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 40, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+{"at": 41, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+{"at": 41, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 46, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+{"at": 46, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 47, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0002", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 47, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+# ★ 정지 권고 구간 시작: BF 2/2, 차량 3이 M5에 막 들어옴 → 여유 = 0 + 124 − ETA_AGV < 124 → WARNING
+{"at": 47, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 2, "capacity": 2, "stop_reason": null}}
+{"at": 48, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+# 추정: 차량 1을 AGV가 실어 감 (40초 배차 + 대기 장소→BF 18초 + 싣기 5초 ≈ 63초). 여유가 154 이상 → 10초 뒤 해제
+{"at": 65, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+# BF가 1칸 빌 때(65초)까지 M5에서 기다렸다 나온다
+{"at": 66, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+{"at": 67, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+# 차량 3 도착. 메인 라인에 차가 없어 여유 무한대(NO_RISK) → 권고 안 뜸
+{"at": 67, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 2, "capacity": 2, "stop_reason": null}}
+# 추정: 차량 2를 AGV가 실어 감 (47초 배차 + 23초)
+{"at": 72, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+# 추정: 차량 3을 AGV가 실어 감 (67초 배차 + 23초. 대기 장소에 쉬는 차체 AGV가 있을 때)
+{"at": 90, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 0, "capacity": 2, "stop_reason": null}}

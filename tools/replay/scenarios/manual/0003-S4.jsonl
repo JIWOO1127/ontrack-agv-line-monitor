@@ -1,0 +1,7 @@
+# 수동: 차량 PV5-261116-0003의 S4 작업 (FMS 예상 셀(차 1이 S2를 잡고 있음)). T3-22
+# 언제: mosquitto_sub로 이 차의 1구간 task가 COMPLETED(to_station ST-S4-N)인 것을 본 뒤
+# 보내기: python tools/replay/replay.py tools/replay/scenarios/manual/0003-S4.jsonl --now
+# S4 END(OK)를 받으면 FMS가 2구간(S4 → Q1)을 배차한다. ts·msg_id는 보내는 순간 값으로 들어간다
+{"at": 0, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "S4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 1, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "S4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 6, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-261116-0003", "step_id": "S4", "phase": "END", "result": "OK", "ng_code": null}}

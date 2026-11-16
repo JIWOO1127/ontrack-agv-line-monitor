@@ -26,6 +26,12 @@ python tools/replay/replay.py tools/replay/scenarios/basic.jsonl
 | `--host`, `--port` | 브로커 주소. 기본 `localhost:1883` (환경 변수 `MQTT_HOST`, `MQTT_PORT`) |
 | `-v` | 1초 재전송까지 출력 |
 | `--hold 30` | 마지막 줄 뒤에도 30초 동안 상태를 계속 보냄 |
+| `--exclude-topic uagv/` | 이 접두어로 시작하는 토픽은 보내지 않음. 여러 번 쓸 수 있음. 빈 값은 거부 (T3-22) |
+| `--now` | 다른 재생이 도는 중에 이벤트 파일을 손으로 보냄. client_id 기본 `replay-now-1`(같은 id면 브로커가 앞 연결을 끊음). 상태 토픽이 든 파일은 거부 (T3-22) |
+| `--client-id` | 기본 `replay-1`, `--now`이면 `replay-now-1` |
+
+> **AGV 시뮬레이터와 같이 쓸 때:** `basic.jsonl`, `line-stop-risk.jsonl`에는 AGV state(`uagv/...`)가 들어 있다. 시뮬레이터도 같은 토픽에 state를 보내므로 **둘을 같이 돌리면 안 된다**(토픽마다 발행자는 하나, 계약 §2). AGV 위치가 1초마다 두 값 사이를 오가고, FMS 배차도 틀어진다.
+> `--exclude-topic uagv/`로 AGV state를 빼면 충돌은 없어지지만, 두 장면의 "되어야 하는 것"(정지 권고 여유 값, AGV 통신 끊김)은 장면 속 AGV 위치를 전제로 해서 맞지 않는다. 시뮬레이터와 같이 쓸 장면은 아래 `integration.jsonl`이다.
 
 ## 시나리오 쓰는 법
 
@@ -96,6 +102,66 @@ python tools/replay/replay.py docs/design/fixtures/line-stop-risk.jsonl   # 약 
 - 계산식과 줄마다의 여유 값은 장면 파일 머리말에 있다. 숫자는 `docs/design/master-data` JSON 값이다.
 - 실제 앱에서는 판정이 1초마다 돌아 최대 1초 늦을 수 있다.
 - 백엔드 재생기(`ScenarioPlayer`)는 정수 초만 지원하고 `resend`·`mute`를 지원하지 않는다. 이 장면에도 쓰지 않는다.
+
+## 통합 시험 장면 (T3-22)
+
+11/16 17:30 팀 통합 시험용이다. AGV는 AGV 시뮬레이터(`simulators/agv`)가, 배차는 FMS(`fms/`)가 맡는다. 이 장면에는 **AGV state가 없다.** 실행 순서 전체는 `docs/plan/integration-1116.md`에 있다.
+
+```bash
+python tools/replay/replay.py tools/replay/scenarios/integration.jsonl --hold 300   # 90초 + 300초
+```
+
+- `--hold 300`: 장면이 끝난 뒤에도 설비·라인 상태를 계속 보낸다. 없으면 5초 뒤 모두 통신 끊김이 되고, BF 상태를 모르니 정지 권고 계산도 멈춘다. 수동 셀 이벤트를 다 보낼 때까지 켜 둔다.
+- 차량 번호·`plan_id`·`plan_seq`는 투입 계획 `PLAN-261116-01`(`docs/design/master-data/production_plan.json`)에 맞췄다. `plan_seq`는 계획의 `seq`(행)이다. FMS는 `plan_id` + `plan_seq`로 task를 찾아 차체 번호를 붙인다.
+- 계획 업로드용 CSV: `scenarios/plan-261116-01.csv`(기준정보와 같은지 테스트가 확인). 예비(mosquitto_pub)용 발행 메시지: `scenarios/plan-released-261116-01.json`.
+
+| 차량 | 사양 | 계획 seq | FMS가 고를 셀 | 수동 파일 |
+| --- | --- | --- | --- | --- |
+| `PV5-261116-0001` | CARGO | 1 | S2 | `manual/0001-S2.jsonl` |
+| `PV5-261116-0002` | CHASSIS | 5 | 없음 (BF → Q1) | 없음 |
+| `PV5-261116-0003` | CARGO | 1 | **S4** (67초 배차 때 S2는 차량 1이 예약 중) | `manual/0003-S4.jsonl` (FMS가 S2를 고르면 `0003-S2.jsonl`) |
+
+차량 0003의 셀은 FMS `TaskBoard.reservedCells`에서 추정했다. 실제 값은 `ontrack/v1/fms/assignment`의 `cell`을 본다.
+
+### 누가 무엇을 보내나
+
+| 구간 | 보내는 쪽 | 메시지 |
+| --- | --- | --- |
+| 등록 → M1~M5 → BF 도착 | **재생기** `integration.jsonl` | `BODY_REGISTERED`, `STEP` (M1~M5 `ARRIVE`·`START`·`END`, BF `ARRIVE`) |
+| 설비 상태, 라인 상태(IN·M1~M5·BF) | **재생기** `integration.jsonl` | 설비 23대(기준정보 설비 시트 전부), BF 점유(늘리기·줄이기 모두) |
+| BF → 셀(1구간), BF → Q1(CHASSIS) | **FMS + AGV 시뮬레이터** | FMS가 BF `ARRIVE`를 보고 order를 보내고, 시뮬레이터가 움직이며 state를 보낸다 |
+| 셀 작업 (`ARRIVE`→`START`→`END` OK) | **사람** `manual/*.jsonl --now` | 1구간 task `COMPLETED`를 본 뒤. 셀 `END`(OK)를 받으면 FMS가 2구간을 배차한다 |
+| 셀 → Q1(2구간) | **FMS + AGV 시뮬레이터** | |
+| 검사(Q1~Q3)·출고 STEP | 없음 | 오늘 범위 밖 |
+
+```bash
+# 예: 차량 0001의 1구간 task가 COMPLETED(to_station ST-S2-N)인 것을 본 뒤
+python tools/replay/replay.py tools/replay/scenarios/manual/0001-S2.jsonl --now
+```
+
+- `--now`는 보내는 순간의 `ts`와 새 `msg_id`를 넣는다(재생기는 원래 그렇게 보낸다). 파일의 `at`대로 0초 ARRIVE, 1초 START, 6초 END를 보낸다.
+- **BF 점유는 수동으로 보내지 않는다.** `integration.jsonl` 재생이 BF 상태를 1초마다 다시 보내므로, 손으로 보낸 값은 1초 안에 덮어써진다(토픽마다 발행자는 하나). 그래서 `--now`는 상태 토픽이 든 파일을 거부한다.
+- 검사 라인 상태는 라인 상태 토픽에 `Q` 구역이 없어서(계약 §3: IN, M1~M5, BF) **설비 상태**(`Q-CV1`, `Q1-EQ1`~`Q3-EQ1`)로 보낸다.
+- 실제 설비 DAS가 일부 설비(예: `S1-PLC1`, `Q-CV1`)를 같이 보내면, 그 설비는 `--exclude-topic ontrack/v1/equip/S1-PLC1/`처럼 빼고 재생한다.
+
+### BF 점유와 정지 권고
+
+| 초 | 상황 | 정지 권고 (쉬는 AGV가 대기 장소에 있을 때) |
+| --- | --- | --- |
+| 40 | 차량 1 BF 도착, BF 1/2 | 없음. FMS가 1구간 배차 |
+| 47 | 차량 2 BF 도착, **BF 2/2**. 차량 3은 M5에 들어옴 | **WARNING**, 여유 ≈ 124 − 18 = 106초, 원인 `BODY_AGV_SHORTAGE` |
+| 47~66 | 차량 3이 M5에서 기다림 | WARNING 유지 |
+| 65 | BF 1/2 (**추정**: 차량 1을 AGV가 실어 감) | 여유 ≥ 154 → 해제 시간 세기 |
+| 66~67 | 차량 3 M5 END → BF 도착 2/2 | 메인 라인에 차가 없음(`NO_RISK`) |
+| 72 | BF 1/2 (**추정**: 차량 2를 AGV가 실어 감) | |
+| 약 75 | | **CLEARED** |
+| 90 | BF 0/2 (**추정**: 차량 3을 AGV가 실어 감) | |
+
+- **WARNING은 AGV와 상관없이 뜬다.** 여유 = (2 − 점유) × 124 + t_next − ETA_AGV이고, BF 2/2이면 t_next ≤ 124라서 여유가 주의 기준(124)보다 항상 작다.
+- **CRITICAL은 실제 AGV에 달렸다.** 쉬는 차체 AGV가 대기 장소(BF까지 18초)에 있으면 이 장면에서는 뜨지 않는다(M5 시작 뒤 106초가 지나야 함). 쉬는 차체 AGV가 하나도 없으면 바로 뜬다. 보고 싶으면 시뮬레이터를 `--disable AGV-B03 --disable AGV-B04`로 2대만 켠다. 이때는 90초의 BF 감소가 실제보다 이르다.
+- BF 점유를 줄이는 시각은 **추정**이다(배차 + 대기 장소→BF 18초 + 싣기 5초). 시뮬레이터 `--time-scale`, `--dwell-sec`를 바꾸거나 AGV가 늦으면 화면과 어긋난다.
+- BF `END`는 보내지 않는다. 셀 `ARRIVE`를 받기 전까지 OnTrack의 현재 공정은 BF로 남는다(차량 0002는 계속 BF).
+- 같은 날 다시 재생하면 차체 번호가 겹친다. DB를 비우고, FMS도 다시 시작한다(계획·차량 연결이 메모리에 남음).
 
 ## 테스트
 

@@ -6,6 +6,8 @@
 사용법
   python tools/replay/replay.py tools/replay/scenarios/basic.jsonl            # 브로커로 보내기
   python tools/replay/replay.py tools/replay/scenarios/basic.jsonl --dry-run  # 보내지 않고 바로 출력
+  python tools/replay/replay.py <시나리오> --exclude-topic uagv/                # 이 접두어의 토픽은 보내지 않음
+  python tools/replay/replay.py tools/replay/scenarios/manual/0001-S2.jsonl --now  # 다른 재생이 도는 중에 손으로 보냄
 
 시나리오 형식(JSON Lines, 한 줄에 하나, # 으로 시작하는 줄은 주석)
   {"at": 3, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "RUN"}}
@@ -216,8 +218,11 @@ class Replayer:
                  wall: Callable[[], datetime] = lambda: datetime.now(KST),
                  sleep: Callable[[float], None] = time.sleep,
                  heartbeat: float = 1.0, hold: float = 0.0,
-                 log: Callable[[float, str, str], None] | None = None, verbose: bool = False):
+                 log: Callable[[float, str, str], None] | None = None, verbose: bool = False,
+                 exclude: Iterable[str] = ()):
         self.steps, self.fixtures, self.publisher = steps, fixtures, publisher
+        self.exclude = tuple(exclude)                    # 보내지 않을 토픽 접두어 (--exclude-topic)
+        self.skipped = 0                                 # 접두어 때문에 건너뛴 시나리오 줄 수
         self.clock, self.wall, self.sleep = clock, wall, sleep
         self.period, self.hold = heartbeat, hold
         self.log, self.verbose = log, verbose
@@ -251,6 +256,9 @@ class Replayer:
 
     def _step(self, step: Step, t: float) -> None:
         if step.resend:
+            if step.resend not in self.by_label:  # 원래 줄을 --exclude-topic 으로 건너뛰었다
+                self.skipped += 1
+                return
             topic, payload, retain = self.by_label[step.resend]
             self._send(topic, payload, retain)
             self._log(t, topic, f"중복 재전송 '{step.resend}'")
@@ -264,6 +272,10 @@ class Replayer:
         msg = copy.deepcopy(self.fixtures[step.fixture])
         msg.update(_fill_date(copy.deepcopy(step.values), f"{moment.astimezone(KST):%y%m%d}"))
         topic = kind.topic.format_map(msg)
+        if topic.startswith(self.exclude):
+            # 재전송 목록에도 넣지 않는다. 그 토픽은 다른 프로그램(예: AGV 시뮬레이터)이 보낸다
+            self.skipped += 1
+            return
         if kind.heartbeat:
             self.latest[topic] = (step.fixture, copy.deepcopy(msg))
             self.due[topic] = round(t + self.period, 6)
@@ -359,17 +371,37 @@ class InstantClock:
         self.t += seconds
 
 
+def _topic_prefix(text: str) -> str:
+    """빈 접두어는 모든 토픽과 맞아 아무것도 보내지 않게 되므로 받지 않는다."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("빈 접두어는 쓸 수 없습니다")
+    return text
+
+
+def resolve_client_id(client_id: str | None, now: bool) -> str:
+    """--now 는 통합 재생과 함께 돈다. 같은 client_id로 붙으면 브로커가 먼저 붙은 쪽을 끊으므로 다른 기본값을 쓴다."""
+    if client_id:
+        return client_id
+    return "replay-now-1" if now else "replay-1"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="fixture를 시나리오대로 MQTT에 보낸다 (T3-8)")
     parser.add_argument("scenario", type=Path, help="시나리오 파일 (.jsonl)")
     parser.add_argument("--host", default=os.environ.get("MQTT_HOST", "localhost"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
-    parser.add_argument("--client-id", default="replay-1", help="계약 규칙: 프로그램-노트북번호")
+    parser.add_argument("--client-id", default=None,
+                        help="계약 규칙: 프로그램-노트북번호. 기본 replay-1, --now 이면 replay-now-1")
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
     parser.add_argument("--heartbeat", type=float, default=1.0, help="상태 토픽 재전송 주기(초)")
     parser.add_argument("--hold", type=float, default=0.0, help="마지막 줄 뒤에도 상태를 보낼 시간(초)")
     parser.add_argument("--dry-run", action="store_true", help="보내지 않고 기다림 없이 출력")
     parser.add_argument("-v", "--verbose", action="store_true", help="1초 재전송도 출력")
+    parser.add_argument("--exclude-topic", action="append", default=[], type=_topic_prefix, metavar="접두어",
+                        help="이 접두어로 시작하는 토픽은 보내지 않는다. 여러 번 쓸 수 있다 (예: uagv/)")
+    parser.add_argument("--now", action="store_true",
+                        help="다른 재생이 도는 중에 이벤트 파일을 손으로 보낸다. ts·msg_id는 보내는 순간 값, "
+                             "상태 토픽(1초 재전송)이 든 파일은 거부")
     args = parser.parse_args(argv)
 
     try:
@@ -378,20 +410,31 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ScenarioError) as e:
         print(f"시나리오 오류: {e}", file=sys.stderr)
         return 2
+    if args.now:
+        status_lines = [s.lineno for s in steps if s.fixture and FIXTURE_KINDS[s.fixture].heartbeat]
+        if status_lines:
+            # 상태 토픽은 함께 도는 재생이 1초마다 다시 보내서, 손으로 보낸 값이 1초 안에 덮어써진다 (발행자는 토픽마다 하나)
+            print(f"시나리오 오류: --now 에서는 상태 토픽(설비·라인 status, AGV state)을 보낼 수 없습니다 "
+                  f"({', '.join(map(str, status_lines))}번째 줄). 그 값은 돌고 있는 재생 시나리오에서 바꿔 주세요",
+                  file=sys.stderr)
+            return 2
 
     if args.dry_run:
         fake = InstantClock()
         publisher, clock, wall, sleep = PrintPublisher(), fake.clock, fake.wall, fake.sleep
         log = None
     else:
-        publisher = MqttPublisher(args.host, args.port, args.client_id)
+        publisher = MqttPublisher(args.host, args.port, resolve_client_id(args.client_id, args.now))
         clock, wall, sleep = time.monotonic, (lambda: datetime.now(KST)), time.sleep
         log = lambda t, topic, text: print(f"{t:7.1f}s  {text}", flush=True)  # noqa: E731
         total = steps[-1].at + args.hold if steps else 0
         print(f"{args.host}:{args.port} 로 {args.scenario.name} 재생 시작 (약 {total:.0f}초)", flush=True)
+        if args.exclude_topic:
+            print(f"보내지 않는 토픽: {', '.join(args.exclude_topic)}", flush=True)
 
     replayer = Replayer(steps, fixtures, publisher, clock=clock, wall=wall, sleep=sleep,
-                        heartbeat=args.heartbeat, hold=args.hold, log=log, verbose=args.verbose)
+                        heartbeat=args.heartbeat, hold=args.hold, log=log, verbose=args.verbose,
+                        exclude=args.exclude_topic)
     try:
         count = replayer.run()
     except KeyboardInterrupt:
@@ -400,7 +443,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         publisher.close()
     if not args.dry_run:
-        print(f"끝. 메시지 {count}개를 보냈습니다", flush=True)
+        skipped = f", 제외한 줄 {replayer.skipped}개" if args.exclude_topic else ""
+        print(f"끝. 메시지 {count}개를 보냈습니다{skipped}", flush=True)
     return 0
 
 
