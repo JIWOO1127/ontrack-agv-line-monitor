@@ -1,0 +1,362 @@
+{
+  "sheet": "공통 코드",
+  "columns": [
+    "code_group",
+    "code",
+    "code_name",
+    "level_or_rule",
+    "basis"
+  ],
+  "rows": [
+    {
+      "code_group": "정지 원인",
+      "code": "EQUIP",
+      "code_name": "설비",
+      "level_or_rule": null,
+      "basis": "레이아웃: 설비 ①·② 고장, ② 체결·시험 NG"
+    },
+    {
+      "code_group": "정지 원인",
+      "code": "WORKER",
+      "code_name": "작업자",
+      "level_or_rule": null,
+      "basis": "레이아웃: 사람 공정 (M2, M3, M4)"
+    },
+    {
+      "code_group": "정지 원인",
+      "code": "SHORTAGE",
+      "code_name": "결품",
+      "level_or_rule": null,
+      "basis": "레이아웃: 키트 재고 0"
+    },
+    {
+      "code_group": "정지 원인",
+      "code": "LOGISTICS",
+      "code_name": "물류",
+      "level_or_rule": null,
+      "basis": "레이아웃: 차체 AGV 지연, BF 만차"
+    },
+    {
+      "code_group": "라인 상태",
+      "code": "RUN",
+      "code_name": "가동",
+      "level_or_rule": null,
+      "basis": null
+    },
+    {
+      "code_group": "라인 상태",
+      "code": "STOP",
+      "code_name": "정지",
+      "level_or_rule": null,
+      "basis": null
+    },
+    {
+      "code_group": "라인 상태",
+      "code": "BLOCKED",
+      "code_name": "막힘",
+      "level_or_rule": null,
+      "basis": "M5가 차를 내보내지 못함"
+    },
+    {
+      "code_group": "판정",
+      "code": "OK",
+      "code_name": "합격",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "판정",
+      "code": "NG",
+      "code_name": "불합격",
+      "level_or_rule": "rework = true",
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG05",
+      "code_name": "갭·단차 초과",
+      "level_or_rule": null,
+      "basis": "Q1"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG06",
+      "code_name": "외관 결함",
+      "level_or_rule": null,
+      "basis": "Q2"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG07",
+      "code_name": "육안 불량",
+      "level_or_rule": null,
+      "basis": "Q3"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG01",
+      "code_name": "체결 불량",
+      "level_or_rule": null,
+      "basis": "셀 ②"
+    },
+    {
+      "code_group": "작업지시서 상태",
+      "code": "IN_PROGRESS",
+      "code_name": "진행 중",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "작업지시서 상태",
+      "code": "DONE",
+      "code_name": "완료",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "단계 이벤트",
+      "code": "ARRIVE",
+      "code_name": "구역 진입",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "단계 이벤트",
+      "code": "START",
+      "code_name": "작업 시작",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "단계 이벤트",
+      "code": "END",
+      "code_name": "작업 완료",
+      "level_or_rule": null,
+      "basis": "작업지시서"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "REQUESTED",
+      "code_name": "요청됨",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "ASSIGNED",
+      "code_name": "배정됨",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "TO_PICKUP",
+      "code_name": "픽업 이동",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "LOADING",
+      "code_name": "적재",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "TO_DROPOFF",
+      "code_name": "운송",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "UNLOADING",
+      "code_name": "하역",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "COMPLETED",
+      "code_name": "완료",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "BLOCKED",
+      "code_name": "진행 불가",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "FAILED",
+      "code_name": "실패",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "CANCELLED",
+      "code_name": "취소",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "INTERSECTION_OCCUPIED",
+      "code_name": "교차로 점유 대기",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "EDGE_OCCUPIED",
+      "code_name": "구간 점유 대기",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "ROUTE_BLOCKED",
+      "code_name": "경로 차단",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "LOADING",
+      "code_name": "적재 작업",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "UNLOADING",
+      "code_name": "하역 작업",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "AGV 대기 사유",
+      "code": "CHARGING",
+      "code_name": "충전 중",
+      "level_or_rule": null,
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "공급 위험",
+      "code": "NORMAL",
+      "code_name": "정상",
+      "level_or_rule": "여유 > 120초",
+      "basis": "가상데이터 생성 (Supply Margin)"
+    },
+    {
+      "code_group": "공급 위험",
+      "code": "WARNING",
+      "code_name": "주의",
+      "level_or_rule": "0초 < 여유 ≤ 120초",
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "공급 위험",
+      "code": "CRITICAL",
+      "code_name": "위험",
+      "level_or_rule": "여유 ≤ 0초",
+      "basis": "가상데이터 생성"
+    },
+    {
+      "code_group": "사용자 역할",
+      "code": "ADMIN",
+      "code_name": "관리자",
+      "level_or_rule": "사용자·역할·기준정보 관리",
+      "basis": "로그인 기능 (users.role 값 미정)"
+    },
+    {
+      "code_group": "설비 알람",
+      "code": "INV_TRIP",
+      "code_name": "인버터 트립",
+      "level_or_rule": "트립 정보 0x000F ≠ 0",
+      "basis": "인버터 트립 정보 레지스터 비트 정의에 맞춤"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG02",
+      "code_name": "장착 위치 불량",
+      "level_or_rule": null,
+      "basis": "셀 ①"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG03",
+      "code_name": "동작 시험 실패",
+      "level_or_rule": null,
+      "basis": "S3 ②"
+    },
+    {
+      "code_group": "NG 사유",
+      "code": "NG04",
+      "code_name": "부품 누락",
+      "level_or_rule": null,
+      "basis": "셀 ①, Q2"
+    },
+    {
+      "code_group": "사용자 역할",
+      "code": "MANAGER",
+      "code_name": "관제 책임자",
+      "level_or_rule": "투입 계획 업로드, 재배정 강제·취소",
+      "basis": "권한표 초안 (11/15)"
+    },
+    {
+      "code_group": "사용자 역할",
+      "code": "OPERATOR",
+      "code_name": "관제 요원",
+      "level_or_rule": "경보 확인, 대응 요청",
+      "basis": "권한표 초안 (11/15)"
+    },
+    {
+      "code_group": "사용자 역할",
+      "code": "VIEWER",
+      "code_name": "조회 전용",
+      "level_or_rule": "조회만",
+      "basis": "권한표 초안 (11/15)"
+    },
+    {
+      "code_group": "설비 알람",
+      "code": "CELL_FAULT",
+      "code_name": "셀 설비 고장",
+      "level_or_rule": "설비 상태 = 고장",
+      "basis": "테스트 데이터"
+    },
+    {
+      "code_group": "설비 알람",
+      "code": "COMM_LOST",
+      "code_name": "통신 끊김",
+      "level_or_rule": "heartbeat 5초 무변화",
+      "basis": "운영 기준"
+    },
+    {
+      "code_group": "운송 작업 상태",
+      "code": "PLANNED",
+      "code_name": "예정",
+      "level_or_rule": "투입 계획으로 미리 생성",
+      "basis": "11/15 결정"
+    },
+    {
+      "code_group": "관제 경보",
+      "code": "LINE_STOP_RISK",
+      "code_name": "라인 정지 권고",
+      "level_or_rule": "여유(BF 만차 예상 − BF 비움 예상) < 0 → CRITICAL, < 1택트 → WARNING",
+      "basis": "11/16 결정 (운영 기준 참고)"
+    },
+    {
+      "code_group": "관제 경보",
+      "code": "INSPECTION_IDLE",
+      "code_name": "검사 라인 대기 정지 권고",
+      "level_or_rule": "다음 차 Q1 도착 예상 > 검사 라인 대기 정지 기준 → 정지 권고, < 가속 시간 + 재가동 여유 → 재가동 권고 (운영 기준 33~34행)",
+      "basis": "11/16 결정 (Vue에만 표시)"
+    }
+  ]
+}

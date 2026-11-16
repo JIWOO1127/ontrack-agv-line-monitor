@@ -1,0 +1,59 @@
+{
+  "sheet": "투입 계획",
+  "columns": [
+    "plan_id",
+    "seq",
+    "spec",
+    "qty",
+    "planned_start",
+    "priority",
+    "note"
+  ],
+  "rows": [
+    {
+      "plan_id": "PLAN-261116-01",
+      "seq": 1,
+      "spec": "CARGO",
+      "qty": 6,
+      "planned_start": "09:00:00",
+      "priority": "보통",
+      "note": "예시. 관제 화면에서 이 형식의 엑셀을 업로드"
+    },
+    {
+      "plan_id": "PLAN-261116-01",
+      "seq": 2,
+      "spec": "PASSENGER",
+      "qty": 2,
+      "planned_start": "09:12:00",
+      "priority": "보통",
+      "note": null
+    },
+    {
+      "plan_id": "PLAN-261116-01",
+      "seq": 3,
+      "spec": "CARGO",
+      "qty": 4,
+      "planned_start": "09:16:00",
+      "priority": "보통",
+      "note": null
+    },
+    {
+      "plan_id": "PLAN-261116-01",
+      "seq": 4,
+      "spec": "WAV",
+      "qty": 1,
+      "planned_start": "09:24:00",
+      "priority": "긴급",
+      "note": "긴급은 앞 순번보다 먼저 투입"
+    },
+    {
+      "plan_id": "PLAN-261116-01",
+      "seq": 5,
+      "spec": "CHASSIS",
+      "qty": 1,
+      "planned_start": "09:26:00",
+      "priority": "보통",
+      "note": "샤시캡은 셀 없이 BF → Q1"
+    }
+  ]
+}
