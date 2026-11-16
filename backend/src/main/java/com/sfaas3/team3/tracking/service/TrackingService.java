@@ -16,6 +16,9 @@ import com.sfaas3.team3.tracking.dto.MessageParser;
 import com.sfaas3.team3.tracking.dto.RejectReason;
 import com.sfaas3.team3.tracking.dto.RejectedMessageException;
 import com.sfaas3.team3.tracking.dto.VehicleEventMessage;
+import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
+import com.sfaas3.team3.tracking.repository.TrackingRepository;
+import com.sfaas3.team3.tracking.repository.TrackingSnapshot;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,10 +29,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 수집·실적(M8)의 입구. MQTT 메시지 하나를 받아 검사하고 상태에 반영한다.
- * 3단계에서 MessageSubscriber가 이 handle()을 부른다.
+ * 수집·실적(M8)의 입구. MQTT 메시지 하나를 받아 검사하고 상태에 반영한 뒤, 바로 저장하고 바깥에 알린다.
+ * MessageSubscriber가 이 handle()을 부른다 (TrackingRunner).
  *
  * 처리 순서: 파싱 → 검사 → 시계 차이 기록 → 미래 시각 → 중복 → 반영.
  * 중복 확인을 검사 뒤에 두어, 거부된 메시지의 msg_id는 기억하지 않는다.
@@ -57,16 +61,29 @@ public class TrackingService {
     // 보낸 곳별 최근 시계 차이(수신 시각 − ts). 어느 PC 시계가 틀렸는지 찾는 데 쓴다 (decision D-013)
     private final Map<String, Duration> clockSkews = new ConcurrentHashMap<>();
 
+    private final TrackingRepository repository;
+    private final List<TrackingListener> listeners;
+
+    /** 저장·알림 없이 메모리만 쓴다 (단위 테스트용) */
     public TrackingService(MasterData masterData, Clock clock) {
+        this(masterData, clock, TrackingRepository.NONE, List.of());
+    }
+
+    public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
+                           List<TrackingListener> listeners) {
         this.clock = clock;
         this.commLostAfter = masterData.commLostAfter();
         this.validator = new MessageValidator(masterData);
         this.vehicles = new VehicleTracker(masterData);
+        this.repository = repository;
+        this.listeners = List.copyOf(listeners);
     }
 
     /**
      * synchronized: 메시지 하나의 처리(중복 기억 + 여러 상태 갱신)가 다른 처리와 섞이지 않게 한다.
+     * Transactional: 메시지 하나가 여러 표(work_order, work_order_step, work_order_event)를 바꾸므로 한 묶음으로 저장한다.
      */
+    @Transactional
     public synchronized HandleResult handle(String topic, String payload) {
         try {
             IncomingMessage message = parser.parse(topic, payload);
@@ -98,21 +115,98 @@ public class TrackingService {
      * 통신 끊김 판정. 마지막으로 받은 지 판정 시간(운영 기준) 이상 지난 설비·라인·AGV를 끊김으로 바꾼다.
      * 3단계에서 1초마다 부른다.
      */
+    @Transactional
     public synchronized void checkCommLost() {
         Instant now = clock.instant();
         Instant silentSince = now.minus(commLostAfter);
-        equipments.checkCommLost(silentSince, now);
-        lines.checkCommLost(silentSince);
-        agvs.checkCommLost(silentSince);
+        for (EquipmentEvent event : equipments.checkCommLost(silentSince, now)) {
+            repository.saveEquipment(equipments.find(event.equipId()).orElseThrow(), event);
+            notifyChange(TrackingChange.Kind.EQUIPMENT, event.equipId());
+        }
+        for (LineState line : lines.checkCommLost(silentSince)) {
+            repository.saveLine(line);
+            notifyChange(TrackingChange.Kind.LINE, line.zoneId());
+        }
+        for (AgvStatus agv : agvs.checkCommLost(silentSince)) {
+            repository.saveAgv(agv);
+            notifyChange(TrackingChange.Kind.AGV, agv.agvId());
+        }
     }
 
+    /**
+     * 재시작 복구 (통합 I3, decision D-043). DB의 마지막 상태로 메모리 상태를 채운다. 구독을 시작하기 전에 부른다.
+     * - 설비·라인·AGV: 상태 표를 그대로 넣는다.
+     * - 차량: work_order_event를 받은 순서대로 다시 적용한다. 받은 msg_id는 중복 기억에도 넣는다.
+     * 복구는 이 메서드 안에서 tracker만 직접 부른다. 저장(repository.save*)과 알림(listeners)을 거치지 않으므로
+     * 복구 중에는 바깥으로 아무것도 나가지 않는다. "복구 중" 플래그를 두지 않고 길을 나눈 것이다 (decision D-044).
+     */
+    @Transactional(readOnly = true)
+    public synchronized void restore() {
+        TrackingSnapshot snapshot = repository.loadAll();
+        Instant restoredAt = clock.instant();
+        equipments.restore(snapshot.equipments(), snapshot.equipmentEvents(), restoredAt);
+        lines.restore(snapshot.lines(), restoredAt);
+        agvs.restore(snapshot.agvs(), restoredAt);
+        for (WorkOrderEvent event : snapshot.vehicleEvents()) {
+            vehicles.apply(toMessage(event), event.ts());
+            duplicates.firstTime(event.msgId());
+        }
+        log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}", snapshot.equipments().size(),
+                snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size());
+    }
+
+    /** 메모리에 반영하고, 바뀐 상태를 바로 저장한 뒤 바깥에 알린다 (건별 저장, decision D-041). */
     private void apply(IncomingMessage message, Instant ts, Instant receivedAt) {
         switch (message) {
-            case EquipStatusMessage m -> equipments.apply(m, ts, receivedAt);
-            case LineStatusMessage m -> lines.apply(m, ts, receivedAt);
-            case VehicleEventMessage m -> vehicles.apply(m, ts);
-            case AgvStateMessage m -> agvs.apply(m, ts, receivedAt);
+            case EquipStatusMessage m -> {
+                EquipmentEvent event = equipments.apply(m, ts, receivedAt);
+                repository.saveEquipment(equipments.find(m.equipId()).orElseThrow(), event);
+                notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
+            }
+            case LineStatusMessage m -> {
+                lines.apply(m, ts, receivedAt);
+                repository.saveLine(lines.find(m.zoneId()).orElseThrow());
+                notifyChange(TrackingChange.Kind.LINE, m.zoneId());
+            }
+            case VehicleEventMessage m -> {
+                Vehicle vehicle = vehicles.apply(m, ts);
+                repository.saveVehicle(vehicle, toEvent(m, vehicle, ts, receivedAt));
+                notifyChange(TrackingChange.Kind.VEHICLE, m.bodyNo());
+            }
+            case AgvStateMessage m -> {
+                agvs.apply(m, ts, receivedAt);
+                repository.saveAgv(agvs.find(m.serialNumber()).orElseThrow());
+                notifyChange(TrackingChange.Kind.AGV, m.serialNumber());
+            }
         }
+    }
+
+    /** 알림이 실패해도(예: 화면 연결 끊김) 저장과 다음 메시지 처리는 계속한다 */
+    private void notifyChange(TrackingChange.Kind kind, String id) {
+        TrackingChange change = new TrackingChange(kind, id);
+        for (TrackingListener listener : listeners) {
+            try {
+                listener.onChange(change);
+            } catch (RuntimeException e) {
+                log.warn("상태 알림 실패 {}", change, e);
+            }
+        }
+    }
+
+    /** 받은 차량 메시지 → work_order_event 1행. 회차는 반영한 뒤의 그 공정 최근 회차 */
+    private static WorkOrderEvent toEvent(VehicleEventMessage m, Vehicle vehicle, Instant ts, Instant receivedAt) {
+        if (WorkOrderEvent.BODY_REGISTERED.equals(m.eventType())) {
+            return WorkOrderEvent.registered(m.msgId(), m.bodyNo(), m.spec(), m.planId(), m.planSeq(), ts, receivedAt);
+        }
+        int round = vehicle.latestStep(m.stepId()).orElseThrow().round();
+        return WorkOrderEvent.step(m.msgId(), m.bodyNo(), m.stepId(), m.phase(), round, m.result(), m.ngCode(),
+                ts, receivedAt);
+    }
+
+    /** work_order_event 1행 → 받은 메시지 모양. 복구 때 VehicleTracker에 다시 넣는다 */
+    private static VehicleEventMessage toMessage(WorkOrderEvent e) {
+        return new VehicleEventMessage(e.msgId(), e.ts().toString(), e.eventType(), e.bodyNo(),
+                e.spec(), e.planId(), e.planSeq(), e.stepId(), e.phase(), e.result(), e.ngCode());
     }
 
     public ProductionSummary production() {

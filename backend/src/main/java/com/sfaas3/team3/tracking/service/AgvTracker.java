@@ -4,6 +4,7 @@ import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage.AgvPosition;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,11 +38,25 @@ class AgvTracker {
     }
 
     /** silentSince 이후로 한 번도 받지 못한 AGV를 통신 끊김으로 바꾼다. */
-    void checkCommLost(Instant silentSince) {
-        agvs.replaceAll((id, current) ->
-                !current.commLost() && !current.lastReceivedAt().isAfter(silentSince)
-                        ? current.withCommLost()
-                        : current);
+    List<AgvStatus> checkCommLost(Instant silentSince) {
+        List<AgvStatus> changed = new ArrayList<>();
+        for (AgvStatus current : agvs.values()) {
+            if (!current.commLost() && !current.lastReceivedAt().isAfter(silentSince)) {
+                AgvStatus lost = current.withCommLost();
+                agvs.put(current.agvId(), lost);
+                changed.add(lost);
+            }
+        }
+        return changed;
+    }
+
+    /** 재시작 복구. 마지막 수신 시각은 복구한 시각으로 둔다 (EquipmentTracker.restore 참고) */
+    void restore(List<AgvStatus> states, Instant restoredAt) {
+        for (AgvStatus s : states) {
+            agvs.put(s.agvId(), new AgvStatus(s.agvId(), s.x(), s.y(), s.theta(), s.lastNodeId(), s.driving(),
+                    s.batteryCharge(), s.orderId(), s.loads(), s.errors(), s.commLost(), s.lastHeaderId(),
+                    s.lastTs(), restoredAt));
+        }
     }
 
     Optional<AgvStatus> find(String agvId) {

@@ -1,7 +1,7 @@
 # T3-8 걷는 해골: fixture 재생기 → MQTT → 수집·실적(M8) → DB → WebSocket → 화면
 
 - Jira: T3-8
-- 상태: 계획 합의됨 (2026-11-16 03:27, grill 인터뷰 3라운드) · 1단계 완료 (03:45) · 2단계 완료 (11/16)
+- 상태: 계획 합의됨 (2026-11-16 03:27, grill 인터뷰 3라운드) · 1단계 완료 (03:45) · 2단계 완료 (11/16) · 3단계 완료 (11/16, PR 전)
 - 결정 기록: [decision.md](decision.md)
 - 관련 문서: `docs/design/interface.md`(인터페이스 계약, PR #5), 기능 명세서 v2(M8, B02~B05·B08·B10·B12·B13·C10)
 
@@ -42,7 +42,7 @@
   - 순서 뒤바뀜은 거부하지 않고 기록 + "순서 이상" 표시(D-008)
   - 실적: 완료 대수, 재공, 가동률
   - 보낸 곳별 시계 차이 기록(D-013)
-  - 저장: Flyway V1 테이블 7개(D-005, D-010, D-037: `work_order`, `work_order_step`, `work_order_event`, `equipment_state`, `line_state`, `agv_state`, `equipment_event`), 건별 저장(D-012), 설비 이력은 상태가 바뀔 때만(D-011)
+  - 저장: Flyway V2 테이블 7개(V1은 T3-6 users, D-040: `work_order`, `work_order_step`, `work_order_event`, `equipment_state`, `line_state`, `agv_state`, `equipment_event`), 건별 저장(D-012, D-041), 설비 이력은 상태가 바뀔 때만(D-011)
   - 재시작 시 DB의 마지막 상태로 복구
 - WebSocket: 상태가 바뀌면 화면으로 전송(ADR-0008, STOMP)
 - 화면: 골격 Vue 앱에 차량·설비·AGV 상태 표 한 페이지(D-007)
@@ -66,8 +66,8 @@
 | 0 | 계획·결정 문서 | plan.md·decision.md 합의, 커밋 | 완료 (11/16 03:27) |
 | 1 | fixture와 재생기 | 재생기 실행 시 `mosquitto_sub`에서 4종 토픽이 보인다 | 완료 (11/16 03:45) |
 | 2 | M8 핵심 로직 (순수 Java) | 단위 테스트 U1~U12, 계약 테스트 통과 | 완료 (11/16) |
-| 3 | MQTT 연결 + Flyway + 저장소 | Testcontainers 통합 테스트 I1~I3 통과 | 대기 |
-| 4 | WebSocket + 상태 표 화면 | 재생기를 돌리면 표가 바뀐다 (시나리오 체크리스트) | 대기 |
+| 3 | MQTT 연결 + Flyway + 저장소 | Testcontainers 통합 테스트 I1~I3 통과 | 완료 (11/16, CI 확인 전) |
+| 4 | WebSocket + 상태 표 화면 | 재생기를 돌리면 표가 바뀐다 (시나리오 체크리스트) | 대기 (다음 PR) |
 | 5 | 문서 정리와 PR | plan·decision 최신, 테스트 결과를 PR에 첨부 | 대기 |
 
 - 각 단계는 "실패하는 테스트 → 최소 구현 → 정리 → 커밋" 순서로 한다.
@@ -95,6 +95,17 @@
   - B 재생기 basic에 검사 라인 대기 장면(D-034)
   - C 검사 라인 대기 정지 권고는 M9(D-035), 인버터 쓰기는 MQTT 아님(D-036)
   - D 차량 표 이름 `work_order`·`work_order_step`·`work_order_event`(D-037), `tracking` 계층 폴더(D-038)
+- **11/16 3단계 완료** (브랜치 `feat/T3-8-step3-mqtt-db`, 1~2단계는 PR #13으로 머지됨)
+  - 만든 것: 마이그레이션 V1(T3-6 users 옮김)·V2(M8 표 7개), `JdbcTrackingRepository`(ON CONFLICT), `MasterDataProvider` + JSON 임시 구현, `MessageSubscriber` + Paho 구현, `TrackingRunner`(복구 → 구독 → 1초 판정), `TrackingListener`(4단계·M9 알림 통로)
+  - 테스트(로컬 Docker로 실행): 백엔드 229개 중 실패 0, 건너뜀 11(T3-6 `UserPostgresIntegrationTest`, `T3_IT_DB_URL` 필요 → 일회용 DB로 따로 돌려 11개 통과). 새 테스트 17개(Testcontainers 15개 + 기준정보 2개) 건너뜀 없이 통과. 재생기 27개 통과
+  - 실패 먼저 확인: 기준정보·저장소·복구·구독 테스트는 컴파일 실패(없는 클래스)로 확인. 기준정보 테스트는 구현 첫 실행에서 실제로 실패했다(`CHASSIS` 셀 "없음"). Mosquitto 끝까지 테스트는 구현 뒤에 써서 처음부터 통과
+  - 실제 앱 확인: `bootRun` + Mosquitto 2.0.22 + 재생기 basic 2,782건 → 출고 3대, NG 재작업 1대, 미래 시각 거부 1건, 저장 오류 0. 재시작하면 같은 상태로 복구(D-046, D-043)
+  - Flyway가 들어가며 T3-6 API 테스트 81개가 깨져, 테스트 기본값에서 Flyway·M8을 껐다(D-045)
+  - main(PR #15, T3-6) 위로 rebase, `build.gradle` 충돌 없음
+  - 결정 D-039~D-047 추가
+  - PR #16(Draft) CI 4개 통과 뒤 리뷰 반영: V1 옛 주석 정리, V2 주석 사실대로, compose `backend`에 `MQTT_URL`·`ONTRACK_SERVER_NO`·기준정보 폴더(읽기 전용 볼륨), CI에서는 Testcontainers를 건너뛰지 않음(D-048). 백엔드 232개 중 실패 0, 건너뜀 11(T3-6 `UserPostgresIntegrationTest`)
+- 4단계(WebSocket + 상태 표 화면)는 다음 PR로 나눈다(D-016). `TrackingListener` 빈을 더해 `TrackingChange`를 STOMP로 보낸다.
+  - M9(정지 권고 2종)는 서지우가 이어서 맡음(11/16)
 - 정오까지 4단계에 못 가면 1~3단계만 먼저 PR, 4단계는 다음 PR로 나눈다(D-016).
 
 ## 4. Verification
@@ -178,3 +189,8 @@
 - 토픽 속 ID와 payload ID 불일치 거부, 사양별 라우팅 검사, 중복 Set 크기 제한
 - M8 → M9 값 전달 방식 (검사 라인 대기 정지 권고, D-035)
 - 검사 라인 대기 정지 기준·재가동 여유 값 11/17 현업 확인 (운영 기준 33~34행)
+- ~~compose `backend` 서비스에 `MQTT_URL`·기준정보 폴더 마운트 추가~~ (11/16 반영)
+- 저장 실패 시 메모리와 DB 어긋남 처리 (D-041)
+- 복구 시간 측정(하루 분량 차량 이벤트), retained 상태로 인한 재시작 직후 옛 상태 표시 (D-043)
+- `docs/design/users-schema.md`의 "Flyway 반영안 아직 반영하지 않음" 문구 갱신 (T3-6 담당)
+- D-040·D-042·D-043 ADR 반영 여부

@@ -28,7 +28,8 @@ class VehicleTracker {
         this.masterData = masterData;
     }
 
-    void apply(VehicleEventMessage m, Instant ts) {
+    /** @return 반영한 뒤의 차량 (저장에 쓴다) */
+    Vehicle apply(VehicleEventMessage m, Instant ts) {
         Vehicle current = vehicles.get(m.bodyNo());
         Vehicle next = switch (m.eventType()) {
             case "BODY_REGISTERED" -> current == null
@@ -38,6 +39,7 @@ class VehicleTracker {
             default -> throw new IllegalArgumentException("모르는 event_type: " + m.eventType());
         };
         vehicles.put(m.bodyNo(), next);
+        return next;
     }
 
     private Vehicle step(Vehicle vehicle, VehicleEventMessage m, Instant ts) {

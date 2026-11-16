@@ -35,11 +35,20 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-team3}
       DB_USER: ${DB_USER:-team3}
       DB_PASSWORD: ${DB_PASSWORD:-team3-local-only}
+      # M8 (T3-8): compose 안의 mqtt 서비스. client_id = ontrack-서버번호
+      MQTT_URL: ${MQTT_URL:-tcp://mqtt:1883}
+      ONTRACK_SERVER_NO: ${ONTRACK_SERVER_NO:-1}
+      # 기준정보 JSON 임시 구현 (T3-8 D-042). M7이 생기면 지운다
+      MASTER_DATA_DIR: /app/master-data
+    volumes:
+      - ./docs/design/master-data:/app/master-data:ro
     ports:
       - "8080:8080"
     depends_on:
       db:
         condition: service_healthy
+      mqtt:
+        condition: service_started
 
   frontend:
     profiles: ["app"]

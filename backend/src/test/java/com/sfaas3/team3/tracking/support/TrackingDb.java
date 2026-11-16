@@ -1,0 +1,40 @@
+package com.sfaas3.team3.tracking.support;
+
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * Testcontainers PostgreSQL에 실제 마이그레이션(db/migration)을 반영하고 JdbcTemplate을 만든다.
+ * 운영과 같은 Flyway 파일을 쓰므로, 마이그레이션이 깨지면 이 테스트들도 깨진다.
+ */
+public final class TrackingDb {
+
+    /** compose.yml과 같은 이미지 태그 (AGENTS.md §2) */
+    public static final String POSTGRES_IMAGE = "postgres:17";
+
+    private TrackingDb() {
+    }
+
+    public static PostgreSQLContainer container() {
+        return new PostgreSQLContainer(POSTGRES_IMAGE);
+    }
+
+    public static JdbcTemplate migrate(PostgreSQLContainer pg) {
+        DataSource dataSource = new DriverManagerDataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        return new JdbcTemplate(dataSource);
+    }
+
+    /** 테스트끼리 섞이지 않게 M8 표를 비운다. users(V1)는 건드리지 않는다. */
+    public static void clear(JdbcTemplate jdbc) {
+        jdbc.execute("TRUNCATE work_order_event, work_order_step, work_order, equipment_event, equipment_state, "
+                + "line_state, agv_state RESTART IDENTITY");
+    }
+
+    public static int count(JdbcTemplate jdbc, String table) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class); // 표 이름은 테스트 상수만 넣는다
+    }
+}

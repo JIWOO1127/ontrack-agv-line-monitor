@@ -1,0 +1,124 @@
+package com.sfaas3.team3.tracking.mqtt;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
+import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
+import org.eclipse.paho.client.mqttv3.MqttClient;
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttException;
+import org.eclipse.paho.client.mqttv3.MqttMessage;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Eclipse Paho(MQTT 3.1.1) 구독 구현 (decision D-004).
+ * - 지속 세션(cleanSession=false): 서버가 잠깐 꺼져 있던 동안의 QoS 1 메시지를 브로커가 모아 두었다가 다시 보낸다.
+ *   다시 온 메시지의 중복은 TrackingService가 msg_id로 막는다 (decision D-044).
+ * - 첫 연결이 실패해도 앱은 뜨고, 뒤에서 다시 시도한다. 연결된 뒤 끊기면 Paho 자동 재연결을 쓴다.
+ */
+public class PahoMessageSubscriber implements MessageSubscriber {
+
+    private static final Logger log = LoggerFactory.getLogger(PahoMessageSubscriber.class);
+    /** 첫 연결 실패 시 다시 시도하는 간격 */
+    private static final long RETRY_SECONDS = 5;
+
+    private final MqttSettings settings;
+    // 연결·구독은 이 스레드에서 한다. Paho 콜백 스레드에서 막히는 호출을 하지 않기 위해서다
+    private final ScheduledExecutorService connector = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "mqtt-connect");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile MqttClient client;
+    private volatile List<String> topicFilters = List.of();
+
+    public PahoMessageSubscriber(MqttSettings settings) {
+        this.settings = settings;
+    }
+
+    @Override
+    public void subscribe(List<String> topicFilters, BiConsumer<String, String> handler) {
+        this.topicFilters = List.copyOf(topicFilters);
+        try {
+            client = new MqttClient(settings.url(), settings.clientId(), new MemoryPersistence());
+        } catch (MqttException e) {
+            throw new IllegalStateException("MQTT 클라이언트를 만들 수 없다: " + settings.url(), e);
+        }
+        client.setCallback(new MqttCallbackExtended() {
+            @Override
+            public void connectComplete(boolean reconnect, String serverUri) {
+                log.info("MQTT 연결 {} reconnect={}", serverUri, reconnect);
+                connector.execute(PahoMessageSubscriber.this::subscribeAll);
+            }
+
+            @Override
+            public void connectionLost(Throwable cause) {
+                log.warn("MQTT 연결 끊김, 자동 재연결 대기: {}", cause.toString());
+            }
+
+            @Override
+            public void messageArrived(String topic, MqttMessage message) {
+                // 여기서 예외가 밖으로 나가면 Paho가 연결을 끊는다. 메시지 하나의 실패로 구독이 멈추지 않게 잡는다
+                try {
+                    handler.accept(topic, new String(message.getPayload(), StandardCharsets.UTF_8));
+                } catch (RuntimeException e) {
+                    log.error("메시지 처리 실패 topic={}", topic, e);
+                }
+            }
+
+            @Override
+            public void deliveryComplete(IMqttDeliveryToken token) {
+                // 구독만 하므로 쓰지 않는다
+            }
+        });
+        connector.execute(this::connect);
+    }
+
+    private void connect() {
+        MqttConnectOptions options = new MqttConnectOptions();
+        options.setCleanSession(false);       // 지속 세션 (위 설명)
+        options.setAutomaticReconnect(true);  // 연결된 뒤 끊기면 Paho가 다시 붙는다
+        options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
+        try {
+            client.connect(options);
+        } catch (MqttException e) {
+            log.warn("MQTT 연결 실패 {} ({}초 뒤 다시): {}", settings.url(), RETRY_SECONDS, e.toString());
+            connector.schedule(this::connect, RETRY_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private void subscribeAll() {
+        int[] qos = new int[topicFilters.size()];
+        Arrays.fill(qos, settings.qos());
+        try {
+            client.subscribe(topicFilters.toArray(String[]::new), qos);
+            log.info("MQTT 구독 {} qos={}", topicFilters, settings.qos());
+        } catch (MqttException e) {
+            log.error("MQTT 구독 실패 {}", topicFilters, e);
+        }
+    }
+
+    @Override
+    public void close() {
+        connector.shutdownNow();
+        MqttClient current = client;
+        if (current == null) {
+            return;
+        }
+        try {
+            if (current.isConnected()) {
+                current.disconnect();
+            }
+            current.close();
+        } catch (MqttException e) {
+            log.warn("MQTT 닫기 실패: {}", e.toString());
+        }
+    }
+}

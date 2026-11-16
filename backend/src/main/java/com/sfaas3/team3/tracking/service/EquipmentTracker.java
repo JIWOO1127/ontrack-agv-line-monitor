@@ -24,7 +24,8 @@ class EquipmentTracker {
     private final Map<String, EquipmentState> equipments = new ConcurrentHashMap<>();
     private final Map<String, List<EquipmentEvent>> recentEvents = new ConcurrentHashMap<>();
 
-    void apply(EquipStatusMessage m, Instant ts, Instant receivedAt) {
+    /** @return 상태가 바뀌었으면 그 이력, 같은 상태면 null (저장할 이력이 있는지 알려 준다) */
+    EquipmentEvent apply(EquipStatusMessage m, Instant ts, Instant receivedAt) {
         EquipState state = EquipState.valueOf(m.state()); // 검사를 통과했으므로 4개 값 중 하나
         EquipmentState previous = equipments.get(m.equipId());
         EquipmentState next = previous == null
@@ -33,19 +34,44 @@ class EquipmentTracker {
         equipments.put(m.equipId(), next);
 
         EquipState from = previous == null ? null : previous.state();
-        if (from != state) { // 상태가 바뀔 때만 이력 (D-011)
-            record(new EquipmentEvent(m.equipId(), from, state, ts, m.alarmCode()));
+        if (from == state) { // 상태가 바뀔 때만 이력 (D-011)
+            return null;
         }
+        EquipmentEvent event = new EquipmentEvent(m.equipId(), from, state, ts, m.alarmCode());
+        record(event);
+        return event;
     }
 
-    /** silentSince 이후로 한 번도 받지 못한 설비를 COMM_LOST로 바꾼다. */
-    void checkCommLost(Instant silentSince, Instant now) {
+    /**
+     * silentSince 이후로 한 번도 받지 못한 설비를 COMM_LOST로 바꾼다.
+     *
+     * @return 이번에 끊김으로 바뀐 설비들의 이력
+     */
+    List<EquipmentEvent> checkCommLost(Instant silentSince, Instant now) {
+        List<EquipmentEvent> changed = new ArrayList<>();
         for (EquipmentState current : equipments.values()) {
             if (current.state() != EquipState.COMM_LOST && !current.lastReceivedAt().isAfter(silentSince)) {
                 equipments.put(current.equipId(), current.commLost(now));
-                record(new EquipmentEvent(current.equipId(), current.state(), EquipState.COMM_LOST, now, null));
+                EquipmentEvent event =
+                        new EquipmentEvent(current.equipId(), current.state(), EquipState.COMM_LOST, now, null);
+                record(event);
+                changed.add(event);
             }
         }
+        return changed;
+    }
+
+    /**
+     * 재시작 복구. DB의 마지막 상태와 최근 이력을 그대로 넣는다.
+     * 마지막 수신 시각은 복구한 시각으로 둔다: 꺼져 있던 동안은 못 받은 것이 당연하므로,
+     * 복구 후 판정 시간 안에 다시 오지 않을 때만 끊김으로 본다 (decision D-043).
+     */
+    void restore(List<EquipmentState> states, List<EquipmentEvent> events, Instant restoredAt) {
+        for (EquipmentState s : states) {
+            equipments.put(s.equipId(), new EquipmentState(s.equipId(), s.state(), s.currentBodyNo(),
+                    s.alarmCode(), s.lastTs(), restoredAt, s.stateSince(), s.closed()));
+        }
+        events.forEach(this::record);
     }
 
     Optional<EquipmentState> find(String equipId) {

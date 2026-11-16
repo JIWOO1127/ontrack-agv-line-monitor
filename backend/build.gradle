@@ -23,8 +23,17 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     runtimeOnly 'org.postgresql:postgresql'
+    // Flyway 자동 설정. 버전은 Boot BOM이 관리 (T3-8 D-005, ADR-0007)
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    // Flyway 10부터 PostgreSQL 지원이 별도 모듈
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    // MQTT 클라이언트 (T3-8 D-004). Boot BOM 밖이라 버전을 직접 적는다 (Maven Central 최신 1.2.5)
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // 실제 PostgreSQL로 ON CONFLICT·timestamptz를 시험한다 (T3-8 D-006, ADR-0013). Mosquitto는 본체의 GenericContainer
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

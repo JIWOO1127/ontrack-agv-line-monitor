@@ -75,6 +75,7 @@
 - 출처: Claude 제안 → 서지우 선택
 - 영향도: foundation
 - 충돌: ADR-0007(제안)을 **채택**으로 바꾼다. ADR-0001의 "마이그레이션 도구 TBD"를 해소한다.
+- → 첫 마이그레이션 번호(V1에 M8 표)는 D-040으로 대체 (V1 users, V2 M8)
 
 ## D-006 저장소 테스트에 Testcontainers
 
@@ -456,6 +457,7 @@
 - 출처: 서지우 리뷰 요청 → Claude 구현
 - 영향도: local
 - 충돌: 없음
+- → "JSON을 실행 중에 읽는 기능은 만들지 않는다"는 D-042(임시 구현)로 대체
 
 ## D-034 재생기 basic에 검사 라인 대기 장면
 
@@ -506,6 +508,7 @@
 - 출처: 서지우 리뷰 요청 → 기록은 Claude
 - 영향도: significant (다른 모듈이 읽는 표)
 - 충돌: D-010의 차량 표 이름을 대체한다.
+- → "3단계 Flyway V1에서 만든다"는 D-040으로 대체 (V2). 단계 표의 최종 칸은 D-040 참고
 
 ## D-038 `tracking` 안을 계층 폴더로 나눈다
 
@@ -520,3 +523,158 @@
 - 출처: 서지우 제안 → Claude 조정 → 서지우 확인
 - 영향도: local
 - 충돌: 없음
+
+---
+
+아래 D-039~D-047은 3단계(MQTT 연결 + Flyway + 저장소) 결정이다. 의존성(D-039)과 마이그레이션(D-040)은 서지우가 승인했고, 복구 중 알림을 막는 것(D-044)은 서지우 요청이다. 나머지 구현 세부는 Claude가 정했고 **서지우 확인 전**이다.
+
+## D-039 3단계 의존성
+
+- 날짜: 2026-11-16
+- 문제: MQTT·Flyway·Testcontainers를 어떤 모듈로 더할 것인가 (`build.gradle`은 사람이 승인, AGENTS.md §10).
+- 검토한 옵션
+  1. `spring-boot-starter-flyway` + `flyway-database-postgresql`, `org.eclipse.paho.client.mqttv3:1.2.5`, `testcontainers-junit-jupiter` + `testcontainers-postgresql` (6줄)
+  2. 1에 `spring-boot-testcontainers`(`@ServiceConnection`)와 Mosquitto 전용 모듈을 더함
+- 선택: 1
+- 근거: 버전은 Boot 4.1.2 BOM(Flyway 12.4.0, Testcontainers 2.0.5)이 관리한다(Gradle 캐시의 BOM 파일에서 확인). Paho는 BOM 밖이라 Maven Central 최신 1.2.5를 적었다(`maven-metadata.xml` 확인). Mosquitto는 Testcontainers 본체의 `GenericContainer`로 충분하고, DB 주소는 `@DynamicPropertySource`로 넣어 의존성을 하나 줄였다. Testcontainers 2.x는 모듈 이름이 `testcontainers-postgresql`로, 클래스가 `org.testcontainers.postgresql.PostgreSQLContainer`로 바뀌었다.
+- 출처: Claude 제안 → 서지우 승인
+- 영향도: significant (모든 백엔드 개발자의 빌드)
+- 충돌: 없음. ADR-0007(Flyway), ADR-0013(Testcontainers)은 이미 채택. T3-6의 security·validation 줄과 rebase 때 충돌 없이 합쳐졌다.
+
+## D-040 마이그레이션 버전과 표 구조
+
+- 날짜: 2026-11-16
+- 문제: Flyway 첫 파일을 몇 번으로 하고 M8 표를 어떻게 둘 것인가.
+- 선택
+  - `V1__create_users.sql`: T3-6 `docs/design/users-schema.sql`을 그대로 옮김(첫 주석 줄만 다름). Flyway가 이 PR로 처음 들어오므로 users 표도 함께 넣는다(서지우 요청, **조성원 님 리뷰 필요**). T3-6 `UserPostgresIntegrationTest`는 원본 `users-schema.sql`을 읽으므로 영향 없음(실행해서 확인)
+  - `V2__create_tracking.sql`: 표 7개. 상태 표(현재 1행) `work_order`, `work_order_step`, `equipment_state`, `line_state`, `agv_state` / 이력 표 `work_order_event`, `equipment_event`
+  - 모든 표에 대리키 `id` + 자연키 `UNIQUE`, 시간은 모두 `timestamptz`, 값 범위 CHECK는 `MessageValidator`와 같은 기준
+  - `work_order.status`는 공통 코드 "작업지시 상태"(`IN_PROGRESS`, `DONE`). 등록 전에 STEP이 온 차량은 `spec`이 비어 있다
+  - `work_order_step.rework_count`는 `round - 1`을 DB가 계산(GENERATED). 두 값이 어긋날 수 없다
+  - `work_order_event` 자연키 `(body_no, event_type, step_id, phase, round)`에 `NULLS NOT DISTINCT`(PostgreSQL 15+). `msg_id`만 다른 `BODY_REGISTERED`도 차량당 1행
+  - `equipment_state`에 상태별 누적 ms 5칸(D-024 가동률 재료)
+  - AGV 이벤트 표는 만들지 않음: 지금 도메인이 AGV 이벤트를 만들지 않고, 복구에는 현재 상태면 된다. M9에서 끊김 이력이 필요하면 새 마이그레이션으로 더한다
+- 근거: 화면과 복구는 상태 표를 바로 읽고, 감사와 차량 복구는 이벤트 표로 한다(D-037).
+- 출처: Claude 제안 → 서지우 승인 (V1 옮기기는 서지우 요청)
+- 영향도: significant (다른 모듈이 읽는 표, 팀 DB)
+- 충돌: D-005·D-010·D-037의 "V1에 M8 표"를 V2로 대체한다. **이미 손으로 users 표를 만든 개발 DB는 Flyway가 "기록 없는 비어 있지 않은 스키마"로 보고 멈춘다.** `docker compose down -v`로 DB 볼륨을 지우고 다시 띄워야 한다(PR 설명에 적음).
+
+## D-041 저장 방식: 메시지 1건마다 한 트랜잭션으로 바로 저장
+
+- 날짜: 2026-11-16
+- 문제: 메모리 상태를 언제, 어떤 단위로 DB에 쓸 것인가.
+- 검토한 옵션
+  1. 건별 동기 저장. `TrackingService.handle()`이 메모리에 반영한 직후 저장소를 부르고, 메서드 전체를 `@Transactional` 하나로 묶음
+  2. 묶음 저장(큐에 모았다가 N건 또는 N초마다)
+- 선택: 1 (D-012 그대로)
+- 근거: 차량 메시지 하나가 표 3개(`work_order`, `work_order_event`, `work_order_step`)를 바꾸므로 한 묶음이어야 한다. 초당 수십 건(설계값)이라 건별로 충분할 것으로 본다(측정 안 함). 재생기 basic 2,782건을 실제 앱으로 받았을 때 저장 오류 0건(속도는 재지 않음).
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: local
+- 충돌: 없음. **남은 문제:** 저장이 실패하면 DB만 롤백되고 메모리는 이미 바뀐 상태다. 상태 토픽은 1초마다 다시 와서 맞춰지지만, 차량 이벤트는 그 메시지가 DB에서 빠진다(QoS 1 확인 응답은 이미 갔음). 실패는 로그(`메시지 저장 실패`)로 남는다.
+
+## D-042 기준정보는 인터페이스 + JSON 파일 임시 구현
+
+- 날짜: 2026-11-16
+- 문제: M8은 실행 중에 기준정보가 필요한데, M7(기준정보 DB·API)은 조성원 님이 만드는 중이다.
+- 선택
+  - `tracking/service/MasterDataProvider` 인터페이스, 임시 구현 `tracking/repository/JsonMasterDataProvider`가 `docs/design/master-data/*.json`을 읽는다. 폴더는 `ontrack.tracking.master-data-dir`(환경 변수 `MASTER_DATA_DIR`, 기본 `../docs/design/master-data` = backend 폴더에서 실행하는 기준)
+  - 설비 `equipment.json`, AGV `agvs.json`, 사양 `specs.json`, 통신 끊김 판정 시간 `settings.json`의 "통신 끊김 판정 시간"(초)
+  - 공정 `routing.json`. 셀 행("사양 시트의 셀 (S1~S4)")은 사양 시트의 기본·넘침 셀 중 구역 시트에서 `zone_type`이 "셀"인 것으로 펼친다. `CHASSIS`의 셀 칸이 null이 아니라 "없음"이라서 구역 시트로 거른다(테스트가 찾음)
+  - 라인 status를 보내는 구역 = 라우팅에서 `BF`까지(IN, M1~M5, BF, 계약 2장)
+  - 테스트: 읽은 결과가 손으로 적은 `TestMasterData.basic()`과 같다
+- 근거: M7이 생기면 `TrackingConfig`의 빈 하나만 바꾸면 된다.
+- 출처: 서지우 지시 → Claude 구현
+- 영향도: significant (M7과의 경계)
+- 충돌: D-033의 "JSON을 실행 중에 읽는 기능은 만들지 않는다(M7 담당)"를 이 임시 구현으로 대체한다. **남은 문제:** backend Docker 이미지에는 `docs/`가 없어 `--profile app`으로 띄우면 기준정보 폴더가 없다는 오류로 뜨지 않는다. compose 변경안(폴더 마운트, `MQTT_URL`)을 PR 설명에 적었다.
+- → compose 남은 문제는 11/16 서지우 승인으로 해소: `backend`에 `./docs/design/master-data`를 읽기 전용 볼륨(`/app/master-data`)으로 붙이고 `MQTT_URL`·`ONTRACK_SERVER_NO`를 넘긴다
+
+## D-043 재시작 복구 방식
+
+- 날짜: 2026-11-16
+- 문제: 서버를 다시 켜면 메모리 상태를 어떻게 다시 만들 것인가 (통합 I3).
+- 선택
+  - 설비·라인·AGV: 상태 표를 그대로 넣는다. 설비는 최근 이력 20개도 넣는다(창 함수 `row_number()`로 설비별로 자름)
+  - 차량: `work_order_event`를 받은 순서(`id`)대로 `VehicleTracker`에 다시 적용한다. 회차·순서 이상 판단이 처음 받을 때와 같은 코드로 다시 계산된다
+  - 마지막 수신 시각은 **복구한 시각**으로 둔다. 꺼져 있던 동안 못 받은 것은 당연하므로, 복구 후 판정 시간(5초) 안에 다시 오지 않을 때만 통신 끊김으로 본다(테스트: 4.9초 RUN, 5초 COMM_LOST)
+  - 순서: 복구 → 구독 시작 → 1초 판정 (`TrackingRunner`, `SmartLifecycle`)
+  - MQTT는 지속 세션(`cleanSession=false`). 꺼져 있던 동안의 QoS 1 메시지를 브로커가 모아 두었다가 다시 보낸다
+- 근거: 상태 표만으로 차량을 만들면 재작업 1회차 기록이 사라진다. 이벤트 재적용은 실시간과 같은 코드라 결과가 같다(테스트로 `Vehicle` 전체 비교).
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: significant (재시작 동작)
+- 충돌: 없음. 실제 앱으로 확인: 재생기 basic 뒤 재시작 → "M8 복구: 설비 7, 라인 7, AGV 6, 차량 이벤트 95", 재시작 후 DB 줄 수 그대로. **확인 필요:** 복구 시간은 차량 이벤트 수에 비례한다(하루 분량은 측정 안 함). 상태 토픽은 retained라 재시작 직후 브로커가 마지막 값을 다시 보내, 끊김(COMM_LOST)이던 설비가 판정 시간 동안 옛 상태로 돌아갈 수 있다.
+
+## D-044 복구 중에는 바깥으로 알리지 않는다: 플래그 대신 길을 나눔
+
+- 날짜: 2026-11-16
+- 문제: 이벤트를 다시 적용할 때 WebSocket·경보(M9) 같은 바깥 알림이 나가면 안 된다. 복구 중인지 어떻게 표시할 것인가.
+- 검토한 옵션
+  1. 길을 나눔. 바깥 알림 통로는 `TrackingListener` 하나이고, `handle()`(실시간 메시지)과 `checkCommLost()`(판정)만 부른다. `restore()`는 tracker만 직접 부르고 저장소 저장·알림을 거치지 않는다. tracker는 알림 통로를 갖고 있지 않다
+  2. `restoring` 플래그를 두고 알림 직전마다 검사
+- 선택: 1
+- 근거: 플래그는 검사를 하나 빠뜨리면 알림이 샌다. 길을 나누면 복구 코드에서 알림을 부를 방법 자체가 없다. 복구한 차량 msg_id는 중복 기억에 넣어, 지속 세션으로 다시 온 같은 메시지를 DUPLICATE로 버린다(3회차 END가 새로 생기지 않음). 테스트: 복구 후 알림 0건, 복구 뒤 실시간 메시지는 1건.
+- 출처: 서지우 요청 → Claude 구현
+- 영향도: significant (4단계 WebSocket, M9가 이 통로를 쓴다)
+- 충돌: 없음. 알림은 "받아서 반영한 메시지마다" 나간다(1초 재전송 포함). 화면 갱신 빈도 제한(AGENTS.md §8)은 4단계에서 한다.
+
+## D-045 DB·브로커 없는 테스트와 Docker 없는 PC
+
+- 날짜: 2026-11-16
+- 문제: Flyway가 들어가자 T3-6 API 테스트 81개가 깨졌다(앱 시작 때 `localhost:5433` 접속 실패). 그 테스트들은 DB 없이 컨텍스트를 띄우는 방식이다.
+- 선택
+  - `src/test/resources/application.properties`에 `spring.flyway.enabled=false`, `ontrack.tracking.enabled=false`. main의 `application.yml`과 파일 이름이 달라 둘 다 읽힌다. T3-6 파일은 고치지 않았다
+  - M8 빈은 `TrackingConfig`의 `@ConditionalOnProperty(ontrack.tracking.enabled, 기본 true)`로 묶는다
+  - 실제 PostgreSQL을 쓰는 테스트는 `@DynamicPropertySource`로 다시 켠다
+  - Testcontainers 테스트는 `@Testcontainers(disabledWithoutDocker = true)`: Docker 없는 PC에서는 건너뛰고, CI(ubuntu)에서는 돈다
+- 근거: 테스트 기본값 한 곳만 바꿔 다른 팀원 코드를 건드리지 않는다.
+- 출처: Claude 제안 → 서지우 승인 (Docker 없을 때 건너뛰기)
+- 영향도: significant (모든 백엔드 테스트의 기본값)
+- 충돌: 없음. **확인 필요:** CI에서 Testcontainers 테스트가 건너뛰지 않고 도는지 CI 로그로 확인한다.
+- → Docker 없을 때 건너뛰는 규칙은 D-048로 대체 (CI에서는 건너뛰지 않음)
+
+## D-046 끝까지 테스트는 Java로 보내고, 재생기는 실제 앱으로 따로 확인
+
+- 날짜: 2026-11-16
+- 문제: "Mosquitto 컨테이너 + 재생기 basic 일부로 끝까지"를 자동 테스트로 어떻게 할 것인가.
+- 검토한 옵션
+  1. 자동 테스트(`MqttEndToEndTest`)는 Mosquitto 컨테이너(compose와 같은 이미지·설정 파일)에 테스트가 fixture로 만든 메시지를 Paho로 보냄. 재생기 basic 전체는 실제 앱으로 한 번 돌려 결과를 기록
+  2. 자동 테스트에서 `replay.py`를 프로세스로 실행
+- 선택: 1
+- 근거: 백엔드 CI 작업에는 Python·paho-mqtt가 없고, basic은 134초가 걸린다. 자동 테스트는 retained 상태, 같은 msg_id 재전송, 4종 토픽 저장을 확인한다.
+- 실제 앱 확인 (11/16): 일회용 PostgreSQL 17 + `eclipse-mosquitto:2.0.22` + `gradlew bootRun` + `replay.py basic`(2,782건)
+  - `work_order` 3대, 모두 `DONE`(출고 3대), 순서 이상 1대
+  - `work_order_event` 95행(차량 메시지 96건 중 같은 msg_id 1건 제외)
+  - NG 재작업: `PV5-261116-0003` S4 1회차 NG01 → 2회차 OK(`rework_count` 1)
+  - 미래 시각 거부 1건(`S2-EQ1`, 6초), 저장 오류 0건
+  - `Q-CV1` 이력 RUN → STOP → RUN(D-034 장면), 재생이 끝난 뒤 설비 7대 COMM_LOST
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: local
+- 충돌: 없음
+
+## D-047 MQTT 코드와 조립 코드의 위치
+
+- 날짜: 2026-11-16
+- 문제: AGENTS.md §5 계층 폴더에 MQTT 구독과 시작·정지 코드를 어디에 둘 것인가.
+- 선택
+  - `tracking/mqtt`: `MessageSubscriber`(인터페이스), `PahoMessageSubscriber`, `MqttSettings`. HTTP의 controller처럼 바깥에서 들어오는 입구다
+  - `tracking/config`: `TrackingConfig`(빈 조립), `TrackingRunner`(복구 → 구독 → 판정)
+  - `tracking/repository`: `TrackingRepository`, `JdbcTrackingRepository`, `TrackingSnapshot`, `JsonMasterDataProvider`
+  - `tracking/service`: `MasterDataProvider`, `TrackingListener`, `TrackingChange` 추가
+  - `TrackingService`는 `@Bean`으로 만들어 생성자 주입. 기존 2인자 생성자는 "저장·알림 없이 메모리만"으로 남겨 2단계 테스트를 바꾸지 않았다
+- 근거: `auth/config`(T3-6)와 같은 이름. `mqtt`는 새 폴더라 리뷰에서 이름을 정해도 된다.
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: local
+- 충돌: AGENTS.md §5 예시 폴더(controller/service/repository/domain/dto)에 `mqtt`, `config`가 없다. 꼭 필요한 입구·조립 코드라 더했다.
+
+## D-048 CI에서는 Testcontainers 테스트를 건너뛰지 않는다
+
+- 날짜: 2026-11-16
+- 문제: `disabledWithoutDocker`는 CI에서 Docker를 못 찾아도 조용히 건너뛰고 통과한다. CI 로그(Gradle 기본 출력)에는 테스트별 건너뜀이 찍히지 않아, "CI 통과"만으로 실제로 돌았는지 알 수 없다. 저장소가 비공개라 인증 없이 CI 로그를 읽을 수도 없었다.
+- 검토한 옵션
+  1. 테스트 코드만 바꿈: `@RequiresDocker`(`DockerOrCiCondition`). Docker가 있으면 돈다 / 없는 PC는 건너뜀 / `CI=true`(GitHub Actions가 넣음)면 Docker가 없어도 돈다 → 컨테이너를 못 띄워 실패
+  2. 직접 확인(Actions 작업 시간·로그)
+  3. `build.gradle`에 건너뛴 테스트를 로그에 찍는 설정 (§10)
+- 선택: 1
+- 근거: CI 통과가 곧 "Testcontainers 테스트가 실제로 돌았다"는 증거가 된다. `build.gradle`·`ci.yml`을 건드리지 않는다. 판단 규칙은 단위 테스트 3개(있음 / 없는 PC / CI)로 확인했다.
+- 출처: Claude 제안 → 서지우 선택
+- 영향도: local (Testcontainers 테스트 4개 클래스)
+- 충돌: D-045의 `disabledWithoutDocker = true`를 대체한다. **확인하지 못한 것:** 이 PC에서 Docker를 끈 채 건너뛰는지는 실제로 돌려 보지 않았다(규칙은 단위 테스트로만 확인).
