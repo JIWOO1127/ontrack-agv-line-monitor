@@ -21,12 +21,7 @@ ontrack:
     dir: ${MASTER_DATA_DIR:../docs/design/master-data}
     # master_data_row 테이블(docs/design/master-data-schema.sql)이 반영되기 전에는 false로 둔다
     load-to-db: ${MASTER_DATA_LOAD_TO_DB:false}
-
-server:
-  port: 8080
-
-# 수집·실적(M8). 값은 환경 변수로 받고, 기본값은 로컬 개발용(compose.yml의 mqtt 서비스) (T3-8)
-ontrack:
+  # 수집·실적(M8). 값은 환경 변수로 받고, 기본값은 로컬 개발용(compose.yml의 mqtt 서비스) (T3-8)
   tracking:
     # false면 M8(복구·MQTT 구독·통신 끊김 판정)을 만들지 않는다. DB·브로커 없는 테스트용
     enabled: ${TRACKING_ENABLED:true}
@@ -37,3 +32,6 @@ ontrack:
     # 인터페이스 계약 1장 client_id 규칙 "프로그램-번호". 서버를 여러 대 띄우면 번호를 다르게 준다
     client-id: ontrack-${ONTRACK_SERVER_NO:1}
     qos: 1
+
+server:
+  port: 8080
