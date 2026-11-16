@@ -172,8 +172,24 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
 | POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
 | GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | OPERATOR |
+| GET | `/api/master-data/export` | 활성 기준정보 XLSX 다운로드 (**T3-11 제안**, 범위·경로 프론트 합의 필요) | ADMIN |
 | GET, POST, PATCH | `/api/users`, `/api/users/{employee_no}` | 관제 요원 목록(`?page=&size=`)·생성·활성 상태 변경(역할 변경 없음: ADMIN 1명). 상세 `docs/api/auth.md` | ADMIN |
 | GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
+
+기준정보 내보내기 제안(T3-11): 로그인 세션으로 요청하며 GET이므로 CSRF 헤더는 필요 없다.
+성공은 `200`, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
+`Content-Disposition: attachment; filename="ontrack-master-data.xlsx"`와 XLSX 바이너리다.
+미인증은 `401 UNAUTHENTICATED`, OPERATOR는 `403 FORBIDDEN`, 생성 실패는 기존 공통 JSON 오류 형식을 쓴다.
+클라이언트는 성공 시 Blob으로 저장하고 오류 시 JSON을 읽는다. 현재 같은 출처 배포를 기준으로 한다.
+
+공개 JSON 조회 9개와 달리 내보내기는 원본 16개 전체를 **임시 범위**로 구현한다.
+시트 순서: 구역, 노드, 간선, 스테이션, 설비, 태그, AGV, 사양, 라우팅, 키트, 재고 기준,
+공통 코드, 운영 기준, 투입 계획, 운반 구간, 구간 거리표(`MasterDataSheets.ALL` 순서).
+열 순서는 기준정보 JSON의 `columns` 메타데이터를 기준으로 고정하며, 행은 활성 조회 서비스 순서(DB에서는 `row_no`)다.
+DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴다. 문자열은 식별자의 앞자리 0과 `=`를 그대로 보존하고,
+숫자는 숫자 셀, null은 빈 셀로 쓴다. 기존 9개 JSON 조회 및 POST 업로드 계약은 바꾸지 않는다.
+화면 설계서와 Jira에는 내보내기 범위·수정 후 재업로드 요구가 없으므로 확정 전 프론트 합의가 필요하다.
+현재 서버 업로드 파서는 미구현이다. 기존 Python 변환기와의 호환성 검증은 서버 업로드 보장을 대신하지 않는다.
 
 **투입 계획 검증 규칙 (POST /api/plans)**
 

@@ -43,6 +43,7 @@ class ApiRoutesTest {
                 "GET /api/users",
                 "POST /api/users",
                 "PATCH /api/users/{employeeNo}",
+                "GET /api/master-data/export",
                 "GET /api/master-data/{sheet}");
     }
 
