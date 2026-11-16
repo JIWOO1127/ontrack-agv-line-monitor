@@ -1,0 +1,113 @@
+package com.sfaas3.team3.tracking.service;
+
+import com.sfaas3.team3.common.exception.BusinessException;
+import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.tracking.domain.MasterData;
+import com.sfaas3.team3.tracking.domain.StepDef;
+import com.sfaas3.team3.tracking.domain.Vehicle;
+import com.sfaas3.team3.tracking.dto.AgvResponse;
+import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.VehicleResponse;
+import com.sfaas3.team3.tracking.dto.ZoneResponse;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 설비·구역·차량·AGV 조회 (docs/api/tracking.md). REST와 WebSocket이 같은 DTO를 쓰도록 여기서 한 번만 바꾼다.
+ * 현재 상태 저장소(메모리)를 읽으므로 DB 트랜잭션이 없다. 그래서 @Transactional을 붙이지 않는다.
+ *
+ * 설비·구역·AGV 목록은 기준정보 전부를 내보내고, 메시지를 아직 못 받은 것은 상태가 null이다(11/16 결정).
+ */
+public class TrackingQueryService {
+
+    private final TrackingService tracking;
+    private final MasterData masterData;
+
+    public TrackingQueryService(TrackingService tracking) {
+        this.tracking = tracking;
+        this.masterData = tracking.masterData();
+    }
+
+    // ---- 설비 ----
+
+    /** 기준정보 설비 전부, 설비 ID 순 */
+    public List<EquipmentResponse> equipments() {
+        return masterData.equipIds().stream().sorted().map(this::toEquipment).toList();
+    }
+
+    public EquipmentResponse equipment(String equipId) {
+        if (!masterData.equipIds().contains(equipId)) {
+            throw notFound("설비를 찾을 수 없습니다.");
+        }
+        return toEquipment(equipId);
+    }
+
+    private EquipmentResponse toEquipment(String equipId) {
+        return tracking.equipment(equipId)
+                .map(state -> EquipmentResponse.from(state, tracking.equipmentHistory(equipId),
+                        tracking.equipmentDurations(equipId).orElse(null)))
+                .orElseGet(() -> EquipmentResponse.unknown(equipId));
+    }
+
+    // ---- 구역 ----
+
+    /** 기준정보 구역 전부, 라우팅 순서(IN, M1~M5, BF). 라우팅에 없는 구역은 뒤에 ID 순 */
+    public List<ZoneResponse> zones() {
+        Set<String> ordered = new LinkedHashSet<>();
+        masterData.steps().stream().map(StepDef::stepId).filter(masterData.zoneIds()::contains).forEach(ordered::add);
+        masterData.zoneIds().stream().sorted().forEach(ordered::add); // 이미 있으면 Set이 무시한다
+        return ordered.stream().map(this::toZone).toList();
+    }
+
+    /** 구역 1개. REST에는 없고 /topic/zones 메시지에 쓴다 */
+    public ZoneResponse zone(String zoneId) {
+        if (!masterData.zoneIds().contains(zoneId)) {
+            throw notFound("구역을 찾을 수 없습니다.");
+        }
+        return toZone(zoneId);
+    }
+
+    private ZoneResponse toZone(String zoneId) {
+        return tracking.line(zoneId).map(ZoneResponse::from).orElseGet(() -> ZoneResponse.unknown(zoneId));
+    }
+
+    // ---- 차량 ----
+
+    /** 받은 차량 전부, 차체 번호 순(번호에 날짜·순번이 들어 있어 등록 순서와 같다) */
+    public List<VehicleResponse> vehicles() {
+        return tracking.vehicles().stream()
+                .sorted(Comparator.comparing(Vehicle::bodyNo))
+                .map(VehicleResponse::from)
+                .toList();
+    }
+
+    public VehicleResponse vehicle(String bodyNo) {
+        return tracking.vehicle(bodyNo).map(VehicleResponse::from)
+                .orElseThrow(() -> notFound("차량을 찾을 수 없습니다."));
+    }
+
+    // ---- AGV ----
+
+    /** 기준정보 AGV 전부, AGV ID 순 */
+    public List<AgvResponse> agvs() {
+        return masterData.agvIds().stream().sorted().map(this::toAgv).toList();
+    }
+
+    public AgvResponse agv(String agvId) {
+        if (!masterData.agvIds().contains(agvId)) {
+            throw notFound("AGV를 찾을 수 없습니다.");
+        }
+        return toAgv(agvId);
+    }
+
+    private AgvResponse toAgv(String agvId) {
+        return tracking.agv(agvId).map(AgvResponse::from).orElseGet(() -> AgvResponse.unknown(agvId));
+    }
+
+    /** 전역 예외 처리기가 404 NOT_FOUND 오류 형식으로 바꾼다. 메시지에 입력값을 넣지 않는다 */
+    private static BusinessException notFound(String message) {
+        return new BusinessException(ErrorCode.NOT_FOUND, message);
+    }
+}

@@ -17,6 +17,8 @@ import com.sfaas3.team3.tracking.dto.RejectReason;
 import com.sfaas3.team3.tracking.dto.RejectedMessageException;
 import com.sfaas3.team3.tracking.dto.VehicleEventMessage;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
+import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
+import com.sfaas3.team3.tracking.repository.InMemoryDuplicateFilter;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
 import com.sfaas3.team3.tracking.repository.TrackingSnapshot;
 import java.time.Clock;
@@ -45,17 +47,23 @@ public class TrackingService {
     static final Duration MAX_FUTURE = Duration.ofSeconds(5);
     /** 차량 이벤트는 보낸 설비 ID가 없으므로 토픽 하나를 보낸 곳으로 본다 */
     public static final String VEHICLE_EVENT_SOURCE = "vehicle-event";
+    /**
+     * 중복 확인용으로 키를 기억하는 시간. QoS 1 재전송은 보통 몇 초 안에 온다.
+     * 차량 이벤트는 이 시간이 지나도 DB의 msg_id UNIQUE가 한 번 더 막는다 (decision D-049).
+     */
+    public static final Duration DUPLICATE_TTL = Duration.ofMinutes(10);
 
+    private final MasterData masterData;
     private final Clock clock;
     /** 이 시간 동안 status·state가 안 오면 통신 끊김. 운영 기준 값이라 코드에 숫자를 두지 않는다 (decision D-032) */
     private final Duration commLostAfter;
     private final MessageParser parser = new MessageParser();
     private final MessageValidator validator;
-    private final DuplicateFilter duplicates = new DuplicateFilter();
+    private final DuplicateFilter duplicates;
     private final VehicleTracker vehicles;
-    private final EquipmentTracker equipments = new EquipmentTracker();
-    private final LineTracker lines = new LineTracker();
-    private final AgvTracker agvs = new AgvTracker();
+    private final EquipmentTracker equipments;
+    private final LineTracker lines;
+    private final AgvTracker agvs;
     // 거부 이유별 개수. 거부된 메시지는 표에 저장하지 않고 로그와 개수로만 남긴다 (decision D-010)
     private final Map<RejectReason, AtomicLong> rejected = new ConcurrentHashMap<>();
     // 보낸 곳별 최근 시계 차이(수신 시각 − ts). 어느 PC 시계가 틀렸는지 찾는 데 쓴다 (decision D-013)
@@ -69,12 +77,28 @@ public class TrackingService {
         this(masterData, clock, TrackingRepository.NONE, List.of());
     }
 
+    /** 현재 상태와 중복 기억은 서버 메모리에 둔다 (서버 한 대) */
     public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
                            List<TrackingListener> listeners) {
+        this(masterData, clock, repository, listeners, new InMemoryCurrentStateStore(),
+                new InMemoryDuplicateFilter(clock));
+    }
+
+    /**
+     * @param store      현재 상태 저장소. 메모리 또는 (여러 대일 때) Redis (decision D-049)
+     * @param duplicates 중복 확인. 메모리 또는 (여러 대일 때) Redis
+     */
+    public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
+                           List<TrackingListener> listeners, CurrentStateStore store, DuplicateFilter duplicates) {
+        this.masterData = masterData;
         this.clock = clock;
         this.commLostAfter = masterData.commLostAfter();
         this.validator = new MessageValidator(masterData);
-        this.vehicles = new VehicleTracker(masterData);
+        this.duplicates = duplicates;
+        this.vehicles = new VehicleTracker(masterData, store);
+        this.equipments = new EquipmentTracker(store);
+        this.lines = new LineTracker(store);
+        this.agvs = new AgvTracker(store);
         this.repository = repository;
         this.listeners = List.copyOf(listeners);
     }
@@ -91,7 +115,7 @@ public class TrackingService {
             Instant receivedAt = clock.instant();
             clockSkews.put(sourceOf(message), Duration.between(ts, receivedAt)); // 미래 시각 거부 전에 기록
             rejectIfFuture(ts, receivedAt);
-            if (!duplicates.firstTime(dedupKey(message))) {
+            if (!duplicates.firstTime(dedupKey(message), DUPLICATE_TTL)) {
                 return HandleResult.duplicate(); // 이미 반영한 메시지: 상태를 건드리지 않는다
             }
             apply(message, ts, receivedAt);
@@ -149,7 +173,7 @@ public class TrackingService {
         agvs.restore(snapshot.agvs(), restoredAt);
         for (WorkOrderEvent event : snapshot.vehicleEvents()) {
             vehicles.apply(toMessage(event), event.ts());
-            duplicates.firstTime(event.msgId());
+            duplicates.firstTime(event.msgId(), DUPLICATE_TTL);
         }
         log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}", snapshot.equipments().size(),
                 snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size());
@@ -211,6 +235,16 @@ public class TrackingService {
 
     public ProductionSummary production() {
         return vehicles.summary();
+    }
+
+    /** 검사·판정에 쓰는 기준정보. 조회 API가 기준정보 전체 목록을 만들 때 쓴다 */
+    public MasterData masterData() {
+        return masterData;
+    }
+
+    /** 받은 차량 전부 (순서 없음) */
+    public List<Vehicle> vehicles() {
+        return vehicles.all();
     }
 
     public Optional<Vehicle> vehicle(String bodyNo) {

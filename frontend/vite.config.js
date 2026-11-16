@@ -16,6 +16,8 @@ export default defineConfig({
     // 개발 중 /api 요청을 로컬 백엔드로 넘긴다 (CORS 설정 없이 개발 가능).
     proxy: {
       '/api': 'http://localhost:8080',
+      // WebSocket(STOMP). Host를 바꾸지 않아야(changeOrigin 없음) 서버의 같은 출처 검사를 통과한다
+      '/ws': { target: 'ws://localhost:8080', ws: true },
     },
   },
 })

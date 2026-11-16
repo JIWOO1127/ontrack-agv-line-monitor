@@ -1,7 +1,7 @@
 # T3-8 걷는 해골: fixture 재생기 → MQTT → 수집·실적(M8) → DB → WebSocket → 화면
 
 - Jira: T3-8
-- 상태: 계획 합의됨 (2026-11-16 03:27, grill 인터뷰 3라운드) · 1단계 완료 (03:45) · 2단계 완료 (11/16) · 3단계 완료 (11/16, PR 전)
+- 상태: 계획 합의됨 (2026-11-16 03:27, grill 인터뷰 3라운드) · 1단계 완료 (03:45) · 2단계 완료 (11/16) · 3단계 완료 (11/16, PR #16) · 4단계 완료 (11/16, PR 전)
 - 결정 기록: [decision.md](decision.md)
 - 관련 문서: `docs/design/interface.md`(인터페이스 계약, PR #5), 기능 명세서 v2(M8, B02~B05·B08·B10·B12·B13·C10)
 
@@ -67,7 +67,7 @@
 | 1 | fixture와 재생기 | 재생기 실행 시 `mosquitto_sub`에서 4종 토픽이 보인다 | 완료 (11/16 03:45) |
 | 2 | M8 핵심 로직 (순수 Java) | 단위 테스트 U1~U12, 계약 테스트 통과 | 완료 (11/16) |
 | 3 | MQTT 연결 + Flyway + 저장소 | Testcontainers 통합 테스트 I1~I3 통과 | 완료 (11/16, CI 확인 전) |
-| 4 | WebSocket + 상태 표 화면 | 재생기를 돌리면 표가 바뀐다 (시나리오 체크리스트) | 대기 (다음 PR) |
+| 4 | WebSocket + 조회 API + 상태 표 화면 | 재생기를 돌리면 표가 바뀐다 (시나리오 체크리스트) | 완료 (11/16, 화면 눈 확인 전) |
 | 5 | 문서 정리와 PR | plan·decision 최신, 테스트 결과를 PR에 첨부 | 대기 |
 
 - 각 단계는 "실패하는 테스트 → 최소 구현 → 정리 → 커밋" 순서로 한다.
@@ -106,6 +106,33 @@
   - PR #16(Draft) CI 4개 통과 뒤 리뷰 반영: V1 옛 주석 정리, V2 주석 사실대로, compose `backend`에 `MQTT_URL`·`ONTRACK_SERVER_NO`·기준정보 폴더(읽기 전용 볼륨), CI에서는 Testcontainers를 건너뛰지 않음(D-048). 백엔드 232개 중 실패 0, 건너뜀 11(T3-6 `UserPostgresIntegrationTest`)
 - 4단계(WebSocket + 상태 표 화면)는 다음 PR로 나눈다(D-016). `TrackingListener` 빈을 더해 `TrackingChange`를 STOMP로 보낸다.
   - M9(정지 권고 2종)는 서지우가 이어서 맡음(11/16)
+- **11/16 4단계 완료** (브랜치 `feat/T3-8-step4-websocket`, PR #16 머지 전이라 3단계 브랜치 위에서 시작. #16이 머지되면 main 위로 rebase)
+  - 범위: M11(실시간 전송)과 M12 중 설비·구역·차량·AGV 조회. 계획·사용자·감사 로그 API는 조성원 님 몫이라 만들지 않음. M9는 이 PR에 없음
+  - refactor(먼저, 따로 커밋): 현재 상태·중복 확인·실시간 전송을 인터페이스 뒤로, 지금은 메모리(D-049). 기존 테스트 240개 그대로 통과
+  - 만든 것: 조회 REST 7개(`docs/api/tracking.md`, 구현 전에 먼저 커밋·push), `/ws` STOMP 채널 4개(+ tasks·alerts 이름만), AGV 초당 2번(D-051), 화면 SEND 차단(D-052), 상태 표 화면(D-053), 목록은 기준정보 전부(D-054)
+  - 의존성: `spring-boot-starter-websocket`, `@stomp/stompjs` ^7.5.0 (서지우 승인, D-050). `SecurityConfig` 변경 없음
+  - 테스트 (11/16, 이 PC, Docker 29.9.2)
+    - 백엔드 `gradlew test --rerun`: 267개 중 실패 0, 건너뜀 11(T3-6 `UserPostgresIntegrationTest`, `T3_IT_DB_URL` 필요). 새 테스트 27개(REST 12, WebSocket 4, 끝까지 1, 스로틀 5, 리스너 5) + refactor 8개
+    - 프론트 `npm ci && npx vitest run`: 14개 통과(새 11개)
+    - 재생기 `python -m unittest discover -s tools/replay -v`: 27개 통과(Python 3.11.9, paho-mqtt 2.2.0을 깐 가상 환경. 이 PC 기본 Python에는 paho가 없음)
+    - 실패 먼저 확인: 백엔드·프론트 새 테스트는 구현 전에 컴파일 실패·import 실패로 확인. 보안 테스트는 SEND 차단을 뺀 코드로 돌려 실패하는 것도 확인
+  - 직접 확인 (11/16 12:32~12:40): 일회용 PostgreSQL 17(55432) + `eclipse-mosquitto:2.0.22`(11883) + `gradlew bootRun` + `replay.py basic`(2,782건, 134초). 화면 대신 STOMP 기록기(Python, 로그인 쿠키로 `/ws` 구독 4채널)로 175초 동안 받은 2,802건과 REST로 확인했다
+    - [x] 정상 완료 2대: `PV5-261116-0001` CARGO, `0002` CHASSIS → `DONE`, `OUT END`
+    - [x] NG 재작업 1대: `0003` S4 1회차 NG(NG01) → 2회차 OK, `rework_count` 1, `DONE`
+    - [x] 설비 고장·복구: `S2-EQ2` 70초 FAULT(`CELL_FAULT`) → 82초 IDLE
+    - [x] 중복 무시: 차량 메시지 96건 중 `/topic/vehicles` 95건(같은 msg_id 1건 안 나감)
+    - [x] 순서 이상 표시: `0002` Q2 기록 `out_of_order` true, 차량 `out_of_order` true
+    - [x] 5초 끊김: `Q1-EQ1` 102초부터 7초 무음 → 107초 COMM_LOST → 109초 복귀. `AGV-P02` 108초부터 7초 무음 → 113초 끊김 → 115초 복귀. 재생이 끝난 뒤 설비 7대·라인 7개·AGV 6대 모두 끊김
+    - [x] 미래 시각 거부: `S2-EQ1` 6초 미래 1건 거부(서버 로그), 그 상태는 화면에 안 나감
+    - [x] Q-CV1 정지·재가동: 101초 STOP → 112초 RUN
+    - [x] AGV 초당 2번: AGV마다 1초 창 최대 2건(재생기가 초당 1번만 보내서 제한이 실제로 걸리지는 않음, 자동 테스트로 확인)
+    - [x] 목록은 기준정보 전부: 설비 23(받은 7, 받은 적 없음 16), 구역 7, AGV 6
+    - [x] 재시작 복구: "M8 복구: 설비 7, 라인 7, AGV 6, 차량 이벤트 95", 복구 후 REST 값이 같음
+    - [x] Vite 프록시(5173)로 REST·`/ws` 연결 성공, `Origin: http://evil.example`은 403
+    - [ ] **화면(브라우저) 눈 확인은 실행하지 못함**: 이 작업 환경에 브라우저 도구가 없다. 화면 코드는 vitest 3개(로그인 칸, REST로 채움, WS 0.5초 반영)와 `vite build`로만 확인
+  - 확인 중 찾은 것: 재시작 직후 retained 상태가 다시 와서 끊김이던 설비가 판정 시간 동안 옛 상태로 돌아간다(이력에 COMM_LOST → IDLE → COMM_LOST, D-043 "확인 필요"와 같음). 메인 라인은 재생기가 `occupied` 0/0을 보내 null이 아니라 0으로 보인다(문서 고침)
+  - 결정 D-049~D-054 추가
+- **11/16 PR #19 CI 복구** (main #18·#22 합친 뒤): `MasterDataProvider` @Primary 빈 중복으로 16개 실패 → 임시 JSON 빈·테스트 @Primary 삭제(D-055). 로컬 351개 중 실패 0, 건너뜀 23
 - 정오까지 4단계에 못 가면 1~3단계만 먼저 PR, 4단계는 다음 PR로 나눈다(D-016).
 
 ## 4. Verification
@@ -183,6 +210,10 @@
 - 3D 화면 연결
 - 가동률 화면 표시
 - AGENTS.md §13 "계획 파일은 머지 후 삭제"를 SDD 방식으로 바꾸는 규칙 PR (D-001)
+- Redis 구현 3곳(현재 상태, 중복 확인, 실시간 전송)과 메모리 대비 성능 비교, 여러 대일 때 처리 순서 보장 (D-049)
+- 세션 회수·로그아웃 때 열린 WebSocket 끊기, STOMP CONNECT CSRF 여부 (D-052)
+- 상태 표 화면 브라우저 눈 확인 (4단계 직접 확인에서 남음)
+- D-049~D-053 ADR 반영 여부 (ADR-0008에 구현 결과)
 - D-018~D-021 서지우 확인. D-020은 설비 DAS 담당·작업지시서 작성자, D-021은 AGV 시뮬레이터·FMS 담당 확인
 - ADR-0019(VDA 5050)에 버전 2.1.0과 중복 판단 키 반영 (D-021)
 - 가동률 계획 정지 처리 11/17 현업 확인 (D-024)

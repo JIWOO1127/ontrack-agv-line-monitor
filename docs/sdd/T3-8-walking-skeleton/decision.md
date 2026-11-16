@@ -380,6 +380,7 @@
 - 출처: Claude 제안 → 서지우 확인 전
 - 영향도: local
 - 충돌: 없음. 중복 Set 크기 제한은 Backlog.
+- → 중복 키·상태 Map의 "메모리에 직접" 부분은 D-049로 대체 (인터페이스 뒤, 보관 시간 10분, 끝난 키 정리). `synchronized`는 그대로
 
 ## D-028 시계 차이의 "보낸 곳"과 AGV 중복 키 위험
 
@@ -587,6 +588,7 @@
 - 영향도: significant (M7과의 경계)
 - 충돌: D-033의 "JSON을 실행 중에 읽는 기능은 만들지 않는다(M7 담당)"를 이 임시 구현으로 대체한다. **남은 문제:** backend Docker 이미지에는 `docs/`가 없어 `--profile app`으로 띄우면 기준정보 폴더가 없다는 오류로 뜨지 않는다. compose 변경안(폴더 마운트, `MQTT_URL`)을 PR 설명에 적었다.
 - → compose 남은 문제는 11/16 서지우 승인으로 해소: `backend`에 `./docs/design/master-data`를 읽기 전용 볼륨(`/app/master-data`)으로 붙이고 `MQTT_URL`·`ONTRACK_SERVER_NO`를 넘긴다
+- → 임시 JSON 빈은 D-055로 대체 (M7 `MasterDataTrackingProvider` 사용)
 
 ## D-043 재시작 복구 방식
 
@@ -678,3 +680,105 @@
 - 출처: Claude 제안 → 서지우 선택
 - 영향도: local (Testcontainers 테스트 4개 클래스)
 - 충돌: D-045의 `disabledWithoutDocker = true`를 대체한다. **확인하지 못한 것:** 이 PC에서 Docker를 끈 채 건너뛰는지는 실제로 돌려 보지 않았다(규칙은 단위 테스트로만 확인).
+
+---
+
+아래 D-049~D-054는 4단계(WebSocket + 조회 API + 상태 표 화면) 결정이다. 의존성(D-050), Redis 자리(D-049)의 방향, 목록 범위(D-054)는 서지우가 정했다. 나머지 구현 세부는 Claude가 정했고 **서지우 확인 전**이다.
+
+## D-049 확장 시 Redis로 교체할 자리 3곳, 지금은 메모리. 원본은 DB
+
+- 날짜: 2026-11-16
+- 문제: OnTrack을 여러 대 띄우면 서버 메모리에 있는 값이 서버마다 달라진다. 아키텍처에 Redis가 들어갔고, 최종 때 메모리와 성능을 비교한다.
+- 선택 (인터페이스는 `tracking/service`·`common/realtime`, 메모리 구현은 `tracking/repository`·`common/realtime`. D-042 `MasterDataProvider`와 같은 방식)
+  1. **현재 상태** `CurrentStateStore` / `InMemoryCurrentStateStore`: 설비·라인·차량·AGV 최신값과 설비 최근 이력 20개. 메서드는 단건 get/put과 전체 목록뿐. 값은 바뀌지 않는 record(그대로 JSON → 나중에 Redis Hash/JSON). 마지막 수신 시각은 record 안에 함께 저장하고, 통신 끊김 판정이 여기서 읽는다(나중에 TTL로 대체 가능). tracker 4개는 Map을 들지 않는다
+  2. **중복 확인** `DuplicateFilter.firstTime(key, ttl)` / `InMemoryDuplicateFilter`: 확인과 기록을 한 번에(`ConcurrentHashMap.compute`, 나중에 `SET NX EX`). 보관 시간은 `TrackingService.DUPLICATE_TTL` 10분. QoS 1 재전송은 보통 몇 초 안에 온다(가정). 차량 이벤트는 10분이 지나도 DB `msg_id UNIQUE`가 한 번 더 막는다. 메모리 구현은 1만 번 부를 때마다 끝난 키를 지운다(그전에는 중복 Set이 끝없이 커졌다)
+  3. **실시간 전송** `RealtimePublisher` / `StompRealtimePublisher`(Spring STOMP 단순 브로커, 나중에 Redis Pub/Sub)
+  - Redis 구현과 의존성은 이번 PR에 넣지 않는다(다음 작업). `TrackingConfig`의 빈만 바꾸면 된다
+  - 원본은 DB다. 메모리(나중에 Redis)는 빠르게 읽기 위한 사본이고, 재시작하면 DB로 다시 채운다(D-043)
+- 근거: 기존 테스트 240개를 하나도 고치지 않고 통과(refactor 커밋 `de6e3a6`). 메모리 구현 테스트 8개: 같은 키 두 번 → 두 번째 false, 16개 스레드가 동시에 불러도 true 한 번, TTL이 지나면 다시 true, 끝난 키 정리
+- 출처: 서지우 요청(인터페이스 모양 지정) → Claude 구현
+- 영향도: significant (여러 대 배포, 성능 비교)
+- 충돌: D-027("중복 기억은 메모리 Set")을 이 인터페이스로 대체한다. **확인 필요:** Redis로 바꾸면 tracker의 "읽고 → 판단하고 → 쓰기"가 서버 사이에서 원자적이지 않다. 지금은 `TrackingService.handle()`의 `synchronized`(서버 한 대 안에서만 유효)가 막고 있다. 여러 대일 때는 장비별로 한 서버만 받게 나누거나(MQTT 공유 구독) 잠금이 필요하다
+
+## D-050 WebSocket 구조: 알림 통로 하나 → 조회 DTO → 전송 인터페이스
+
+- 날짜: 2026-11-16
+- 문제: M8 상태 변화를 어떤 길로, 어떤 모양으로 화면에 보낼 것인가.
+- 선택
+  - 의존성: `spring-boot-starter-websocket`(Boot 4.1.2 BOM, spring-messaging·spring-websocket 7.0.10, tomcat-embed-websocket 11.0.27), 프론트 `@stomp/stompjs` ^7.5.0(설치 7.5.0). 서지우 승인
+  - 길: `TrackingService` → `TrackingListener`(D-044의 통로 하나) → `RealtimeTrackingListener` → `TrackingQueryService`(DTO) → `RealtimePublisher` → `/topic/*`. 복구(restore)는 리스너를 부르지 않으므로 복구 중 전송 0건(D-044 그대로, 테스트로 확인)
+  - 모양: 자원마다 DTO 하나. **목록 항목 = 상세 = WS 메시지**(계약 §4 "상세와 같은 모양"). 화면은 ID로 찾아 덮어쓰기만 한다. 예시는 `docs/api/tracking.md`(구현 전에 먼저 커밋, 성재원 님 공유)
+  - 위치: 채널 상수·전송·`/ws` 설정은 `common/realtime`(M9 경보도 같은 통로를 쓴다), 리스너·조회·DTO·컨트롤러는 `tracking/service`·`dto`·`controller`
+  - 순환 참조: `TrackingService`가 생성자에서 리스너 목록을 받으므로, 리스너는 조회 서비스를 `ObjectProvider`(테스트는 `Supplier`)로 알림이 올 때 꺼낸다
+  - 컨트롤러·조회·리스너는 `ontrack.tracking.enabled`일 때만 만든다(D-045, T3-6 테스트는 그대로)
+  - 시각은 `+09:00`(T3-6 `UserListItemResponse`와 같음)
+  - 테스트: REST·WS 테스트는 M8을 켜되 DB·브로커 없이(`TrackingWebTestConfig`: 시험 기준정보, `TrackingRepository.NONE`, 아무것도 안 받는 구독기). 끝까지 테스트 하나만 PostgreSQL + Mosquitto 컨테이너
+- 근거: REST와 WS가 같은 변환 코드를 쓰므로 모양이 어긋날 수 없다.
+- 출처: Claude 제안 → 서지우 승인(계획)
+- 영향도: significant (3D 화면, M9가 쓰는 통로)
+- 충돌: 없음. **남은 문제:** 전송은 `handle()`의 트랜잭션 안에서 나간다. 저장이 실패해 롤백돼도 화면에는 이미 나갔다. 메모리도 이미 바뀌어 있으므로 화면과 메모리는 같다(D-041의 남은 문제와 같은 범위)
+
+## D-051 AGV 초당 2번 제한: 최신값 덮어쓰기 + 0.1초 타이머
+
+- 날짜: 2026-11-16
+- 문제: 계약 §4 "AGV 위치는 AGV마다 초당 2번까지". 그 사이 값은 어떻게 할 것인가.
+- 검토한 옵션
+  1. 마지막으로 보낸 지 0.5초가 지났으면 바로 보내고, 아니면 최신값만 맡아 둔다. 0.1초 타이머가 보낼 차례가 된 맡은 값을 보낸다
+  2. 0.5초마다 무조건 모아서 보냄(첫 값도 최대 0.5초 늦음)
+  3. 0.5초 안의 값은 버림(멈춘 AGV의 마지막 위치가 안 갈 수 있음)
+- 선택: 1 (`LatestValueThrottle<T>`, Clock 주입)
+- 근거: 첫 값은 바로 가고, 마지막 값은 버리지 않는다. 늦어지는 시간은 최대 0.5초 + 0.1초. 테스트: 0.0·0.2·0.4·0.6·0.8초에 바뀌면 1초 안에 2번(v1, v3)만 나가고 v5는 1.0초에 나간다 / 1초 지나면 다시 바로 나간다 / AGV마다 따로 센다
+- 실제 확인: 재생기 basic(AGV state 초당 1번)에서 AGV마다 1초 창 최대 2건, 최소 간격 0.896초. 재생기가 초당 1번만 보내서 제한이 실제로 걸리는 장면은 자동 테스트로만 확인했다
+- 출처: 서지우 지시(최신값 덮어쓰기, Clock) → Claude 구현
+- 영향도: local
+- 충돌: 없음
+
+## D-052 WebSocket 보안: HTTP 연결 요청에서 세션 확인, 같은 출처만, 화면 SEND 막음
+
+- 날짜: 2026-11-16
+- 문제: 로그인 세션이 있어야 연결된다(계약 §4). T3-6 `SecurityConfig`를 바꿔야 하는가.
+- 선택
+  - `SecurityConfig`는 바꾸지 않는다. `/ws` 연결 요청은 HTTP GET이라 기존 "그 밖의 요청은 로그인" 규칙을 탄다. 세션 없으면 401 `UNAUTHENTICATED`(T3-6 형식)
+  - 허용 출처를 적지 않는다: Spring 기본값은 같은 출처만 받는다. 다른 사이트 페이지가 관제 요원의 쿠키로 몰래 연결하는 것(CSWSH)을 막는다. Vite는 Host를 바꾸지 않고 넘기고(`changeOrigin` 없음), nginx는 `Host $http_host`(포트 포함)로 넘긴다
+  - `StompInboundGuard`: 화면이 보내는 STOMP 프레임은 CONNECT(사용자 있음)·SUBSCRIBE(`/topic/` 아래만)만 받는다. **SEND는 거부**: 단순 브로커는 받은 SEND를 구독자에게 그대로 돌려서, 막지 않으면 로그인한 누구나 다른 관제 화면에 가짜 설비 상태를 띄울 수 있다
+  - `spring-security-messaging`(메시지 권한 규칙)은 쓰지 않는다: 의존성이 하나 늘고, 지금은 "받기만" 규칙 하나면 된다
+- 근거: 테스트로 확인: 세션 없이 `/ws` → 401, STOMP 연결 실패 / 다른 사용자가 `/topic/equipments`로 보낸 가짜 값이 구독자에게 안 감(SEND 차단을 빼면 이 테스트가 실패하는 것도 확인) / 실제 앱: Vite 프록시로 같은 출처 연결 성공, `Origin: http://evil.example`은 403
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: significant (보안)
+- 충돌: 없음. **남은 문제:** 관리자가 세션을 회수하거나 로그아웃해도 이미 열린 WebSocket은 끊기지 않는다(세션 끝 이벤트로 WS 세션을 닫는 처리는 없음). CSRF 토큰은 STOMP CONNECT에서 확인하지 않는다(같은 출처 검사로 대신)
+
+## D-053 화면 갱신 제한: 0.5초 묶음 + 같은 내용 건너뛰기
+
+- 날짜: 2026-11-16
+- 문제: 설비 상태는 1초마다 다시 오고 AGV는 초당 2번까지 온다. 값이 올 때마다 다시 그리지 않는다(AGENTS.md §8).
+- 선택 (`frontend/src/realtime/updateBuffer.js`)
+  - 받은 값은 "채널 + ID"마다 마지막 값만 남기고, 0.5초에 한 번 모아서 반영한다(반영 1번 = 다시 그리기 1번)
+  - 지금 화면 값과 JSON이 같으면 반영하지 않는다. REST로 채운 값도 "화면 값"으로 기억한다(`seed`)
+  - 다시 연결되면 REST로 목록을 다시 받는다(끊긴 동안 놓친 값)
+- 근거: vitest로 확인: 같은 변경이 두 번 오면 갱신 1번, 화면 값과 같은 값은 갱신 0번, 0.5초 안 여러 번 → 마지막 값 1번
+- 출처: Claude 제안 → 서지우 확인 전
+- 영향도: local (3D 화면은 따로 정할 수 있다)
+- 충돌: 없음. **한계:** 설비 1초 재전송은 `last_ts`·`last_received_at`이 매번 달라서 "같은 내용"이 아니다. 그래서 설비 표는 1초에 한 번 다시 그린다(0.5초 묶음으로 상한)
+
+## D-054 설비·구역·AGV 목록은 기준정보 전부, 못 받은 것은 상태 null
+
+- 날짜: 2026-11-16
+- 문제: 목록에 메시지를 받은 것만 낼 것인가, 기준정보 전부를 낼 것인가.
+- 선택: 기준정보 전부. 못 받은 것은 설비·구역 `state: null`, AGV `comm_lost: null`, 나머지 값 null, 목록 필드 `[]`. 상세도 기준정보에 있으면 200(상태 null), 없으면 404. 차량은 받은 것만(기준정보가 없음), 없으면 404
+- 근거: 3D 화면이 기준정보 전체를 그려야 한다. `COMM_LOST`(받다가 끊김)와 `null`(한 번도 못 받음)을 나눈다
+- 출처: 서지우 결정
+- 영향도: significant (3D 화면, interface.md §4에 반영)
+- 충돌: 없음
+
+## D-055 main(#18 기준정보) 합친 뒤 MasterDataProvider 빈 중복: 임시 JSON 빈과 테스트 @Primary를 지운다
+
+- 날짜: 2026-11-16
+- 문제: PR #19에 main(#18 기준정보 모듈, #22)을 합치자 `TrackingQueryApiTest`·`RealtimeWebSocketTest` 16개가 `NoUniqueBeanDefinitionException`으로 실패했다. `MasterDataProvider` 후보가 셋이고 그중 `@Primary`가 둘이었다: #18의 `MasterDataTrackingProvider`(@Primary), 4단계 테스트의 `testMasterDataProvider`(@Primary), 3단계 `TrackingConfig`의 임시 `JsonMasterDataProvider` 빈
+- 선택
+  - `TrackingConfig`의 임시 JSON 빈을 지운다. D-042("M7이 생기면 이 빈만 바꾼다")와 #18 주석("합칠 때 지운다")대로다. M8은 M7의 `MasterDataTrackingProvider`를 쓴다
+  - `TrackingWebTestConfig`의 `@Primary` 가짜 기준정보를 지운다. 테스트도 M7 모듈이 실제 JSON(`docs/design/master-data`, 테스트 기본값 `ontrack.master-data.enabled=true`)을 읽은 값을 쓴다(`TestMasterData`와 같은 값, D-033)
+  - 쓰지 않게 된 `ontrack.tracking.master-data-dir` 설정 줄을 지운다(기존 `ontrack:` 아래 한 줄, 새 키 없음)
+- 근거: 로컬 `gradlew test --rerun` 351개 중 실패 0, 건너뜀 23(T3-6·T3-11 PostgreSQL 테스트, `T3_IT_DB_URL` 필요)
+- 출처: 서지우 지시(CI 실패 보고) → Claude 수정
+- 영향도: significant (M8이 기준정보를 M7에서 읽는다)
+- 충돌: D-042의 임시 구현을 대체한다. **남은 것:** `JsonMasterDataProvider` 클래스와 그 테스트는 쓰는 곳이 없다(지울지 팀 확인)

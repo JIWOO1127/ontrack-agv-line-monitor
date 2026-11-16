@@ -7,9 +7,8 @@ import com.sfaas3.team3.tracking.domain.StepRecord;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.VehicleEventMessage;
 import java.time.Instant;
-import java.util.Map;
+import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 차량 등록과 공정 진행을 기록하고, 완료 대수·재공을 센다.
@@ -21,16 +20,17 @@ class VehicleTracker {
     private static final String LAST_STEP = "OUT";
 
     private final MasterData masterData;
-    // 화면·REST가 다른 스레드에서 읽으므로 ConcurrentHashMap (AGENTS.md §5)
-    private final Map<String, Vehicle> vehicles = new ConcurrentHashMap<>();
+    // 차량 상태는 저장소에 둔다. 지금은 메모리, 여러 대로 늘리면 Redis (decision D-049)
+    private final CurrentStateStore store;
 
-    VehicleTracker(MasterData masterData) {
+    VehicleTracker(MasterData masterData, CurrentStateStore store) {
         this.masterData = masterData;
+        this.store = store;
     }
 
     /** @return 반영한 뒤의 차량 (저장에 쓴다) */
     Vehicle apply(VehicleEventMessage m, Instant ts) {
-        Vehicle current = vehicles.get(m.bodyNo());
+        Vehicle current = store.getVehicle(m.bodyNo()).orElse(null);
         Vehicle next = switch (m.eventType()) {
             case "BODY_REGISTERED" -> current == null
                     ? Vehicle.registered(m.bodyNo(), m.spec(), m.planId(), m.planSeq(), ts)
@@ -38,7 +38,7 @@ class VehicleTracker {
             case "STEP" -> step(current == null ? Vehicle.unregistered(m.bodyNo()) : current, m, ts);
             default -> throw new IllegalArgumentException("모르는 event_type: " + m.eventType());
         };
-        vehicles.put(m.bodyNo(), next);
+        store.putVehicle(next);
         return next;
     }
 
@@ -99,11 +99,16 @@ class VehicleTracker {
     }
 
     Optional<Vehicle> find(String bodyNo) {
-        return Optional.ofNullable(vehicles.get(bodyNo));
+        return store.getVehicle(bodyNo);
+    }
+
+    List<Vehicle> all() {
+        return store.allVehicles();
     }
 
     ProductionSummary summary() {
-        long completed = vehicles.values().stream().filter(Vehicle::completed).count();
-        return new ProductionSummary(completed, vehicles.size() - completed);
+        List<Vehicle> all = store.allVehicles();
+        long completed = all.stream().filter(Vehicle::completed).count();
+        return new ProductionSummary(completed, all.size() - completed);
     }
 }

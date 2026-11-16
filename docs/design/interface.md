@@ -3,6 +3,7 @@
 - 날짜: 2026-11-16
 - 상태: 초안 (팀 검토 필요)
 - 변경: 11/16 T3-8 — 예시를 기준정보에 맞춤(사양 코드), BF·OUT 단계와 재작업 순서, VDA 5050 머리 필드와 중복 판단 (`docs/sdd/T3-8-walking-skeleton/decision.md` D-019~D-021)
+- 변경: 11/16 T3-8 4단계 — 설비·구역·AGV 목록은 기준정보 전부, 못 받은 것은 상태 `null`. 응답 모양은 `docs/api/tracking.md`
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
 - 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
 
@@ -151,15 +152,17 @@ VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
 
 Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받는다. 인증은 세션 + CSRF(ADR-0003). 목록 응답은 `{"items":[...],"total":n}` 형식.
 
+- 설비·구역·AGV 목록은 **기준정보의 항목 전부**를 내보낸다. 메시지를 아직 못 받은 것은 상태가 `null`이다(3D 화면이 기준정보 전체를 그려야 해서, 11/16 결정). 필드와 예시는 `docs/api/tracking.md`.
+
 | 메서드 | URL | 하는 일 | 최소 권한 |
 | --- | --- | --- | --- |
 | POST | `/api/auth/login` | 로그인 | 모두 |
 | POST | `/api/auth/logout` | 로그아웃 | OPERATOR |
 | GET | `/api/auth/me` | 내 정보와 역할. 화면은 이걸로 버튼을 숨김 | OPERATOR |
 | GET | `/api/equipments`, `/api/equipments/{equip_id}` | 설비 목록·상세(현재 상태, 최근 이벤트 20개) | OPERATOR |
-| GET | `/api/zones` | 메인 라인·BF 구역 상태 | OPERATOR |
+| GET | `/api/zones` | 메인 라인·BF 구역 상태(IN, M1~M5, BF) | OPERATOR |
 | GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | OPERATOR |
-| GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task) | OPERATOR |
+| GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task = `order_id`) | OPERATOR |
 | GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | OPERATOR |
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
 | GET | `/api/recommendations` | 정지 권고 목록 | OPERATOR |
@@ -182,9 +185,9 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 
 **WebSocket**
 
-- 주소: `/ws` (STOMP). 로그인 세션이 있어야 연결된다.
+- 주소: `/ws` (STOMP, SockJS 없음). 로그인 세션이 있어야 연결된다(없으면 연결 요청이 401). 다른 출처의 페이지에서는 연결할 수 없다.
 - 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`.
-- 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양. Vue는 받은 것을 목록에 덮어쓴다.
+- 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양(목록 항목도 같은 모양). Vue는 받은 것을 목록에 덮어쓴다. `/topic/zones`는 상세 API가 없으므로 목록 항목 모양.
 - AGV 위치는 서버가 AGV마다 초당 2번까지만 보낸다. 화면은 그 사이를 보간해서 그린다 (AGENTS.md §8).
 
 **정지 권고 규칙 (11/16 결정)**

@@ -41,7 +41,7 @@ public class JsonMasterDataProvider implements MasterDataProvider {
     public MasterData load() {
         if (!Files.isDirectory(dir)) {
             throw new IllegalStateException("기준정보 폴더가 없다: " + dir.toAbsolutePath()
-                    + " (ontrack.tracking.master-data-dir 또는 MASTER_DATA_DIR 확인)");
+                    + " (MASTER_DATA_DIR 확인)");
         }
         List<StepDef> steps = steps();
         return new MasterData(

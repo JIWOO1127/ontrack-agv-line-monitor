@@ -25,8 +25,6 @@ ontrack:
   tracking:
     # false면 M8(복구·MQTT 구독·통신 끊김 판정)을 만들지 않는다. DB·브로커 없는 테스트용
     enabled: ${TRACKING_ENABLED:true}
-    # 기준정보 JSON 폴더. backend 폴더에서 실행하는 기준. M7(기준정보 DB·API)이 생기면 없어진다 (decision D-042)
-    master-data-dir: ${MASTER_DATA_DIR:../docs/design/master-data}
   mqtt:
     url: ${MQTT_URL:tcp://localhost:1883}
     # 인터페이스 계약 1장 client_id 규칙 "프로그램-번호". 서버를 여러 대 띄우면 번호를 다르게 준다
