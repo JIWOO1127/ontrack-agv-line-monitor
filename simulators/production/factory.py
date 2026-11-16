@@ -269,5 +269,18 @@ class Factory:
                     self.now, zone, state, occ, self.bf_capacity if zone == "BF" else None,
                     "물류(BF 만차)" if state == "BLOCKED" else None))
 
+    def status_snapshot(self):
+        """지금의 설비·라인 상태. 설비 DAS 처럼 1초마다 마지막 값을 다시 보낼 때 쓴다(없던 설비는 IDLE)."""
+        out = []
+        for zone in self.m.equipment_by_zone:
+            for equip_id, _ in self.m.equipment_by_zone[zone]:
+                state, body = self._equip_state.get(equip_id, ("IDLE", None))
+                out.append(EquipStatus(self.now, equip_id, state, body))
+        for zone in ("BF", "M5"):
+            state, occ = self._line_state.get(zone, ("RUN", 0 if zone == "BF" else None))
+            out.append(LineStatus(self.now, zone, state, occ, self.bf_capacity if zone == "BF" else None,
+                                  "물류(BF 만차)" if state == "BLOCKED" else None))
+        return out
+
     def _clock(self):
         return self.start + timedelta(seconds=self.now)

@@ -17,9 +17,13 @@ def _ts(start, t):
     return (start.astimezone(KST) + timedelta(seconds=t)).isoformat(timespec="milliseconds")
 
 
-def to_message(event, start, msg_id=None):
-    """(토픽, 본문 dict). 본문에는 msg_id 와 ts 가 들어간다."""
-    head = {"msg_id": msg_id or str(uuid.uuid4()), "ts": _ts(start, event.t)}
+def to_message(event, start, msg_id=None, ts=None):
+    """(토픽, 본문 dict). 본문에는 msg_id 와 ts 가 들어간다.
+
+    ts 를 주면(실제 시각) 그것을 쓴다. 시간 배속을 쓰면 시뮬레이션 시각이 실제보다 앞서가 미래 시각이 되므로
+    실행할 때는 실제 시각을 넘긴다.
+    """
+    head = {"msg_id": msg_id or str(uuid.uuid4()), "ts": ts or _ts(start, event.t)}
     if isinstance(event, BodyRegistered):
         return PREFIX + "vehicle/event", {**head, "event_type": "BODY_REGISTERED", "body_no": event.body_no,
                                           "spec": event.spec, "plan_id": event.plan_id, "plan_seq": event.plan_seq}

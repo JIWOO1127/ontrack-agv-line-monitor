@@ -25,6 +25,7 @@ class Station:
     station_type: str
     agv_kind: str | None
     node_id: str | None
+    zone_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,8 @@ def load(directory=None) -> MasterData:
         for r in _rows(d, "nodes.json")
     }
     stations = {
-        r["station_id"]: Station(r["station_id"], r["station_type"], r.get("agv_kind"), r.get("node_id"))
+        r["station_id"]: Station(r["station_id"], r["station_type"], r.get("agv_kind"), r.get("node_id"),
+                           r.get("zone_id"))
         for r in _rows(d, "stations.json")
     }
     edge_length = {}
