@@ -42,7 +42,8 @@ class ApiRoutesTest {
                 "GET /api/auth/events",
                 "GET /api/users",
                 "POST /api/users",
-                "PATCH /api/users/{employeeNo}");
+                "PATCH /api/users/{employeeNo}",
+                "GET /api/master-data/{sheet}");
     }
 
     @Test
