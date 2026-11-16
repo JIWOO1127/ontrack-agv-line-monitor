@@ -171,7 +171,10 @@ class AdminUserApiTest {
 
         MockHttpServletResponse login = new Client(mvc).login("12345678", "user1234").getResponse();
         assertThat(login.getStatus()).isEqualTo(401);
-        assertThat(json(login).get("code")).isEqualTo("INVALID_CREDENTIALS");
+        assertThat(json(login).get("code")).isEqualTo("ACCOUNT_DEACTIVATED");
+        // 비밀번호가 틀리면 비활성 계정이어도 계정 상태를 알려 주지 않는다.
+        MockHttpServletResponse wrong = new Client(mvc).login("12345678", "wrong1234").getResponse();
+        assertThat(json(wrong).get("code")).isEqualTo("INVALID_CREDENTIALS");
 
         // 다시 활성화하면 로그인된다.
         assertThat(changeActive(adminClient, "12345678", true).getStatus()).isEqualTo(200);

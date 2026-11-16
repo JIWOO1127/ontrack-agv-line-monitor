@@ -7,18 +7,23 @@ import com.sfaas3.team3.user.domain.EmployeeNumber;
 import com.sfaas3.team3.user.domain.User;
 import com.sfaas3.team3.user.dto.CreateUserRequest;
 import com.sfaas3.team3.user.dto.UpdateActiveRequest;
+import com.sfaas3.team3.user.dto.UserListResponse;
 import com.sfaas3.team3.user.dto.UserResponse;
 import com.sfaas3.team3.user.service.UserService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -33,6 +38,16 @@ public class AdminUserController {
 
     public AdminUserController(UserService userService) {
         this.userService = userService;
+    }
+
+    /** 일반 사용자 계정 목록(활성·비활성 모두, 사번 오름차순). page는 0부터, size 기본 20·최대 100. */
+    @GetMapping
+    public UserListResponse list(
+            @RequestParam(defaultValue = "0") @Min(value = 0, message = "page는 0 이상이어야 합니다.") int page,
+            @RequestParam(defaultValue = "" + UserService.DEFAULT_PAGE_SIZE)
+            @Min(value = 1, message = "size는 1 이상이어야 합니다.")
+            @Max(value = UserService.MAX_PAGE_SIZE, message = "size는 100 이하여야 합니다.") int size) {
+        return UserListResponse.from(userService.listUsers(page, size));
     }
 
     @PostMapping

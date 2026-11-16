@@ -134,6 +134,7 @@ Vue에서 API 서버가 다른 origin에 있다면 쿠키 전송을 위해 `with
 | `GET` | `/api/auth/csrf` | 공개 | CSRF 토큰 발급 |
 | `POST` | `/api/auth/login` | 공개 + CSRF | 사번·비밀번호 로그인 |
 | `GET` | `/api/auth/me` | 로그인 사용자 | 현재 사용자 조회 |
+| `GET` | `/api/auth/events` | 로그인 사용자 | 세션 상태 실시간 통지(SSE: 권한 회수·세션 종료) |
 | `POST` | `/api/auth/logout` | CSRF | 세션 로그아웃 |
 | `POST` | `/api/admin/users` | ADMIN + CSRF | USER 계정 발급 |
 | `PATCH` | `/api/admin/users/{employeeNo}/active` | ADMIN + CSRF | USER 활성화 상태 변경 |
@@ -195,7 +196,9 @@ X-XSRF-TOKEN: <csrf-token>
 }
 ```
 
-ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화된 USER는 새로 로그인할 수 없지만 이미 만들어진 세션을 즉시 회수하는 기능은 현재 포함하지 않는다.
+ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화가 커밋되면 그 USER의 기존 세션(모든 브라우저·탭)을 응답 전에 모두 회수한다.
+회수된 세션의 요청은 `401 UNAUTHORIZED`이고, 열려 있는 화면은 `GET /api/auth/events`(SSE) 통지를 받아 로그인 화면으로 이동한다.
+비활성 USER는 새로 로그인할 수 없고, 다시 활성화해도 회수된 세션은 돌아오지 않는다(새로 로그인해야 한다).
 
 자세한 요청·응답과 오류 코드는 [인증 API 문서](../docs/api/auth.md)를 참고한다.
 

@@ -30,7 +30,8 @@
 | 용도 | SQL 요지 |
 | --- | --- |
 | 사번으로 조회 | `SELECT ... FROM users WHERE employee_no = ?` |
-| ADMIN 수 | `SELECT count(*) FROM users WHERE role = ?` |
+| ADMIN 수 / USER 수(목록 건수) | `SELECT count(*) FROM users WHERE role = ?` |
+| USER 목록(페이지) | `SELECT employee_no, name, active, created_at, last_login_at FROM users WHERE role = ? ORDER BY employee_no LIMIT ? OFFSET ?` |
 | 생성(중복 무시) | `INSERT ... ON CONFLICT (employee_no) DO NOTHING RETURNING ...` |
 | 마지막 로그인 | `UPDATE users SET last_login_at = now() WHERE id = ?` |
 | 활성화 변경 | `UPDATE users SET active = ?, updated_by = ?, updated_at = now() WHERE id = ? AND role = 'USER' RETURNING ...` |

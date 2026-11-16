@@ -2,7 +2,9 @@ package com.sfaas3.team3.auth.config;
 
 import com.sfaas3.team3.common.exception.ErrorCode;
 import com.sfaas3.team3.common.exception.ErrorResponse;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -13,12 +15,15 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.RegisterSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.DelegatingSecurityContextRepository;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -28,6 +33,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -47,9 +53,12 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, CookieCsrfTokenRepository csrfTokenRepository,
-            SecurityContextRepository securityContextRepository) throws Exception {
+            SecurityContextRepository securityContextRepository, SessionRegistry sessionRegistry) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
+                        // 비동기 디스패치(끝난 SSE 스트림 마무리)는 이미 인가를 통과한 요청의 응답을 마저 쓰는 것뿐이다.
+                        // 그사이 세션이 끝났다고(로그아웃·만료) 다시 거부하면 이미 나간 응답에 예외가 나고 연결이 비정상 종료된다.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/api/health").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/csrf").permitAll()
                         // 오류 응답(/error)이 인증 때문에 401로 바뀌지 않게 한다.
@@ -65,7 +74,14 @@ public class SecurityConfig {
                 .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-                        .sessionFixation(fixation -> fixation.changeSessionId()))
+                        .sessionFixation(fixation -> fixation.changeSessionId())
+                        // 여기서는 세션 수를 제한하지 않는다(-1). 목적은 ConcurrentSessionFilter: 관리자가 회수(만료 표시)한
+                        // 세션으로 온 요청은 세션을 없애고(로그아웃 처리) 401 UNAUTHORIZED로 끝낸다.
+                        // 로그인은 AuthController가 직접 처리하므로 ADMIN 1세션 제한은 AdminSessionGuard가 한다.
+                        .maximumSessions(-1)
+                        .sessionRegistry(sessionRegistry)
+                        .expiredSessionStrategy(event ->
+                                writeError(event.getResponse(), HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED)))
                 // API 서버라 "로그인 후 원래 페이지로 이동"이 필요 없다. 익명 요청마다 세션이 생기는 것도 막는다.
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .formLogin(form -> form.disable())
@@ -73,6 +89,14 @@ public class SecurityConfig {
                 // POST만 받고 CSRF 토큰이 필요하다. 세션 무효화 + SecurityContext 비우기 + CSRF 토큰 삭제 후 204.
                 .logout(logout -> logout
                         .logoutUrl("/api/auth/logout")
+                        // 세션을 무효화하기 전에 SessionRegistry에서 바로 뺀다. 관리자가 로그아웃하면
+                        // 컨테이너의 세션 종료 이벤트를 기다리지 않고 다른 브라우저에서 로그인할 수 있다(AdminSessionGuard).
+                        .addLogoutHandler((request, response, authentication) -> {
+                            HttpSession session = request.getSession(false);
+                            if (session != null) {
+                                sessionRegistry.removeSessionInformation(session.getId());
+                            }
+                        })
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID")
@@ -103,16 +127,36 @@ public class SecurityConfig {
                 new RequestAttributeSecurityContextRepository(), new HttpSessionSecurityContextRepository());
     }
 
-    /** 로그인 시: 세션 ID 변경(session fixation 방어) + CSRF 토큰 재발급. */
+    /**
+     * 로그인 시: 세션 ID 변경(session fixation 방어) → SessionRegistry에 등록(관리자 비활성화 때 찾아서 회수) → CSRF 토큰 재발급.
+     * 등록은 세션 ID를 바꾼 뒤에 해야 새 ID로 남는다.
+     */
     @Bean
-    public SessionAuthenticationStrategy sessionAuthenticationStrategy(CookieCsrfTokenRepository csrfTokenRepository) {
+    public SessionAuthenticationStrategy sessionAuthenticationStrategy(CookieCsrfTokenRepository csrfTokenRepository,
+            SessionRegistry sessionRegistry) {
         CsrfAuthenticationStrategy csrfStrategy = new CsrfAuthenticationStrategy(csrfTokenRepository);
         csrfStrategy.setRequestHandler(new CsrfTokenRequestAttributeHandler());
-        return new CompositeSessionAuthenticationStrategy(
-                List.of(new ChangeSessionIdAuthenticationStrategy(), csrfStrategy));
+        return new CompositeSessionAuthenticationStrategy(List.of(new ChangeSessionIdAuthenticationStrategy(),
+                new RegisterSessionAuthenticationStrategy(sessionRegistry), csrfStrategy));
     }
 
+    /** 사용자별 세션 목록(서버 메모리). 세션이 끝나면 HttpSessionEventPublisher의 이벤트로 목록에서 빠진다. */
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    /** 서블릿 세션 생성·종료·ID 변경을 Spring 이벤트로 바꾼다(SessionRegistry, SessionEventService가 받음). */
+    @Bean
+    public HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
+    }
+
+    /** 이미 응답이 나간 연결(끝난 SSE 스트림의 비동기 디스패치 등)에는 오류 본문을 덧붙이지 않는다. */
     private void writeError(HttpServletResponse response, HttpStatus status, ErrorCode code) throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

@@ -51,7 +51,8 @@ class AuthServiceTest {
 
     @Test
     void ADMIN_로그인_성공_lastLoginAt_갱신() {
-        LoginUser result = service.login("00000001", "admin1234");
+        LoginUser result = service.authenticate("00000001", "admin1234");
+        service.recordLogin(result.id());
 
         assertThat(result.id()).isEqualTo(admin.id());
         assertThat(result.employeeNo()).isEqualTo("00000001");
@@ -62,22 +63,42 @@ class AuthServiceTest {
 
     @Test
     void USER_로그인_성공() {
-        LoginUser result = service.login("12345678", "user1234");
+        LoginUser result = service.authenticate("12345678", "user1234");
+        service.recordLogin(result.id());
 
         assertThat(result.role()).isEqualTo(Role.USER);
         assertThat(repository.findByEmployeeNo("12345678").orElseThrow().lastLoginAt()).isNotNull();
     }
 
     @Test
-    void 없는_사번_틀린_비밀번호_비활성_사용자는_모두_같은_INVALID_CREDENTIALS() {
+    void 없는_사번_틀린_비밀번호는_비활성_계정이어도_같은_INVALID_CREDENTIALS() {
         BusinessException unknown = loginFails("99999999", "user1234");
         BusinessException wrongPassword = loginFails("12345678", "wrong1234");
-        BusinessException disabled = loginFails("22222222", "user1234");
+        BusinessException disabledWrongPassword = loginFails("22222222", "wrong1234");
 
         assertThat(unknown.errorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
         assertThat(wrongPassword.errorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
-        assertThat(disabled.errorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
-        assertThat(wrongPassword.getMessage()).isEqualTo(unknown.getMessage()).isEqualTo(disabled.getMessage());
+        assertThat(disabledWrongPassword.errorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
+        assertThat(wrongPassword.getMessage()).isEqualTo(unknown.getMessage())
+                .isEqualTo(disabledWrongPassword.getMessage());
+    }
+
+    @Test
+    void 비활성_계정에_비밀번호가_맞으면_ACCOUNT_DEACTIVATED() {
+        BusinessException disabled = loginFails("22222222", "user1234");
+
+        assertThat(disabled.errorCode()).isEqualTo(ErrorCode.ACCOUNT_DEACTIVATED);
+        assertThat(disabled.getMessage()).isEqualTo("비활성화 된 계정입니다.");
+        assertThat(repository.findByEmployeeNo("22222222").orElseThrow().lastLoginAt()).isNull();
+    }
+
+    @Test
+    void 자격_증명_확인만으로는_lastLoginAt을_갱신하지_않는다() {
+        // 관리자 중복 로그인(409)으로 거절되면 recordLogin을 부르지 않으므로 마지막 로그인 시간이 그대로다.
+        LoginUser result = service.authenticate("00000001", "admin1234");
+
+        assertThat(result.id()).isEqualTo(admin.id());
+        assertThat(repository.findByEmployeeNo("00000001").orElseThrow().lastLoginAt()).isNull();
     }
 
     @Test
@@ -105,7 +126,7 @@ class AuthServiceTest {
     }
 
     private BusinessException loginFails(String employeeNo, String password) {
-        BusinessException e = catchThrowableOfType(BusinessException.class, () -> service.login(employeeNo, password));
+        BusinessException e = catchThrowableOfType(BusinessException.class, () -> service.authenticate(employeeNo, password));
         assertThat(e).as("로그인이 실패해야 한다").isNotNull();
         return e;
     }

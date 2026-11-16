@@ -4,11 +4,14 @@ import com.sfaas3.team3.auth.domain.LoginUser;
 import com.sfaas3.team3.auth.dto.CsrfTokenResponse;
 import com.sfaas3.team3.auth.dto.LoginRequest;
 import com.sfaas3.team3.auth.dto.LoginUserResponse;
+import com.sfaas3.team3.auth.service.AdminSessionGuard;
 import com.sfaas3.team3.auth.service.AuthService;
+import com.sfaas3.team3.auth.service.SessionEventService;
 import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -26,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * 로그인·현재 사용자·CSRF 토큰. 로그아웃(POST /api/auth/logout)은 SecurityConfig의 LogoutFilter가 처리한다.
@@ -36,14 +40,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final AdminSessionGuard adminSessionGuard;
+    private final SessionEventService sessionEventService;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
     private final SecurityContextHolderStrategy securityContextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
 
-    public AuthController(AuthService authService, SessionAuthenticationStrategy sessionAuthenticationStrategy,
+    public AuthController(AuthService authService, AdminSessionGuard adminSessionGuard,
+            SessionEventService sessionEventService,
+            SessionAuthenticationStrategy sessionAuthenticationStrategy,
             SecurityContextRepository securityContextRepository) {
         this.authService = authService;
+        this.adminSessionGuard = adminSessionGuard;
+        this.sessionEventService = sessionEventService;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.securityContextRepository = securityContextRepository;
     }
@@ -57,19 +67,38 @@ public class AuthController {
     @PostMapping("/login")
     public LoginUserResponse login(@Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        LoginUser loginUser = authService.login(request.employeeNo(), request.password());
+        // 자격 증명이 틀리면 여기서 401 INVALID_CREDENTIALS, 맞지만 비활성 계정이면 401 ACCOUNT_DEACTIVATED
+        // (세션·마지막 로그인 시각을 건드리기 전). 중복 로그인 여부는 자격 증명이 맞을 때만 알려 준다.
+        LoginUser loginUser = authService.authenticate(request.employeeNo(), request.password());
 
         // 비밀번호는 Authentication에 남기지 않는다(credentials = null).
         Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
                 loginUser, null, List.of(new SimpleGrantedAuthority(loginUser.authority())));
-        // 세션 ID 변경(session fixation 방어) + CSRF 토큰 재발급.
-        sessionAuthenticationStrategy.onAuthentication(authentication, httpRequest, httpResponse);
 
-        SecurityContext context = securityContextHolderStrategy.createEmptyContext();
-        context.setAuthentication(authentication);
-        securityContextHolderStrategy.setContext(context);
-        // Spring Security 6+는 자동 저장하지 않으므로 세션에 직접 저장한다.
-        securityContextRepository.saveContext(context, httpRequest, httpResponse);
+        // ADMIN에게 다른 활성 세션이 있으면 409 ADMIN_ALREADY_LOGGED_IN: 아래 블록(기록·세션 생성)은 실행되지 않는다.
+        adminSessionGuard.openSession(loginUser, httpRequest, () -> {
+            authService.recordLogin(loginUser.id());
+            // 세션 ID 변경(session fixation 방어) + SessionRegistry 등록 + CSRF 토큰 재발급.
+            sessionAuthenticationStrategy.onAuthentication(authentication, httpRequest, httpResponse);
+
+            SecurityContext context = securityContextHolderStrategy.createEmptyContext();
+            context.setAuthentication(authentication);
+            securityContextHolderStrategy.setContext(context);
+            // Spring Security 6+는 자동 저장하지 않으므로 세션에 직접 저장한다.
+            securityContextRepository.saveContext(context, httpRequest, httpResponse);
+        });
+
+        // 세션 등록(위 strategy) 뒤 활성 상태를 다시 본다. 그사이 비활성화가 커밋됐으면 이 세션을 버린다.
+        // 비밀번호는 이미 맞았으므로 authenticate가 비활성 계정을 만났을 때와 같은 ACCOUNT_DEACTIVATED를 준다.
+        if (!authService.isStillActive(loginUser)) {
+            securityContextHolderStrategy.clearContext();
+            HttpSession session = httpRequest.getSession(false);
+            if (session != null) {
+                adminSessionGuard.release(session);
+                session.invalidate();
+            }
+            throw new BusinessException(ErrorCode.ACCOUNT_DEACTIVATED);
+        }
 
         renderNewCsrfCookie(httpRequest);
         return LoginUserResponse.from(loginUser);
@@ -81,6 +110,19 @@ public class AuthController {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return LoginUserResponse.from(loginUser);
+    }
+
+    /**
+     * 세션 상태 실시간 통지(SSE, text/event-stream). 연결할 때 보안 필터가 세션을 확인한다(회수·만료면 401).
+     * 이벤트: ready(연결됨), session-revoked(관리자가 계정을 비활성화), session-ended(로그아웃·만료).
+     */
+    @GetMapping("/events")
+    public SseEmitter events(@AuthenticationPrincipal LoginUser loginUser, HttpServletRequest httpRequest) {
+        HttpSession session = httpRequest.getSession(false);
+        if (loginUser == null || session == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return sessionEventService.subscribe(loginUser.id(), session.getId());
     }
 
     /** 재발급된 CSRF 토큰을 지금 응답의 XSRF-TOKEN 쿠키로 내려 보낸다(프론트가 /csrf를 다시 부르지 않아도 되게). */

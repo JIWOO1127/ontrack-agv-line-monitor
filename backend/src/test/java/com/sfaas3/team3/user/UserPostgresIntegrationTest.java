@@ -10,14 +10,18 @@ import com.jayway.jsonpath.JsonPath;
 import com.sfaas3.team3.support.ApiTestSupport;
 import com.sfaas3.team3.support.ApiTestSupport.Client;
 import com.sfaas3.team3.user.service.AdminBootstrapService;
+import com.sfaas3.team3.user.service.UserService;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,10 +32,13 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
@@ -105,6 +112,27 @@ class UserPostgresIntegrationTest {
 
     @Autowired
     AdminBootstrapService bootstrapService;
+
+    @Autowired
+    UserService userService;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Autowired
+    SessionRegistry sessionRegistry;
+
+    /**
+     * 테스트마다 브라우저를 새로 띄운 것처럼 세션 목록을 비운다. 같은 ADMIN(고정 id)이 여러 테스트에서 로그인하는데,
+     * MockMvc에는 세션 종료 이벤트가 없어 앞 테스트의 세션이 목록에 남으면 ADMIN 1세션 제한(409)에 걸린다.
+     */
+    @BeforeEach
+    void forgetSessionsOfPreviousTests() {
+        for (Object principal : sessionRegistry.getAllPrincipals()) {
+            sessionRegistry.getAllSessions(principal, true)
+                    .forEach(session -> sessionRegistry.removeSessionInformation(session.getSessionId()));
+        }
+    }
 
     Client client() {
         MockMvc mvc = ApiTestSupport.mockMvc(context);
@@ -206,7 +234,9 @@ class UserPostgresIntegrationTest {
         assertThat(row("00020001").get("updated_by")).isEqualTo(row(ADMIN_NO).get("id"));
         MockHttpServletResponse denied = client().login("00020001", "user1234").getResponse();
         assertThat(denied.getStatus()).isEqualTo(401);
-        assertThat(denied.getContentAsString()).contains("INVALID_CREDENTIALS");
+        assertThat(denied.getContentAsString()).contains("ACCOUNT_DEACTIVATED");
+        assertThat(client().login("00020001", "wrong1234").getResponse().getContentAsString())
+                .contains("INVALID_CREDENTIALS");
 
         assertThat(setActive(admin, "00020001", true).getStatus()).isEqualTo(200);
         assertThat(client().login("00020001", "user1234").getResponse().getStatus()).isEqualTo(200);
@@ -225,6 +255,64 @@ class UserPostgresIntegrationTest {
         assertThat(adminOff.getContentAsString()).contains("ADMIN_OPERATION_NOT_ALLOWED");
         assertThat(row(ADMIN_NO).get("active")).isEqualTo(true);
         assertThat(setActive(admin, "99999998", false).getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void 비활성화가_커밋되면_기존_세션은_401_롤백되면_DB와_세션_모두_그대로() throws Exception {
+        Client admin = adminLoggedIn();
+        assertThat(createUser(admin, "00050001", "최회수", "user1234").getStatus()).isEqualTo(201);
+        Client first = client();
+        Client second = client();
+        assertThat(first.login("00050001", "user1234").getResponse().getStatus()).isEqualTo(200);
+        assertThat(second.login("00050001", "user1234").getResponse().getStatus()).isEqualTo(200);
+
+        // 실제 트랜잭션 롤백: DB 값도 세션도 바뀌지 않는다.
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            userService.changeActive(((Number) row(ADMIN_NO).get("id")).longValue(), "00050001", false);
+            status.setRollbackOnly();
+        });
+        assertThat(row("00050001").get("active")).isEqualTo(true);
+        assertThat(first.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(200);
+
+        // 커밋: 두 세션 모두 401, 재활성화해도 기존 세션은 돌아오지 않고 새 로그인만 된다.
+        assertThat(setActive(admin, "00050001", false).getStatus()).isEqualTo(200);
+        assertThat(first.perform(get("/api/auth/me")).getResponse().getContentAsString()).contains("UNAUTHORIZED");
+        assertThat(setActive(admin, "00050001", true).getStatus()).isEqualTo(200);
+        assertThat(second.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(401);
+        assertThat(client().login("00050001", "user1234").getResponse().getStatus()).isEqualTo(200);
+        assertThat(admin.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void 사용자_목록은_실제_DB의_USER를_사번_순서로_주고_ADMIN은_빼며_시각은_오프셋_포함() throws Exception {
+        Client admin = adminLoggedIn();
+        // 다른 테스트가 만든 USER와 섞이지 않게 0009로 시작하는 사번만 본다.
+        for (String no : List.of("00090003", "00090001", "00090002")) {
+            assertThat(createUser(admin, no, "목록" + no.charAt(7), "user1234").getStatus()).isEqualTo(201);
+        }
+        assertThat(setActive(admin, "00090002", false).getStatus()).isEqualTo(200);
+        assertThat(client().login("00090003", "user1234").getResponse().getStatus()).isEqualTo(200);
+
+        MockHttpServletResponse response = admin.perform(get("/api/admin/users").param("size", "100")).getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        String body = response.getContentAsString();
+        List<String> all = JsonPath.read(body, "$.items[*].employeeNo");
+        assertThat(all).doesNotContain(ADMIN_NO).isSorted();
+        assertThat(all.stream().filter(no -> no.startsWith("0009")).toList())
+                .containsExactly("00090001", "00090002", "00090003");
+        long userCount = jdbc.queryForObject("SELECT count(*) FROM users WHERE role = 'USER'", Long.class);
+        assertThat(JsonPath.<Integer>read(body, "$.totalElements").longValue()).isEqualTo(userCount);
+
+        List<Map<String, Object>> mine = JsonPath.read(body, "$.items[?(@.employeeNo =~ /0009.*/)]");
+        assertThat(mine).extracting(m -> m.get("active")).containsExactly(true, false, true);
+        assertThat(mine.get(0).get("lastLoginAt")).isNull();
+        assertThat(OffsetDateTime.parse((String) mine.get(2).get("lastLoginAt"))).isNotNull();
+        assertThat(OffsetDateTime.parse((String) mine.get(0).get("createdAt"))).isNotNull();
+
+        MockHttpServletResponse invalid = admin.perform(get("/api/admin/users").param("page", "-1")).getResponse();
+        assertThat(invalid.getStatus()).isEqualTo(400);
+        assertThat(invalid.getContentAsString()).contains("VALIDATION_ERROR");
     }
 
     @Test

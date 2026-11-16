@@ -5,6 +5,7 @@ import com.sfaas3.team3.user.domain.User;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -38,6 +39,20 @@ public class JdbcUserRepository implements UserRepository {
     public long countByRole(Role role) {
         Long count = jdbcTemplate.queryForObject("SELECT count(*) FROM users WHERE role = ?", Long.class, role.name());
         return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<UserSummary> findSummariesByRole(Role role, int limit, long offset) {
+        // employee_no는 8자리 숫자 문자열이라 문자열 정렬 = 사번 순서. UNIQUE라 페이지 사이 순서가 흔들리지 않는다.
+        return jdbcTemplate.query("SELECT employee_no, name, active, created_at, last_login_at FROM users "
+                        + "WHERE role = ? ORDER BY employee_no LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new UserSummary(
+                        rs.getString("employee_no"),
+                        rs.getString("name"),
+                        rs.getBoolean("active"),
+                        rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("last_login_at", OffsetDateTime.class)),
+                role.name(), limit, offset);
     }
 
     @Override

@@ -141,10 +141,10 @@ class AuthApiTest {
     // ---- 로그인 실패 ----
 
     @Test
-    void 없는_사번_틀린_비밀번호_비활성_사용자는_외부에서_같은_오류() throws Exception {
+    void 없는_사번_틀린_비밀번호는_비활성_계정이어도_외부에서_같은_오류() throws Exception {
         MockHttpServletResponse unknown = new Client(mvc).login("99999999", "user1234").getResponse();
         MockHttpServletResponse wrongPassword = new Client(mvc).login("12345678", "wrong1234").getResponse();
-        MockHttpServletResponse disabled = new Client(mvc).login("22222222", "user1234").getResponse();
+        MockHttpServletResponse disabled = new Client(mvc).login("22222222", "wrong1234").getResponse();
 
         for (MockHttpServletResponse response : new MockHttpServletResponse[] {unknown, wrongPassword, disabled}) {
             assertThat(response.getStatus()).isEqualTo(401);
@@ -153,6 +153,22 @@ class AuthApiTest {
         }
         assertThat(wrongPassword.getContentAsString()).isEqualTo(unknown.getContentAsString())
                 .isEqualTo(disabled.getContentAsString());
+    }
+
+    @Test
+    void 비활성_계정에_비밀번호가_맞으면_401_ACCOUNT_DEACTIVATED_세션과_마지막_로그인은_그대로() throws Exception {
+        Client client = new Client(mvc);
+        client.fetchCsrf();
+        String sessionBefore = client.session().getId();
+
+        MockHttpServletResponse response = client.login("22222222", "user1234").getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(json(response)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "code", "ACCOUNT_DEACTIVATED", "message", "비활성화 된 계정입니다."));
+        assertThat(client.session().getId()).isEqualTo(sessionBefore);
+        assertThat(client.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(401);
+        assertThat(repository.findByEmployeeNo("22222222").orElseThrow().lastLoginAt()).isNull();
     }
 
     @Test

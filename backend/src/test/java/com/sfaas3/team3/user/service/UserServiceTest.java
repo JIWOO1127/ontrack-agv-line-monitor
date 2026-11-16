@@ -7,7 +7,10 @@ import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
 import com.sfaas3.team3.user.domain.Role;
 import com.sfaas3.team3.user.domain.User;
+import com.sfaas3.team3.user.domain.UserDeactivatedEvent;
 import com.sfaas3.team3.user.repository.InMemoryUserRepository;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -20,12 +23,45 @@ class UserServiceTest {
     InMemoryUserRepository repository;
     UserService service;
     User admin;
+    /** UserService가 발행한 이벤트(실제 세션 회수는 커밋 뒤 auth 쪽이 한다: SessionRevocationApiTest). */
+    List<Object> events;
 
     @BeforeEach
     void setUp() {
         repository = new InMemoryUserRepository();
-        service = new UserService(repository, encoder);
+        events = new ArrayList<>();
+        service = new UserService(repository, encoder, events::add);
         admin = repository.seed("00000001", encoder.encode("admin1234"), "관리자", Role.ADMIN, true);
+    }
+
+    @Test
+    void 목록은_USER만_사번_순서로_나누고_전체_건수와_페이지_수를_계산한다() {
+        for (String no : List.of("00000004", "00000002", "00000003")) {
+            repository.seed(no, encoder.encode("user1234"), "사용자", Role.USER, no.equals("00000003"));
+        }
+
+        UserService.UserSummaryPage first = service.listUsers(0, 2);
+        UserService.UserSummaryPage second = service.listUsers(1, 2);
+        UserService.UserSummaryPage beyond = service.listUsers(5, 2);
+
+        assertThat(first.items()).extracting(s -> s.employeeNo()).containsExactly("00000002", "00000003");
+        assertThat(first.items()).extracting(s -> s.active()).containsExactly(false, true);
+        assertThat(second.items()).extracting(s -> s.employeeNo()).containsExactly("00000004");
+        assertThat(beyond.items()).isEmpty();
+        assertThat(first.totalElements()).isEqualTo(3);
+        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(beyond.totalPages()).isEqualTo(2);
+        assertThat(first.page()).isZero();
+        assertThat(first.size()).isEqualTo(2);
+    }
+
+    @Test
+    void USER가_없으면_빈_목록_페이지_수_0() {
+        UserService.UserSummaryPage page = service.listUsers(0, 20);
+
+        assertThat(page.items()).isEmpty();
+        assertThat(page.totalElements()).isZero();
+        assertThat(page.totalPages()).isZero();
     }
 
     @Test
@@ -125,5 +161,30 @@ class UserServiceTest {
         assertThatThrownBy(() -> service.changeActive(admin.id(), "99999999", false))
                 .extracting(e -> ((BusinessException) e).errorCode())
                 .isEqualTo(ErrorCode.USER_NOT_FOUND);
+    }
+
+    // ---- 세션 회수 이벤트 ----
+
+    @Test
+    void 비활성화하면_그_사용자의_UserDeactivatedEvent를_발행한다_두_번째도_발행() {
+        User user = service.createUser(admin.id(), "12345678", "홍길동", "user1234");
+
+        service.changeActive(admin.id(), "12345678", false);
+        service.changeActive(admin.id(), "12345678", false);
+
+        assertThat(events).containsExactly(new UserDeactivatedEvent(user.id()), new UserDeactivatedEvent(user.id()));
+    }
+
+    @Test
+    void 활성화와_실패한_변경은_이벤트를_발행하지_않는다() {
+        service.createUser(admin.id(), "12345678", "홍길동", "user1234");
+
+        service.changeActive(admin.id(), "12345678", true);
+        assertThatThrownBy(() -> service.changeActive(admin.id(), "99999999", false))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.changeActive(admin.id(), admin.employeeNo(), false))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(events).isEmpty();
     }
 }

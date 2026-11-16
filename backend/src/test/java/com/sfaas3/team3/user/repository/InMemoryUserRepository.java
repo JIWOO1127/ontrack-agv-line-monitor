@@ -3,11 +3,13 @@ package com.sfaas3.team3.user.repository;
 import com.sfaas3.team3.user.domain.Role;
 import com.sfaas3.team3.user.domain.User;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongConsumer;
 
 /**
  * 테스트용 가짜 UserRepository. DB 없이 Service·API 규칙을 확인한다.
@@ -18,6 +20,7 @@ public class InMemoryUserRepository implements UserRepository {
 
     private final Map<String, User> byEmployeeNo = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
+    private volatile LongConsumer afterLastLoginUpdate = id -> { };
 
     @Override
     public Optional<User> findByEmployeeNo(String employeeNo) {
@@ -27,6 +30,17 @@ public class InMemoryUserRepository implements UserRepository {
     @Override
     public long countByRole(Role role) {
         return byEmployeeNo.values().stream().filter(u -> u.role() == role).count();
+    }
+
+    @Override
+    public List<UserSummary> findSummariesByRole(Role role, int limit, long offset) {
+        return byEmployeeNo.values().stream()
+                .filter(u -> u.role() == role)
+                .sorted(Comparator.comparing(User::employeeNo))
+                .skip(offset)
+                .limit(limit)
+                .map(u -> new UserSummary(u.employeeNo(), u.name(), u.active(), u.createdAt(), u.lastLoginAt()))
+                .toList();
     }
 
     @Override
@@ -46,6 +60,7 @@ public class InMemoryUserRepository implements UserRepository {
         findById(id).ifPresent(u -> byEmployeeNo.put(u.employeeNo(), new User(u.id(), u.employeeNo(),
                 u.passwordHash(), u.name(), u.role(), u.active(), u.createdBy(), u.createdAt(), u.updatedBy(),
                 u.updatedAt(), OffsetDateTime.now())));
+        afterLastLoginUpdate.accept(id);
     }
 
     @Override
@@ -74,6 +89,15 @@ public class InMemoryUserRepository implements UserRepository {
 
     public void clear() {
         byEmployeeNo.clear();
+        afterLastLoginUpdate = id -> { };
+    }
+
+    /**
+     * 로그인 처리 중(활성 상태 확인 뒤, 세션 저장 전)에 끼어들 동작. 로그인과 비활성화가 겹치는 경우를 재현할 때 쓴다.
+     * clear()가 원래대로 되돌린다.
+     */
+    public void onLastLoginUpdated(LongConsumer hook) {
+        afterLastLoginUpdate = hook;
     }
 
     private Optional<User> findById(long id) {

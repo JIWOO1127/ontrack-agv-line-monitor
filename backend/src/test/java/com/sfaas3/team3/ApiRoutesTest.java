@@ -39,6 +39,8 @@ class ApiRoutesTest {
                 "GET /api/auth/csrf",
                 "POST /api/auth/login",
                 "GET /api/auth/me",
+                "GET /api/auth/events",
+                "GET /api/admin/users",
                 "POST /api/admin/users",
                 "PATCH /api/admin/users/{employeeNo}/active");
     }
