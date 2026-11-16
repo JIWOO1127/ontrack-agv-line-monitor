@@ -7,10 +7,11 @@ const LIST_OF = {
   '/topic/zones': 'zones',
   '/topic/vehicles': 'vehicles',
   '/topic/agvs': 'agvs',
+  '/topic/alerts': 'alerts',
 }
 
 export function createBoard() {
-  return { equipments: [], zones: [], vehicles: [], agvs: [] }
+  return { equipments: [], zones: [], vehicles: [], agvs: [], alerts: [] }
 }
 
 /** updateBuffer가 모아 준 변경을 한 번에 반영한다. 없는 ID(새 차량)는 뒤에 더한다 */
@@ -34,5 +35,32 @@ export function summarize(board) {
     wip: vehicles.filter((v) => v.status !== 'DONE').length,
     reworked: vehicles.filter((v) => v.reworked).length,
     outOfOrder: vehicles.filter((v) => v.out_of_order).length,
+  }
+}
+
+/** 경보 한 줄 요약(docs/api/alerts.md): 열린(해제 안 된) 경보 수, 그중 CRITICAL 수, 열린 메인 라인 정지 권고 */
+export function summarizeAlerts(board) {
+  const open = board.alerts.filter((a) => a.status !== 'CLEARED')
+  return {
+    open: open.length,
+    critical: open.filter((a) => a.level === 'CRITICAL').length,
+    lineStop: open.find((a) => a.type === 'LINE_STOP_RISK') ?? null,
+  }
+}
+
+/**
+ * 정지 권고 여유 문구. margin_s가 null인 두 경우를 margin_state로 나눈다(docs/api/alerts.md):
+ * CANNOT_CLEAR = BF를 비울 수 없음(위험), NO_RISK = 메인 라인에 차가 없어 BF가 찰 일 없음(안전)
+ */
+export function marginText(risk) {
+  switch (risk.margin_state) {
+    case 'NUMBER':
+      return `${risk.margin_s}초`
+    case 'CANNOT_CLEAR':
+      return 'BF를 비울 수 없음'
+    case 'NO_RISK':
+      return '만차 위험 없음'
+    default:
+      return '모름'
   }
 }

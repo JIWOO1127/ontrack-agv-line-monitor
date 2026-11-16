@@ -12,6 +12,14 @@
 | `plan/plan-it-ok.csv`, `plan/plan-it-invalid.csv` | `POST /api/plans` 입력 (T3-11 통합 시험) | 4 |
 | `plan/plan-released-it.example.json` | `ontrack/v1/plan/released` (정상 CSV를 발행한 실제 메시지) | 3.6 |
 
+### 장면 (재생기 시나리오)
+
+| 파일 | 내용 |
+| --- | --- |
+| `line-stop-risk.jsonl` | 정지 권고 WARNING → CRITICAL → CLEARED (T3-19). 시각별 기대값은 파일 머리말과 `tools/replay/README.md` |
+
+재생기(`tools/replay/`)와 백엔드 테스트(`LineStopRiskScenarioTest`)가 같은 파일을 재생한다.
+
 ## 누가 쓰나
 - 재생기(`tools/replay/`): 이 파일을 바탕으로 값을 바꿔 MQTT로 보낸다.
 - 수집·실적(M8) 계약 테스트: 파일마다 모든 필드가 빠짐없이 읽히는지 확인한다(T3-8 2단계).
@@ -26,5 +34,5 @@
 ## AGV state (VDA 5050)
 - VDA 5050 2.1.0 `state` 스키마의 필수 필드를 모두 넣었다. 스키마: VDA5050 GitHub 저장소 `2.1.0` 태그의 `json_schemas/state.schema`
 - VDA 5050 형식이라 `msg_id`·`ts`가 없다. 대신 `headerId`(토픽마다 1씩 증가)와 `timestamp`(UTC, `Z`)가 있다. 받는 쪽은 `serialNumber` + `headerId` + `timestamp`로 중복을 막는다(T3-8 decision D-029).
-- OnTrack이 쓰는 필드는 계약 3.9에 적힌 것뿐이다: `agvPosition`, `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`.
+- OnTrack이 쓰는 필드는 계약 3.9에 적힌 것뿐이다: `agvPosition`, `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`, `nodeStates`, `edgeStates`. 작업 중 판단은 `nodeStates`·`edgeStates`·`driving`·`loads`로 한다(`orderId`는 주문을 끝내도 남는다).
 - `loads[].loadType`은 차체 `BODY`, 키트 `KIT`로 쓴다. `mapId`는 `plant-east` 하나다.

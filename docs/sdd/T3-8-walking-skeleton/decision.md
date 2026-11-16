@@ -782,3 +782,167 @@
 - 출처: 서지우 지시(CI 실패 보고) → Claude 수정
 - 영향도: significant (M8이 기준정보를 M7에서 읽는다)
 - 충돌: D-042의 임시 구현을 대체한다. **남은 것:** `JsonMasterDataProvider` 클래스와 그 테스트는 쓰는 곳이 없다(지울지 팀 확인)
+
+---
+
+아래 D-056~D-061은 M9(경보·정지 권고) 1차 결정이다(Jira T3-19, 브랜치 `feat/T3-19-m9-alerts`). V3 표·`CONFLICT` 추가·해제 유지 시간 위치·INV_TRIP 설정·판정 스레드 하나는 서지우가 승인·지시했다. 나머지 세부는 Claude가 정했고 **서지우 확인 전**이다. 응답 모양은 `docs/api/alerts.md`.
+
+## D-056 정지 권고 여유 계산의 오늘 버전 (ETA 근사)
+
+- 날짜: 2026-11-16
+- 문제: 계약 §4의 `ETA_agv→BF`는 FMS task의 `eta_s`와 AGV 위치로 계산하기로 했지만, FMS(`fms/task`)가 아직 없다.
+- 선택 (`alert/service`, 순수 Java, 시각은 매개변수)
+  - `EtaSource` 인터페이스 + 오늘 구현 `AgvPositionEtaSource`: 쉬는 차체 AGV 중 BF 출구(`ST-BF-OUT`)까지 빈 차 이동 시간(구간 거리표 `time_empty_s`)이 가장 짧은 것. 위치는 VDA 5050 `lastNodeId` → 노드 시트 `station_id`. 이미 BF 출구면 0초
+  - 쉬는 AGV = 통신 정상 + `orderId` 비어 있음 + 싣지 않음 + 배터리 ≥ 충전 진입 기준 + 노드가 스테이션. 없으면 무한대(원인 메시지에 작업 중·충전 필요·통신 끊김·위치 모름·받은 적 없음 대수)
+  - `t_next`: 메인 라인(구역 시트 `zone_type` 컨베이어, seq 순) 차 중 BF에 가장 가까운 것: 그 구역 시작 시각 + 택트 − 지금 + 남은 구역 수 × 택트. 라인에 차가 없으면 무한대 → 여유 +무한대(BF가 찰 일이 없음)
+  - `ETA_cell_ready`: BF 맨 앞 차(BF ARRIVE가 가장 이른 차)의 목적 셀 [기본, 넘침](사양 시트) 중 가장 빨리 받을 수 있는 셀. 셀 = 사이클 − 작업 경과(START부터), 셀 설비(설비 시트 `zone_id`) 하나라도 FAULT·COMM_LOST면 무한대. S4 사이클은 "사양별 셀과 같음"이라 그 차 사양의 기본 셀 값. CHASSIS·BF가 비었으면 0
+  - BF 점유는 라인 상태(`occupied`, `capacity` 없으면 운영 기준 "BF 버퍼 칸 수"). BF 라인 상태를 모르거나 통신 끊김이면 계산하지 않는다
+  - 원인 순서는 여유를 더 깎은 것부터. 조치: AGV 원인 → 유휴 AGV 우선 배정, 셀 원인 → 넘침 셀(S4)이 고장이 아니면 S4 대체 투입. 키트 결품은 키트 데이터가 없어 나오지 않는다
+- 근거: 테스트 16개(BF 0·1·2칸, AGV 가까움·멂·없음·작업 중 제외, 목적 셀 바쁨·고장·넘침, CHASSIS, BF 맨 앞, M5 없음, 라인 빔, 계산 안 함). FMS가 들어오면 `EtaSource` 구현만 `eta_s` 기반으로 바꾼다
+- 출처: 서지우 지시(근사 방법) → Claude 구현
+- 영향도: significant (정지 권고 값)
+- 충돌: 없음. **한계:** 셀로 가는 중인(AGV에 실린) 차는 셀 바쁨에 넣지 않는다. 통로 중간에서 쉬는 AGV는 위치 모름으로 빠진다
+
+## D-057 정지 권고 단계와 해제 규칙
+
+- 날짜: 2026-11-16
+- 선택 (`LineStopRiskJudge`)
+  - 열기: 여유 < 주의 기준 → WARNING, < 정지 권고 기준 → CRITICAL. 무한대 음수는 CRITICAL, `margin_s` null
+  - 열린 동안: 여유 < 주의 기준이면 단계를 여유에 맞춘다. 주의 기준 이상(해제 기준 미만)이면 단계를 그대로 둔다(깜빡임 방지)
+  - 해제: 여유 ≥ 해제 기준인 상태가 해제 유지 시간 동안 이어지면 CLEARED. 중간에 떨어지면 처음부터 다시 센다
+  - 해제 유지 시간 10초는 운영 기준 시트에 행이 없어 `application.yml`의 기존 `ontrack:` 아래 `alert.clear-hold-seconds`에 둔다(최상위 키를 새로 만들지 않음, #22 교훈). 나머지 기준값(택트, 주의 124, 정지 권고 0, 해제 154, 판정 주기 1초, 충전 진입 20%)은 모두 시트에서 읽는다. 필요한 행이 없으면 시작할 때 멈춘다
+  - M5·BF가 BLOCKED면 권고를 해제한다(실제 정지는 LINE_BLOCKED 경보, B15). 막힌 동안 다시 열지 않는다
+  - 계산할 수 없으면(BF 상태 모름) 아무것도 바꾸지 않고 해제 시간을 다시 센다
+- 근거: 테스트: 125 정상 → 123 WARNING → −1 CRITICAL(같은 id) / 154 이상 9초 유지·10초 해제 / 153으로 떨어지면 다시 셈 / 사이 구간 단계 유지 / 막힘 해제
+- 출처: 계약 §4 → 서지우 승인(10초 위치) → Claude 구현
+- 영향도: significant
+- 충돌: 없음. Backlog: 운영 기준 시트에 "정지 권고 해제 유지 시간" 행 추가 요청
+
+## D-058 같은 원인 판정과 경보 표
+
+- 날짜: 2026-11-16
+- 문제: 계약 §4 "같은 원인이면 열려 있는 권고 하나를 갱신". 무엇을 "같은 원인"으로 볼 것인가, 무엇을 저장할 것인가.
+- 선택
+  - 같은 원인 = 같은 종류 + 같은 대상(`Alert.Key`: type, target_kind, target). 열린 것은 하나뿐이고 단계·원인 목록·여유가 바뀌면 그 한 건을 갱신한다. 원인 목록이 바뀌어도 새로 만들지 않는다(원인이 1초마다 바뀌면 권고가 깜빡이기 때문)
+  - V3: `alert` 1건 = 1행(현재 모습, 갱신), 자연키 `UNIQUE (type, target_kind, target, opened_at)` + 열린 것 하나 부분 UNIQUE 인덱스, CHECK로 상태·시각 일치. `alert_event`에 열림·단계 변경·다시 열림·확인·해제(누가)만 남긴다. 1초마다 바뀌는 여유 초는 남기지 않는다
+  - 저장 SQL은 자연키 `ON CONFLICT`(같은 것을 두 번 넣어도 1행), 이력은 `(alert_id, event_type, at)` `ON CONFLICT DO NOTHING`
+  - `/topic/alerts`는 단계·원인·여유 초·상태가 바뀔 때만 보낸다(같은 계산이 되풀이되면 보내지 않음)
+  - DB가 원본, 열린 경보는 메모리 `AlertBook`(Redis로 바꿀 자리, D-049·ADR-0021과 같은 방향)
+- 근거: 테스트: 같은 원인으로 5번 다시 계산해도 1건·전송 1번 / 같은 경보 두 번 저장해도 1행 / 일회용 PostgreSQL 17에서 열린 것 두 번 거부·해제 뒤 다시 열기·ON CONFLICT 확인
+- 출처: Claude 제안 → 서지우 승인(V3)
+- 영향도: significant (DB, 3D 화면)
+- 충돌: 없음
+
+## D-059 기본 경보 규칙과 INV_TRIP 설정 (가정)
+
+- 날짜: 2026-11-16
+- 선택 (`BasicAlertRules`, M8 알림 통로로 받는다)
+  - 설비 FAULT → EQUIP_FAULT(CRITICAL). RUN·IDLE·STOP 메시지가 오면 해제. 고장 중 통신이 끊기면 고장 경보는 그대로 둔다(고쳐졌는지 모름)
+  - 통신 끊김(설비·구역·AGV) → COMM_LOST(WARNING), 다시 받으면 해제
+  - 라인 BLOCKED → LINE_BLOCKED(CRITICAL), RUN·STOP이 오면 해제
+  - **INV_TRIP: 설정 `ontrack.alert.inverter-equipment-ids`(지금 `[Q-CV1]`)에 있는 설비의 FAULT를 INV_TRIP으로 본다. 가정이다.** M8이 `equip/{id}/data`(trip 값)를 아직 구독하지 않기 때문이다. 내일 인버터 trip 수집(T3-13)이 들어오면 trip 값으로 바꾼다. 이름에 "인버터"가 들어갔는지로 고르지 않는다(서지우 지시)
+- 근거: 테스트 7개(열기·해제·1초 재전송 중복 없음·INV_TRIP·고장 중 끊김·라인·AGV)
+- 출처: 서지우 지시 → Claude 구현
+- 영향도: local
+- 충돌: 없음
+
+## D-060 검사 라인 대기 권고는 자리만
+
+- 날짜: 2026-11-16
+- 선택: `InspectionIdleJudge` + `NextArrivalEstimator` 인터페이스만 둔다(지금 구현은 "모름"). 운영 기준 "검사 라인 대기 정지 기준"·"검사 라인 재가동 여유"가 "결정 필요"면 계산하지 않고 로그를 한 번 남긴다. 대상은 설정의 인버터 설비(Q-CV1)
+- 근거: 기준값이 11/17 현업 피드백에서 정해진다. 테스트: 기준값이 없으면 다음 차가 한참 뒤여도 권고 없음
+- 출처: 서지우 지시
+- 영향도: local
+- 충돌: 없음. 남은 것: 다음 차 도착 계산(계약 §4 식), "인버터 가속 시간" 기준값(시트에 없음)
+
+## D-061 판정 스레드 하나, 재시작 복구, 같은 확인 두 번은 409
+
+- 날짜: 2026-11-16
+- 선택
+  - `AlertWorker`(스레드 하나): M8 알림 처리(`AlertTrackingListener`가 넘김)와 1초 판정(운영 기준 "정지 권고 판정 주기")이 차례로 돈다. M8의 저장 트랜잭션과 떨어져 있어, 경보 저장이 실패해도 M8 저장이 롤백되지 않고 M8도 기다리지 않는다. 작업 하나가 예외로 실패해도 로그만 남기고 계속 돈다
+  - 복구: `AlertRunner`가 M8(`TrackingRunner`)보다 먼저 시작해(phase 하나 작음) DB의 열린 경보를 `AlertBook`에 넣는다. 보내지 않는다. M8 복구는 알림 통로를 부르지 않으므로(D-044) 복구 중 경보 0건
+  - 확인: OPEN만 확인할 수 있다. 이미 확인(ACKED)·해제(CLEARED)면 **409 `CONFLICT`**, 없으면 404. 확인한 WARNING이 CRITICAL로 오르면 다시 OPEN(확인 기록 비움, 이력 REOPENED)
+  - `CONFLICT` 코드는 계약 §6 표에 있었지만 코드에 없어 `ErrorCode`·`GlobalExceptionHandler`(조성원 님 코드)에 한 줄씩만 더했다(서지우 승인, PR 설명에 적음)
+  - M9는 `ontrack.tracking.enabled`와 `ontrack.alert.enabled`가 모두 참일 때만 만든다. 테스트 기본값은 꺼짐(DB 필요, D-045와 같은 방식)
+- 근거: 테스트: 예외가 나도 다음 작업·다음 주기 실행 / 알림과 주기가 같은 스레드 / M8 복구 중 0건 / 재시작 복구 후 다시 계산해도 같은 id / 확인 200 → 두 번째 409 / 해제된 경보 409 / 없는 id 404
+- 출처: 서지우 지시(스레드 하나, 409 쪽 선택은 Claude) → 서지우 확인 전
+- 영향도: significant (API, 시작 순서)
+- 충돌: 없음. **TDD 순서:** 계산 클래스(D-056~D-060)는 구현을 테스트보다 먼저 썼다(실패 먼저 확인 못 함). 저장소·서비스·REST·화면은 실패하는 테스트를 먼저 쓰고 컴파일 실패(없는 클래스 9개)·vitest 실패 3개를 확인한 뒤 구현했다
+
+## D-062 margin_s가 null인 두 경우를 margin_state로 나눈다
+
+- 날짜: 2026-11-16
+- 문제: `margin_s`는 무한대면 `null`이다. 그런데 무한대는 두 가지다. `T_clear` 무한대(쉬는 차체 AGV 없음, 목적 셀 고장 → BF를 비울 수 없음)는 **위험**이고, `T_full` 무한대(메인 라인에 차가 없음 → BF가 찰 일 없음)는 **안전**이다. 상태 표는 `null`이면 무조건 "무한대 음수"로 보여 안전한 경우도 위험하게 보였다. 또 `Alert.update`는 단계·여유 초·원인·조치만 비교해서, 열린 권고가 CANNOT_CLEAR → NO_RISK로 바뀌어도(둘 다 `null`, 원인 같음) 저장·전송하지 않았다(화면에 위험 표시가 남음)
+- 선택
+  - 응답(`AlertResponse`, REST·`/topic/alerts` 같음)에 `margin_state`를 더한다: `NUMBER`·`CANNOT_CLEAR`·`NO_RISK`. 기본 경보는 `null`
+  - 값은 저장된 계산 값(`calc`)에서 만든다(`MarginCalc.state()`). `margin()`과 같은 순서: `T_full` 무한대를 먼저 본다 → 둘 다 무한대면 `NO_RISK`(차가 없으면 비울 필요도 없다)
+  - **DB는 바꾸지 않는다.** `calc` jsonb에 무한대는 `null`로 저장되고 읽을 때 무한대로 돌아오므로 재시작 뒤에도 같은 값이 나온다(V3 그대로)
+  - `Alert.update`가 여유 상태도 비교한다. 여유 상태가 바뀌면 갱신·전송한다
+  - 화면: 상태 표 한 줄이 `margin_state`로 문구를 고른다(`marginText`): 숫자 "−36초", "BF를 비울 수 없음", "만차 위험 없음", 모르면 "모름"
+- 근거: 테스트(실패 먼저 확인: 컴파일 오류 = 없는 `MarginState`·`state()`·`marginState()`, vitest 3개 실패)
+  - `MarginCalcTest` 4개(숫자, CANNOT_CLEAR, NO_RISK, 둘 다 무한대 → NO_RISK)
+  - `AlertServiceTest` 2개: CANNOT_CLEAR로 열림 / 열린 권고에서 메인 라인 차가 빠지면 `margin_s` null 그대로 NO_RISK로 다시 보내고 저장. `Alert.update`의 비교 줄을 빼면 이 테스트가 실패하는 것을 확인했다
+  - `AlertApiTest` 키 목록에 `margin_state`(기본 경보 `null`), `AlertRealtimeTest` CANNOT_CLEAR, 장면 테스트 전부 NUMBER
+  - vitest: `marginText` 3개, 상태 표 NO_RISK 문구
+- 출처: 서지우 지시(필드 이름 예시 포함) → Claude 구현(`Alert.update` 비교, 화면 문구, 둘 다 무한대 처리는 Claude 판단, **서지우 확인 전**)
+- 영향도: significant (API 필드 추가, `docs/api/alerts.md`·`interface.md` §4)
+- 충돌: 없음. 필드 추가라 이전 응답을 읽는 쪽(성재원 님 PR #20 `mappers.js`)은 깨지지 않는다. `margin_state`를 쓰려면 그쪽도 고쳐야 한다(알림 필요)
+
+## D-063 정지 권고 장면 파일과 백엔드 재생 테스트
+
+- 날짜: 2026-11-16
+- 선택
+  - 장면 파일은 `docs/design/fixtures/line-stop-risk.jsonl`(재생기 시나리오 형식). 재생기와 백엔드 테스트가 같은 파일을 쓰므로 공유 fixture 폴더에 둔다(서지우 지시)
+  - 숫자는 기준정보 JSON 값으로 계산했다(택트 124, BF 2칸, BF까지 S1 북쪽 94초·대기 장소 18초, 주의 124·정지 0·해제 154, 해제 유지 10초). 초마다 여유와 되어야 하는 것을 파일 머리말 표에 적었다
+  - 장면 1: 4초 M5 START, 10초 BF 2/2 → WARNING(여유 24), 35초 CRITICAL(−1). 장면 2: 40초 가까운 AGV → WARNING(70), 45초 BF 1/2 → 189, 50초 떨어짐(108), 52초 다시 182 → 62초 CLEARED. 55초에 해제되면 다시 세기가 안 된 것이다
+  - 백엔드 `LineStopRiskScenarioTest`: 실제 M8(`TrackingService`) + 알림 통로 + M9(`AlertService`) + 실제 기준정보 JSON을 가짜 시계로 매초 돌리고, `/topic/alerts` 채널로 보낸 것을 모은다. 70초를 기다리지 않는다. 브로커·STOMP 전달은 `AlertRealtimeTest`가 따로 본다
+  - 테스트용 재생기 `ScenarioPlayer`(tracking/support): replay.py와 같게 fixture + `set`, `{yymmdd}`, 새 `msg_id`·`ts`, AGV `headerId`·UTC `timestamp`, 상태 토픽 1초 재전송. 정수 초만, `resend`·`mute`는 지원하지 않는다(쓰는 장면이 생기면 더한다)
+- 근거: 실패 먼저 확인(장면 파일 없음: Python setUpClass 오류, Java `NoSuchFileException`) → 통과. 50초 줄을 빼면 Java 테스트가 55초 CLEARED로 실패하는 것을 확인했다. 직접 확인(plan 진행 기록)에서도 같은 순서가 나왔다
+- 출처: 서지우 지시 → Claude 구현
+- 영향도: local (테스트·문서)
+- 충돌: 없음
+
+## D-064 쉬는 AGV 판단을 orderId가 아니라 nodeStates·edgeStates·driving·loads로
+
+- 날짜: 2026-11-16
+- 문제: `AgvPositionEtaSource`는 `orderId`가 비어 있지 않으면 작업 중으로 셌다. 그런데 VDA 5050은 주문을 끝내거나 취소해도 `orderId`를 남긴다. FMS(PR #17)와 AGV 시뮬레이터(T3-21)도 완료 후 바로 비우지 않는다. 그러면 일을 끝낸 AGV가 영영 바쁜 것으로 보여 정지 권고가 잘못 열린다(쉬는 AGV 없음 → CANNOT_CLEAR)
+- 선택
+  - **작업 중 = `nodeStates`·`edgeStates`가 남아 있음, 또는 `driving` true, 또는 `loads`가 있음.** `orderId`는 보지 않는다
+  - M8은 `nodeStates`를 저장하지 않았다(D-023에서 무시). `AgvStateMessage`에 `nodeStates`·`edgeStates`를 더하고, `AgvStatus`·`AgvResponse`에 **남은 노드·엣지 수**(`remaining_nodes`·`remaining_edges`)를 둔다. 목록 내용은 담지 않는다(판단에는 개수만 필요)
+  - 필드가 없는 메시지는 지금은 거부하지 않는다(다른 송신 쪽이 깨지지 않게). 대신 남은 수를 "모름"(null)으로 두고 **쉬는 AGV로 세지 않는다**(정지 권고에서 위험 쪽으로 본다). 요약에 "작업 여부 모름 N대"로 나온다. 단, 주행 중이거나 짐이 있으면 모름이어도 작업 중이다
+  - **DB에는 저장하지 않는다**(V2 `agv_state`에 열이 없고, 마이그레이션은 AI가 직접 바꾸지 않는다 §10). 재시작 복구 뒤 다음 state(1초 안)를 받을 때까지는 모름이다. 이 동안 권고가 잘못 열리는 것은 D-065로 막는다
+  - ~~V4 변경안~~ **만들지 않는다(11/16 서지우 결정).** 성원 님 투입 계획 표가 V4를 쓰기로 해서 번호가 겹치고, 마이그레이션 없이 D-065로 푼다
+  - 장면 파일의 AGV state에 `nodeStates`·`edgeStates`를 모두 직접 적는다. 끝낸 AGV에 `orderId`를 남겨 새 기준을 쓰게 했다(0초 B01, 40·52초 B03). 장면 결과(10초 WARNING → 35초 CRITICAL → 40초 WARNING → 62초 CLEARED)는 그대로다
+- 위치 확인(보고만): 차체 네트워크의 대기(park 1)·충전(charge 2)·도킹(dock 6) 노드는 모두 스테이션이고 BF까지 거리표가 있다(D_BF는 0초). **통로 노드(aisle 9개, `V_*`)는 스테이션이 아니다.** 주문을 취소해 통로에 선 쉬는 AGV는 "위치 모름"이 된다
+- 제안(구현 안 함): 노드 그래프 거리. `edges.json`(length_m, direction)으로 `lastNodeId` → `D_BF` 최단 경로(다익스트라)를 구하고 빈 차 속도 1.2 m/s로 나눈다. 통로 노드도 계산되고, 스테이션 값은 `route_matrix`와 비교해 검증할 수 있다. 주행 중 AGV의 남은 경로(`nodeStates`)로 "작업 끝 + 복귀 시간"까지 계산하면 FMS `eta_s`가 없을 때의 근사가 된다
+- 근거: 실패 먼저 확인(컴파일 오류: `AgvStatus` 생성자, `remainingNodes()` 없음) → 통과
+  - `AgvPositionEtaSourceTest` 7개: 끝낸 뒤 orderId가 남아도 쉼(먼저 쓴 테스트) / nodeStates 남음 / edgeStates만 남음 / 주행 중 / 짐 / 모름은 안 셈 / 가장 가까운 쉬는 AGV
+  - `AgvTrackingTest` 3개: 개수 저장 / fixture(orderId 남고 빈 배열) → 0 / 필드 없음 → null
+  - API 상세에 `remaining_nodes`·`remaining_edges`, PostgreSQL 저장소: 저장 후 복구하면 null
+  - 판정 줄을 예전 기준(orderId)으로 되돌리면 장면 테스트와 새 테스트 2개가 실패하는 것을 확인했다
+- 출처: 서지우 지시(기준, 남은 노드 수, 먼저 쓸 테스트) → Claude 구현. 모름 처리(쉬지 않음), DB 미저장, edgeStates도 개수로 둔 것은 Claude 제안 → **서지우 승인(11/16)**
+- 영향도: significant (M8 메시지·API 필드 추가, 정지 권고 결과가 바뀔 수 있음)
+- 충돌: D-023("nodeStates 무시")을 일부 바꾼다. 송신 쪽(FMS PR #17, AGV 시뮬레이터 T3-21)은 주문을 끝내면 `nodeStates`·`edgeStates`를 빈 배열로 보내야 한다(계약 3.9에 적음, 알림 필요)
+
+## D-065 재시작 직후에는 차체 AGV state를 한 번씩 받을 때까지 정지 권고를 판정하지 않는다
+
+- 날짜: 2026-11-16
+- 문제: 남은 노드·엣지 수는 DB에 저장하지 않는다(D-064). 재시작하면 복구한 AGV는 모두 "작업 여부 모름"이라 쉬는 AGV로 세지 않는다. 그 상태에서 BF가 차 있고 메인 라인에 차가 있으면 "쉬는 AGV 없음 → CANNOT_CLEAR"로 권고가 잘못 열리거나, 복구된 WARNING이 CRITICAL로 잘못 오른다
+- 검토한 옵션
+  1. V4 마이그레이션으로 남은 수를 저장: 성원 님 투입 계획 표가 V4를 쓰기로 해서 번호가 겹친다. 저장해도 재시작 전 값이라 그 사이 AGV가 일을 끝냈는지는 모른다
+  2. **복구 뒤 차체 AGV마다 실시간 state를 한 번 받을 때까지 판정하지 않음**: 마이그레이션이 필요 없고, 판정은 늘 지금 값으로 한다. state는 1초마다 오므로 보통 1초 안에 끝난다
+- 선택: 2 (서지우 지시)
+  - `AgvWarmup`(alert/service): `AlertService.restore()`(서버 시작) 때 차체 AGV 전부(기준정보 AGV 시트 "차체")를 기다림 목록에 넣는다. M8 알림 통로로 AGV 알림이 오고 그 AGV가 통신 정상이면 받은 것으로 뺀다(통신 끊김으로 바뀐 알림은 치지 않는다. M8 복구는 알림을 보내지 않는다, D-044)
+  - 목록이 비거나 **운영 기준 "통신 끊김 판정 시간"(5초)**이 지나면 판정을 시작한다(영원히 막히지 않게). 안 온 AGV 이름을 경고 로그로 남긴다. 그 AGV는 M8이 곧 통신 끊김으로 바꾸므로 쉬는 AGV로 세지 않는다
+  - 기다리는 동안 정지 권고는 **열지도, 바꾸지도, 해제하지도 않는다**(복구된 권고는 그대로 둔다). 기본 경보(EQUIP_FAULT, COMM_LOST 등)는 막지 않는다. 검사 라인 대기 권고(자리만, D-060)도 같이 기다린다
+  - `restore()`를 부르지 않은 서비스(단위 테스트, 장면 재생 테스트)는 처음부터 판정한다
+  - `AlertSettings`에 `commLostAfter`(시트 "통신 끊김 판정 시간", M8과 같은 값)를 더했다
+  - nodeStates·edgeStates가 없는 state는 지금처럼 받고 "모름"으로 둔다. 대신 M8이 거부 수처럼 개수(`missingNodeStatesCount`)를 세고, AGV마다 처음 한 번 경고 로그를 남긴다(1초마다 오므로 매번 남기지 않는다)
+- 근거
+  - 실패 먼저 확인: 기다림 없이 돌리면 `AlertServiceTest` 3개 실패(복구 직후 권고 열림, 한 AGV가 안 온 4초에 열림, 통신 끊김 알림을 받은 것으로 침)
+  - 테스트 5개(복구 직후 안 열림 / 4대 받으면 바로 판정 / 한 대가 안 오면 5초 뒤 판정 / 끊김 알림은 안 침 / 기본 경보는 막지 않음), M8 개수 2개, 기준값 1개
+  - 기존 테스트 2개 수정: `AlertServiceTest` 재시작 복구 테스트는 1초 → 5초 뒤 판정(1초면 기다림 때문에 아무 계산도 안 해 테스트가 빈 검사가 된다). `AlertRealtimeTest`는 AGV state를 보내지 않는 장면이라 대기 5초 → 10초(실제로 5.0초 걸림 = 기다림이 Spring 앱에서 동작)
+  - 직접 확인(plan 진행 기록): 재생을 멈춘 채 재시작 → AGV state가 없던 5초 동안 복구된 WARNING(여유 114)이 그대로 → 재생 시작 1초 뒤 "모두 받아 판정 시작" → WARNING 106(NUMBER, 계산 124 + 0 − 18과 같음)
+- 출처: 서지우 지시(방식, 5초, 기본 경보 제외, 개수와 로그) → Claude 구현(기다리는 동안 갱신·해제도 안 함, 검사 라인도 같이 기다림은 Claude 판단, **서지우 확인 전**)
+- 영향도: significant (재시작 뒤 최대 5초 동안 정지 권고가 나오지 않는다)
+- 충돌: D-064의 V4 변경안을 대신한다

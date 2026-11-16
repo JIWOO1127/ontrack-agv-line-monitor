@@ -285,5 +285,110 @@ class BasicScenarioTest(unittest.TestCase):
         return times[0]
 
 
+MASTER_DIR = ROOT / "docs" / "design" / "master-data"
+LINE_STOP_RISK = FIXTURE_DIR / "line-stop-risk.jsonl"
+
+
+def master_rows(sheet):
+    with open(MASTER_DIR / f"{sheet}.json", encoding="utf-8") as f:
+        return json.load(f)["rows"]
+
+
+class LineStopRiskScenarioTest(unittest.TestCase):
+    """정지 권고 장면(line-stop-risk.jsonl)의 형식과 장면 구성을 확인한다 (T3-19).
+
+    경보 단계가 기대 시각에 바뀌는지는 백엔드 LineStopRiskScenarioTest가 같은 파일로 확인한다.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixtures = load_fixtures(FIXTURE_DIR)
+        cls.steps = load_scenario(LINE_STOP_RISK, cls.fixtures)  # 형식이 틀리면 여기서 ScenarioError
+        fake = FakeTime()
+        cls.pub = ListPublisher(fake)
+        Replayer(cls.steps, cls.fixtures, cls.pub, clock=fake.clock, wall=fake.wall, sleep=fake.sleep).run()
+        cls.body_agvs = {a["agv_id"] for a in master_rows("agvs") if a["agv_kind"] == "차체"}
+        cls.node_station = {n["node_id"]: n.get("station_id") for n in master_rows("nodes")}
+        cls.time_to_bf = {r["from_station"]: r["time_empty_s (1.2 m/s)"] for r in master_rows("route_matrix")
+                          if r["to_station"] == "ST-BF-OUT" and r["network"] == "차체"}
+
+    def test_at은_정수_초이고_resend_mute는_쓰지_않는다(self):
+        # 백엔드 ScenarioPlayer가 1초 단위로만 재생한다
+        for s in self.steps:
+            self.assertEqual(s.at, int(s.at), f"{s.lineno}번째 줄")
+            self.assertIsNone(s.resend)
+            self.assertIsNone(s.mute)
+
+    def test_ID는_기준정보_시트_값이다(self):
+        zones = {z["zone_id"] for z in master_rows("zones")}
+        specs = {s["spec_code"] for s in master_rows("specs")}
+        for s in self.steps:
+            v = s.values
+            if "zone_id" in v:
+                self.assertIn(v["zone_id"], zones)
+            if "step_id" in v:
+                self.assertIn(v["step_id"], zones)
+            if "spec" in v:
+                self.assertIn(v["spec"], specs)
+            if "serialNumber" in v:
+                self.assertIn(v["serialNumber"], self.body_agvs)
+                station = self.node_station.get(v["lastNodeId"])
+                self.assertIn(station, self.time_to_bf, f"{v['lastNodeId']}는 BF까지 거리표가 있는 스테이션이어야 한다")
+
+    def test_차체_AGV_4대를_모두_처음부터_보낸다(self):
+        first = {s.values["serialNumber"] for s in self.steps if s.fixture == "agv-state" and s.at == 0}
+        self.assertEqual(first, self.body_agvs)
+
+    @staticmethod
+    def idle(p):
+        """쉬는 AGV (decision D-064): 남은 노드·엣지 없음, 서 있음, 짐 없음, 배터리 20% 이상. orderId는 보지 않는다"""
+        return (not p["nodeStates"] and not p["edgeStates"] and not p["driving"] and not p["loads"]
+                and p["batteryState"]["batteryCharge"] >= 20)
+
+    def last_agvs(self, t):
+        last = {}
+        for sent, topic, p, _ in self.pub.sent:
+            if sent <= t and topic.startswith("uagv/"):
+                last[p["serialNumber"]] = p
+        return last
+
+    def idle_eta(self, t):
+        """t초에 마지막으로 보낸 AGV 상태 기준, 쉬는 차체 AGV의 BF까지 최소 시간 (없으면 None)"""
+        times = [self.time_to_bf[self.node_station[p["lastNodeId"]]] for p in self.last_agvs(t).values()
+                 if self.idle(p)]
+        return min(times, default=None)
+
+    def test_AGV_state_줄은_nodeStates와_edgeStates를_직접_적는다(self):
+        # fixture 기본값에 기대지 않는다: 작업 중 판단의 근거가 장면 파일에 보이게
+        for s in self.steps:
+            if s.fixture == "agv-state":
+                self.assertIn("nodeStates", s.values, f"{s.lineno}번째 줄")
+                self.assertIn("edgeStates", s.values, f"{s.lineno}번째 줄")
+
+    def test_주문을_끝낸_뒤_orderId가_남은_쉬는_AGV가_나온다(self):
+        # 10초(B01)와 40초(B03): orderId가 남아도 쉬는 AGV로 세야 장면 결과가 표와 같다
+        for t, agv in ((10, "AGV-B01"), (40, "AGV-B03"), (52, "AGV-B03")):
+            p = self.last_agvs(t)[agv]
+            self.assertTrue(p["orderId"], (t, agv))
+            self.assertTrue(self.idle(p), (t, agv))
+
+    def bf_at(self, t):
+        return [p for sent, _, p, _ in self.pub.on("ontrack/v1/line/BF/status") if sent <= t][-1]
+
+    def test_장면1_BF가_가득_차고_쉬는_AGV는_멀다(self):
+        bf = self.bf_at(10)
+        self.assertEqual(bf["occupied"], bf["capacity"])
+        self.assertEqual(self.idle_eta(10), 94)  # S1 북쪽 도킹뿐
+
+    def test_장면2_칸이_비고_가까운_AGV가_오며_중간에_한_번_떨어진다(self):
+        self.assertEqual(self.bf_at(45)["occupied"], 1)
+        self.assertEqual(self.idle_eta(45), 18)  # 대기 장소
+        self.assertEqual(self.idle_eta(50), 94)  # 떨어짐: 가까운 AGV가 작업을 받음
+        self.assertEqual(self.idle_eta(52), 18)  # 다시 오름
+
+    def test_해제를_볼_수_있게_다시_오른_뒤_10초보다_오래_보낸다(self):
+        self.assertGreater(self.steps[-1].at, 52 + 10)
+
+
 if __name__ == "__main__":
     unittest.main()

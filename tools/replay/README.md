@@ -76,6 +76,27 @@ python tools/replay/replay.py tools/replay/scenarios/basic.jsonl
 
 ID와 좌표는 기준정보 시트(설비, 스테이션, AGV, 라우팅)를 따른다.
 
+## 정지 권고 장면 (T3-19)
+
+M9 메인 라인 정지 권고(LINE_STOP_RISK)를 보는 장면이다. 공유 fixture 폴더에 둔다. 백엔드 테스트(`LineStopRiskScenarioTest`)도 같은 파일을 재생하기 때문이다.
+
+```bash
+python tools/replay/replay.py docs/design/fixtures/line-stop-risk.jsonl   # 약 70초
+```
+
+| 시각(초) | 상황 | 되어야 하는 것 |
+| --- | --- | --- |
+| 10 | BF 2/2, 쉬는 차체 AGV는 S1 북쪽(BF까지 94초)뿐 | WARNING 열림, 여유 24초 |
+| 35 | 시간만 흐름 | CRITICAL, 여유 −1초 |
+| 40 | AGV-B03이 대기 장소(18초)로 | WARNING으로 내려감, 여유 70초 |
+| 45 | BF 1/2 | 여유 189초, 해제 시간 세기 시작 |
+| 50~52 | B03 작업 배정 → 취소 | 50초에 여유 108초로 떨어져 해제 시간을 처음부터 다시 셈 |
+| 62 | | CLEARED (52초 + 10초) |
+
+- 계산식과 줄마다의 여유 값은 장면 파일 머리말에 있다. 숫자는 `docs/design/master-data` JSON 값이다.
+- 실제 앱에서는 판정이 1초마다 돌아 최대 1초 늦을 수 있다.
+- 백엔드 재생기(`ScenarioPlayer`)는 정수 초만 지원하고 `resend`·`mute`를 지원하지 않는다. 이 장면에도 쓰지 않는다.
+
 ## 테스트
 
 브로커 없이 가짜 시계로 돈다. CI에서도 같은 명령을 돌린다.

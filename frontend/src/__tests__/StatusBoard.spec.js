@@ -33,6 +33,26 @@ const LISTS = {
   ],
   '/api/zones': [{ zone_id: 'BF', state: 'RUN', occupied: 1, capacity: 2, stop_reason: null }],
   '/api/vehicles': [],
+  '/api/recommendations': [
+    {
+      id: 7,
+      type: 'LINE_STOP_RISK',
+      level: 'CRITICAL',
+      status: 'OPEN',
+      margin_s: -36,
+      margin_state: 'NUMBER',
+      causes: [{ code: 'BODY_AGV_SHORTAGE', message: '쉬는 차체 AGV 없음' }],
+    },
+    {
+      id: 8,
+      type: 'EQUIP_FAULT',
+      level: 'CRITICAL',
+      status: 'OPEN',
+      margin_s: null,
+      margin_state: null,
+      causes: [],
+    },
+  ],
   '/api/agvs': [
     { agv_id: 'AGV-B01', x: null, y: null, comm_lost: null, driving: null, battery_charge: null },
   ],
@@ -101,5 +121,35 @@ describe('StatusBoard', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="equipments"] tbody tr').text()).toContain('FAULT')
     expect(wrapper.findAll('[data-test="vehicles"] tbody tr')).toHaveLength(1)
+  })
+
+  it('경보·권고는 상태 표에 한 줄로 요약하고, /topic/alerts로 바뀐다', async () => {
+    mockApi({ loggedIn: true })
+    const wrapper = mount(StatusBoard)
+    await flushPromises()
+
+    const line = () => wrapper.find('[data-test="alerts"]').text()
+    expect(line()).toContain('열린 경보 2건')
+    expect(line()).toContain('정지 권고 CRITICAL 여유 -36초')
+    expect(line()).toContain('쉬는 차체 AGV 없음')
+
+    // 차가 메인 라인을 떠나 만차 위험이 없어짐 (margin_s는 그대로 null 같은 무한대지만 안전)
+    realtime.handlers.onMessage('/topic/alerts', {
+      ...LISTS['/api/recommendations'][0],
+      margin_s: null,
+      margin_state: 'NO_RISK',
+    })
+    vi.advanceTimersByTime(500)
+    await flushPromises()
+    expect(line()).toContain('정지 권고 CRITICAL 여유 만차 위험 없음')
+
+    realtime.handlers.onMessage('/topic/alerts', {
+      ...LISTS['/api/recommendations'][0],
+      status: 'CLEARED',
+    })
+    vi.advanceTimersByTime(500)
+    await flushPromises()
+    expect(line()).toContain('열린 경보 1건')
+    expect(line()).toContain('정지 권고 없음')
   })
 })

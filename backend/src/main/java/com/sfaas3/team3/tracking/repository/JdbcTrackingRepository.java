@@ -251,6 +251,8 @@ public class JdbcTrackingRepository implements TrackingRepository {
                 rs.getString("order_id"),
                 mapper.readValue(rs.getString("loads"), LOADS),
                 mapper.readValue(rs.getString("errors"), ERRORS),
+                null, // 남은 노드·엣지 수는 저장하지 않는다: 복구 뒤 다음 state까지 모름 (D-064, 저장은 V4 변경안)
+                null,
                 rs.getBoolean("comm_lost"),
                 rs.getLong("last_header_id"),
                 instant(rs, "last_ts"),

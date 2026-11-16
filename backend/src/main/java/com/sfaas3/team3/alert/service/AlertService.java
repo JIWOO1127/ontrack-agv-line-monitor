@@ -1,0 +1,191 @@
+package com.sfaas3.team3.alert.service;
+
+import com.sfaas3.team3.alert.domain.Alert;
+import com.sfaas3.team3.alert.domain.AlertEventType;
+import com.sfaas3.team3.alert.domain.AlertMasterData;
+import com.sfaas3.team3.alert.domain.AlertSettings;
+import com.sfaas3.team3.alert.domain.AlertStatus;
+import com.sfaas3.team3.alert.dto.AlertResponse;
+import com.sfaas3.team3.alert.repository.AlertRepository;
+import com.sfaas3.team3.common.exception.BusinessException;
+import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.common.realtime.RealtimeChannels;
+import com.sfaas3.team3.common.realtime.RealtimePublisher;
+import com.sfaas3.team3.tracking.service.CurrentStateStore;
+import com.sfaas3.team3.tracking.service.TrackingChange;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 경보·정지 권고(M9)의 입구. 판단은 계산 클래스(BasicAlertRules, LineStopMarginCalculator, LineStopRiskJudge)가 하고,
+ * 여기서는 바뀐 경보를 저장(DB가 원본) → 열린 목록(AlertBook) 갱신 → /topic/alerts 전송을 한 곳에서 한다.
+ *
+ * - onTrackingChange·evaluate는 판정 스레드 하나(AlertWorker)에서 불린다. 확인(acknowledge)은 HTTP 스레드에서 오므로 synchronized
+ * - M8 상태는 CurrentStateStore로만 읽는다. M8 복구(restore) 중에는 알림이 오지 않으므로 경보도 생기지 않는다 (D-044)
+ * - 복구 뒤 차체 AGV마다 실시간 state를 한 번 받을 때까지 정지 권고는 판정하지 않는다. 기본 경보는 막지 않는다 (D-065)
+ * - 시각은 Clock에서 받는다
+ */
+public class AlertService {
+
+    private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+
+    private final AlertRepository repository;
+    private final RealtimePublisher publisher;
+    private final CurrentStateStore store;
+    private final AlertBook book;
+    private final BasicAlertRules rules;
+    private final LineStopMarginCalculator calculator;
+    private final LineStopRiskJudge lineStopJudge;
+    private final InspectionIdleJudge inspectionJudge;
+    private final AgvWarmup warmup;
+    private final Clock clock;
+
+    public AlertService(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
+                        AlertBook book, BasicAlertRules rules, LineStopMarginCalculator calculator,
+                        LineStopRiskJudge lineStopJudge, InspectionIdleJudge inspectionJudge, AgvWarmup warmup,
+                        Clock clock) {
+        this.repository = repository;
+        this.publisher = publisher;
+        this.store = store;
+        this.book = book;
+        this.rules = rules;
+        this.calculator = calculator;
+        this.lineStopJudge = lineStopJudge;
+        this.inspectionJudge = inspectionJudge;
+        this.warmup = warmup;
+        this.clock = clock;
+    }
+
+    /** 계산 클래스를 조립한다. ETA는 오늘 버전(AGV 위치 + 거리표, D-056), 검사 라인 다음 차 예상은 아직 없음(D-060) */
+    public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
+                                      AlertSettings settings, AlertMasterData master, Clock clock) {
+        AlertBook book = new AlertBook();
+        EtaSource eta = new AgvPositionEtaSource(store, master, settings);
+        String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
+        return new AlertService(repository, publisher, store, book,
+                new BasicAlertRules(book, master.inverterEquipIds()),
+                new LineStopMarginCalculator(store, master, settings, eta),
+                new LineStopRiskJudge(settings, master.bfZone()),
+                inverter == null ? null
+                        : new InspectionIdleJudge(settings, InspectionIdleJudge.NextArrivalEstimator.NOT_YET, inverter),
+                new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()),
+                clock);
+    }
+
+    /** 재시작 복구: DB의 열린 경보를 목록에 넣는다. 보내지 않는다(화면은 다시 연결하면 REST로 받는다) */
+    @Transactional(readOnly = true)
+    public synchronized void restore() {
+        List<Alert> active = repository.findActive();
+        book.restore(active);
+        warmup.start(clock.instant()); // 복구한 AGV는 남은 노드 수를 모른다: 실시간 state를 기다린다 (D-065)
+        log.info("M9 복구: 열린 경보 {}건, 정지 권고는 차체 AGV state {}대를 받은 뒤(최대 {}초) 판정",
+                active.size(), warmup.waiting().size(), warmup.maxWait().toSeconds());
+    }
+
+    /** M8 상태 변화 → 기본 경보(B07, B15) */
+    @Transactional
+    public synchronized void onTrackingChange(TrackingChange change) {
+        Instant now = clock.instant();
+        List<Alert> changed = switch (change.kind()) {
+            case EQUIPMENT -> store.getEquipment(change.id()).map(s -> rules.onEquipment(s, now)).orElse(List.of());
+            case LINE -> store.getLine(change.id()).map(s -> rules.onLine(s, now)).orElse(List.of());
+            case AGV -> store.getAgv(change.id()).map(s -> {
+                if (!s.commLost()) {
+                    warmup.received(s.agvId()); // 통신 끊김으로 바뀐 알림은 받은 것으로 치지 않는다
+                }
+                return rules.onAgv(s, now);
+            }).orElse(List.of());
+            case VEHICLE -> List.of(); // 차량 변화는 1초 판정에서 본다
+        };
+        changed.forEach(after -> apply(after, null));
+    }
+
+    /** 1초 판정 (운영 기준 "정지 권고 판정 주기"): 메인 라인 정지 권고, 검사 라인 대기 권고(자리) */
+    @Transactional
+    public synchronized void evaluate() {
+        Instant now = clock.instant();
+        if (!warmupDone(now)) {
+            return; // 재시작 직후: 정지 권고는 열지도, 바꾸지도 않는다
+        }
+        Alert current = book.active(lineStopJudge.key()).orElse(null);
+        lineStopJudge.judge(current, calculator.calculate(now).orElse(null), calculator.lineBlocked(), now)
+                .ifPresent(after -> apply(after, null));
+        if (inspectionJudge != null) {
+            inspectionJudge.judge(book.active(inspectionJudge.key()).orElse(null), now)
+                    .ifPresent(after -> apply(after, null));
+        }
+    }
+
+    /** 재시작 뒤 기다림이 끝났는가. 끝나는 순간 한 번 로그를 남긴다 (받지 못한 AGV는 M8이 곧 통신 끊김으로 바꾼다) */
+    private boolean warmupDone(Instant now) {
+        if (!warmup.started()) {
+            return true;
+        }
+        if (!warmup.ready(now)) {
+            return false;
+        }
+        List<String> missing = warmup.waiting();
+        if (missing.isEmpty()) {
+            log.info("M9: 차체 AGV state를 모두 받아 정지 권고 판정을 시작한다");
+        } else {
+            log.warn("M9: {}초 동안 state가 안 온 차체 AGV {}를 기다리지 않고 정지 권고 판정을 시작한다",
+                    warmup.maxWait().toSeconds(), missing);
+        }
+        warmup.finish();
+        return true;
+    }
+
+    /** 관제 요원 확인. 이미 확인했거나 해제됐으면 409 CONFLICT, 없으면 404 (decision D-061) */
+    @Transactional
+    public synchronized AlertResponse acknowledge(long id, String employeeNo) {
+        Alert alert = book.findById(id).or(() -> repository.findById(id))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "경보를 찾을 수 없습니다."));
+        if (alert.status() == AlertStatus.ACKED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "이미 확인한 경보입니다.");
+        }
+        if (alert.status() == AlertStatus.CLEARED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "이미 해제된 경보입니다.");
+        }
+        return AlertResponse.from(save(alert, alert.acknowledge(employeeNo, clock.instant()), employeeNo));
+    }
+
+    /** @param status null이면 열린 것 + 최근 해제. OPEN·ACKED·CLEARED 말고는 400 */
+    @Transactional(readOnly = true)
+    public List<AlertResponse> list(String status) {
+        AlertStatus filter = null;
+        if (status != null) {
+            try {
+                filter = AlertStatus.valueOf(status);
+            } catch (IllegalArgumentException e) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "status는 OPEN, ACKED, CLEARED 중 하나입니다.");
+            }
+        }
+        return repository.findRecent(filter).stream().map(AlertResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AlertResponse get(long id) {
+        return repository.findById(id).map(AlertResponse::from)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "경보를 찾을 수 없습니다."));
+    }
+
+    /** 계산 클래스가 돌려준 바뀐 경보. 바뀌기 전 값은 열린 목록에서 찾는다 */
+    private void apply(Alert after, String actor) {
+        save(book.active(after.key()).orElse(null), after, actor);
+    }
+
+    private Alert save(Alert before, Alert after, String actor) {
+        Alert saved = repository.save(after, AlertEventType.of(before, after), actor);
+        book.put(saved);
+        try {
+            publisher.publish(RealtimeChannels.ALERTS, AlertResponse.from(saved));
+        } catch (RuntimeException e) { // 화면 전송이 실패해도 저장은 그대로 둔다
+            log.warn("경보 전송 실패 id={}", saved.id(), e);
+        }
+        return saved;
+    }
+}

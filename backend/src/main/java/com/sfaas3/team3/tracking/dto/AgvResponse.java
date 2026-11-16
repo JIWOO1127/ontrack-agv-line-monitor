@@ -24,6 +24,8 @@ public record AgvResponse(
         String orderId,
         List<LoadResponse> loads,
         List<AgvErrorResponse> errors,
+        Integer remainingNodes, // 남은 주문 노드 수(nodeStates 개수). null이면 모름 (D-064)
+        Integer remainingEdges,
         Boolean commLost,
         OffsetDateTime lastTs,
         OffsetDateTime lastReceivedAt) {
@@ -45,12 +47,13 @@ public record AgvResponse(
                 s.errors().stream()
                         .map(e -> new AgvErrorResponse(e.errorType(), e.errorLevel(), e.errorDescription()))
                         .toList(),
+                s.remainingNodes(), s.remainingEdges(),
                 s.commLost(), KstTime.of(s.lastTs()), KstTime.of(s.lastReceivedAt()));
     }
 
     /** 기준정보에는 있지만 state를 받은 적 없는 AGV */
     public static AgvResponse unknown(String agvId) {
         return new AgvResponse(agvId, null, null, null, null, null, null, null, List.of(), List.of(),
-                null, null, null);
+                null, null, null, null, null);
     }
 }

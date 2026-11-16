@@ -8,10 +8,11 @@ export const CHANNELS = {
   '/topic/zones': 'zone_id',
   '/topic/vehicles': 'body_no',
   '/topic/agvs': 'agv_id',
+  '/topic/alerts': 'id', // docs/api/alerts.md
 }
 
 /**
- * 연결하고 네 채널을 구독한다. 끊기면 5초 뒤 다시 연결한다.
+ * 연결하고 CHANNELS의 채널을 모두 구독한다. 끊기면 5초 뒤 다시 연결한다.
  * @param {object} handlers
  * @param {(channel: string, item: object) => void} handlers.onMessage 메시지 하나(JSON)
  * @param {() => void} handlers.onConnect 연결될 때마다(다시 연결 포함). 끊긴 동안 놓친 값은 REST로 다시 받는다

@@ -134,6 +134,45 @@
   - 결정 D-049~D-054 추가
 - **11/16 PR #19 CI 복구** (main #18·#22 합친 뒤): `MasterDataProvider` @Primary 빈 중복으로 16개 실패 → 임시 JSON 빈·테스트 @Primary 삭제(D-055). 로컬 351개 중 실패 0, 건너뜀 23
 - 정오까지 4단계에 못 가면 1~3단계만 먼저 PR, 4단계는 다음 PR로 나눈다(D-016).
+- **11/16 M9(경보·정지 권고) 1차** (Jira T3-19, 브랜치 `feat/T3-19-m9-alerts`, PR #19 위. #19 머지 뒤 main 위로 rebase)
+  - 범위: 메인 라인 정지 권고(LINE_STOP_RISK, S09), 기본 경보(EQUIP_FAULT·COMM_LOST·LINE_BLOCKED·INV_TRIP, B07·B15), 저장(V3)·REST·`/topic/alerts`, 상태 표 한 줄. 검사 라인 대기 권고(S17)는 자리만(기준값 11/17)
+  - 순서: `docs/api/alerts.md` 먼저 push(성재원 님 PR #20 `mappers.js`가 이것을 따른다) → 계산 → 저장·API → 화면 → 테스트 → 문서
+  - PR #19 CI 복구가 먼저였다(D-055). M9 브랜치는 그 위로 rebase하고 결정 번호를 D-056부터로 옮겼다
+  - 테스트 (11/16, 이 PC, Docker 사용)
+    - 백엔드 `gradlew test --rerun`: 416개 중 실패 0, 건너뜀 23(T3-6·T3-11 PostgreSQL 테스트, `T3_IT_DB_URL` 필요). 경보 테스트 65개(계산 34, 서비스 12, 판정 스레드 3, 알림 통로 2, 기준정보 4, PostgreSQL 저장소 4, REST 5, 끝까지 WebSocket 1)
+    - 기존 테스트 1개 고침: `TrackingSubscriptionTest`의 Flyway 버전 기대값 `["1","2"]` → `["1","2","3"]`(V3가 생김, 약하게 바꾼 것 아님)
+    - 프론트 `npx vitest run`: 17개 통과(새 3개)
+    - **TDD 순서:** 계산 클래스는 구현을 먼저 썼다(어김). 저장소·서비스·REST·화면은 실패 먼저 확인(컴파일 오류 46개 = 없는 클래스 9개, vitest 실패 3개)
+  - 끝까지: `AlertRealtimeTest`(실제 포트, 로그인 STOMP): M5 작업 중 + BF 2/2 + 차체 AGV 신호 없음 → 1초 판정 → `/topic/alerts`로 CRITICAL, `margin_s` null, 원인 BODY_AGV_SHORTAGE
+  - **직접 확인(재생기 + 실제 앱 + 화면): 실행하지 못함.** 재생기 basic에는 "BF 2칸 + AGV 없음" 장면이 없다(Backlog) → 11/16 오후 장면을 만들어 직접 확인함(아래)
+  - CI: 이 작업 환경에 `gh`가 없어 결과를 보지 못했다(확인 필요)
+  - 결정 D-055(4단계 CI), D-056~D-061(M9)
+- **11/16 M9 main 위로 옮김, 정지 권고 장면, margin_state**
+  - PR #19가 main에 squash 머지됨 → `git rebase --onto origin/main 874a18e`로 M9 커밋 6개만 옮김. 충돌 없음, 파일 내용은 옮기기 전과 같음(`git diff` 없음)
+  - 정지 권고 장면 `docs/design/fixtures/line-stop-risk.jsonl` + 백엔드 `LineStopRiskScenarioTest`(가짜 시계로 같은 파일 재생) + 재생기 형식 검사 6개 (D-063)
+  - `margin_state`(NUMBER·CANNOT_CLEAR·NO_RISK) 추가, CANNOT_CLEAR → NO_RISK도 갱신·전송, 상태 표 문구 (D-062)
+  - 테스트 (11/16, 이 PC, Docker 사용): 백엔드 `gradlew test --rerun` 423개 중 실패 0, 건너뜀 23(같은 PostgreSQL 테스트) / 프론트 `npx vitest run` 20개 통과 / 재생기 `python -m unittest discover -s tools/replay` 33개 통과
+  - **직접 확인 (11/16 14:25~14:30):** `docker compose up -d`(db·mqtt, 빈 DB) + `gradlew bootRun`(V1~V3 적용, 임시 관리자 계정은 환경 변수로만) + `replay.py line-stop-risk.jsonl`(430건, 70초). `GET /api/recommendations`를 0.5초마다 불러 기록. 시각은 재생 시작 기준(감시 시작과 약 1.5초 차이를 뺀 값, 약간 어긋날 수 있음)
+    - [x] 10.2초 WARNING 열림, 여유 23 (표 24: 판정이 0.x초 늦어 내림)
+    - [x] 34.1초 CRITICAL, 여유 −1
+    - [x] 40.2초 WARNING으로 내려감, 여유 69
+    - [x] 45.3초 여유 188(154 이상), 50.3초 107로 떨어짐, 52.4초 181로 다시 오름
+    - [x] 63.1초 CLEARED (52초 + 10초. 55초에는 해제되지 않음)
+    - [ ] **상태 표 화면 눈 확인: 실행하지 못함.** 프론트·브라우저를 띄우지 않았다. 문구는 vitest로만 확인
+    - 이 확인은 `margin_state`를 넣기 전 코드로 했다. `margin_state` 뒤로는 자동 테스트만 돌렸다
+- **11/16 AGV 쉬는 상태 판정 (D-064)**
+  - 상태 표 화면 확인은 하지 않기로 함(성재원 님 PR #20이 `StatusBoard.vue`를 지우고 관제 화면이 대체)
+  - 작업 중 = `nodeStates`·`edgeStates` 남음 / 주행 중 / 짐. `orderId`는 보지 않음. M8에 남은 노드·엣지 수 추가(DB 저장 안 함)
+  - 장면 AGV state에 `nodeStates`·`edgeStates` 추가, 끝낸 AGV에 `orderId`를 남김 → 장면 결과 그대로
+  - 직접 확인(실제 앱)은 이번 변경 뒤에 다시 하지 않았다 → 아래 D-065 직접 확인에서 함께 확인
+- **11/16 재시작 직후 잘못된 권고 막기 (D-065)**: V4는 만들지 않음(번호 겹침). 복구 뒤 차체 AGV state를 한 번씩 받을 때까지(최대 5초) 정지 권고 판정 안 함. nodeStates 없는 state는 받고 개수·로그
+  - 테스트 (11/16, 이 PC, Docker): 백엔드 439개 중 실패 0, 건너뜀 23 / vitest 20 / 재생기 35
+  - **직접 확인 (11/16 15:00~15:07):** 일회용 PostgreSQL 17(55432, 끝나고 삭제) + compose mqtt + `bootRun`. compose DB는 그대로 둠(임시 관리자 90000001 유지, 같은 날 0901 기록과도 안 겹치게)
+    - [x] 장면 재생(`margin_state`·D-064·D-065 코드): 10.8초 WARNING(23) → 34.7초 CRITICAL(−1) → 40.8초 WARNING(69) → 45.9초 188 → 51.0초 107 → 53.0초 181 → 63.7초 CLEARED. 시각은 감시 시작과의 차이(약 1.5초)를 뺀 대략 값
+    - [x] 앱을 먼저 띄우고 재생을 나중에 하면 "5초 동안 안 온 AGV 4대를 기다리지 않고 판정 시작" 로그
+    - [x] 재시작(재생 계속 중): 복구 1초 뒤 "모두 받아 판정 시작", 30초 동안 정지 권고 없음(재시작 전 B01은 끝낸 orderId가 남은 채 쉬는 AGV로 셈)
+    - [x] 재시작(재생 멈춤 → 3.5초 뒤 AGV state만 재생): 복구된 WARNING(114)이 AGV state가 없던 약 5초 동안 그대로(CRITICAL·CANNOT_CLEAR로 안 오름) → "모두 받아 판정 시작" → WARNING 106(NUMBER)
+    - 재시작 확인 장면은 scratchpad 임시 파일(커밋 안 함): M5 차 + BF 1/2 + 대기 장소의 쉬는 B01
 
 ## 4. Verification
 
@@ -214,6 +253,20 @@
 - 세션 회수·로그아웃 때 열린 WebSocket 끊기, STOMP CONNECT CSRF 여부 (D-052)
 - 상태 표 화면 브라우저 눈 확인 (4단계 직접 확인에서 남음)
 - D-049~D-053 ADR 반영 여부 (ADR-0008에 구현 결과)
+- 운영 기준 시트에 "정지 권고 해제 유지 시간"(10초) 행 추가 요청 → 시트에서 읽게 바꾸기 (D-057)
+- INV_TRIP을 인버터 trip 값(`equip/{id}/data`, T3-13)으로 판단 (D-059)
+- FMS `fms/task` `eta_s` 기반 `EtaSource` 구현 (D-056), 키트 결품 원인(키트 데이터)
+- 검사 라인 대기 권고 계산(기준값 11/17, 인버터 가속 시간 값 필요) (D-060)
+- ~~재생기에 정지 권고 장면 시나리오, 실제 앱으로 직접 확인~~ (11/16 반영, D-063). 상태 표 화면 확인은 하지 않음(PR #20이 화면 대체)
+- ~~V4 변경안(남은 노드 수 저장)~~ 만들지 않음: 번호 겹침(성원 님 투입 계획 표가 V4). 재시작 직후는 AGV state를 기다리는 방식으로 바꿈(D-065)
+- FMS(PR #17)·AGV 시뮬레이터(T3-21) 담당에게: 주문을 끝내면 `nodeStates`·`edgeStates`를 빈 배열로 (계약 3.9, D-064)
+- ~~`nodeStates`·`edgeStates`가 없는 AGV state를 거부할지~~ 거부하지 않고 받되 "모름", 개수(`missingNodeStatesCount`)와 AGV별 첫 경고 로그 (D-065). 남은 것: 이 개수를 화면·운영 지표로 보여 줄지
+- 노드 그래프 거리로 ETA(통로 노드에 선 AGV, 주행 중 AGV의 남은 경로) 제안 검토 (D-064)
+- 성재원 님 PR #20 `mappers.js`에 `margin_state` 알리기 (D-062)
+- `ScenarioPlayer`(백엔드 테스트 재생기)에 `resend`·`mute`·소수 초 지원 (필요해지면, D-063)
+- 정지 권고 CANNOT_CLEAR(셀 고장) 장면, NO_RISK(열린 권고 중 메인 라인이 빔) 장면 추가 여부
+- 감사 로그(권고 확인)를 조성원 님 감사 로그 모듈과 연결 (계약 §5)
+- `JsonMasterDataProvider`와 그 테스트 정리 여부 (D-055)
 - D-018~D-021 서지우 확인. D-020은 설비 DAS 담당·작업지시서 작성자, D-021은 AGV 시뮬레이터·FMS 담당 확인
 - ADR-0019(VDA 5050)에 버전 2.1.0과 중복 판단 키 반영 (D-021)
 - 가동률 계획 정지 처리 11/17 현업 확인 (D-024)

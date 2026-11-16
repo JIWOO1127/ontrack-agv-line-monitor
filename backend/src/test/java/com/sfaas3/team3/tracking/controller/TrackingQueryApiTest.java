@@ -200,6 +200,8 @@ class TrackingQueryApiTest {
         assertThat((Object) JsonPath.read(body, "$.x")).isNotNull();
         assertThat((Object) JsonPath.read(body, "$.battery_charge")).isNotNull();
         assertThat((Boolean) JsonPath.read(body, "$.comm_lost")).isFalse();
+        assertThat((Integer) JsonPath.read(body, "$.remaining_nodes")).isZero(); // fixture nodeStates 빈 배열
+        assertThat((Integer) JsonPath.read(body, "$.remaining_edges")).isZero();
     }
 
     @Test

@@ -4,6 +4,7 @@
 - 상태: 초안 (팀 검토 필요)
 - 변경: 11/16 T3-8 — 예시를 기준정보에 맞춤(사양 코드), BF·OUT 단계와 재작업 순서, VDA 5050 머리 필드와 중복 판단 (`docs/sdd/T3-8-walking-skeleton/decision.md` D-019~D-021)
 - 변경: 11/16 T3-8 4단계 — 설비·구역·AGV 목록은 기준정보 전부, 못 받은 것은 상태 `null`. 응답 모양은 `docs/api/tracking.md`
+- 변경: 11/16 T3-19 M9 1차 — `/api/recommendations`에 기본 경보(설비 고장·통신 끊김·라인 막힘·인버터 트립)도 함께 나온다(`type`으로 구분), 확인 중복은 409. 응답 모양은 `docs/api/alerts.md`. 같은 날 `margin_state` 추가(§4 "무한대 두 가지"), AGV 작업 중 판단을 `nodeStates`로(§3.9)
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
 - 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
 
@@ -143,7 +144,8 @@ VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
 
 - order의 `nodes[].nodeId`와 `edges[].edgeId`는 기준정보 노드·간선 시트의 ID. 경로는 FMS가 그래프로 계산한다. 부품 AGV는 키팅대에서 셀 남쪽 도킹(`ST-S1-S`~`ST-S4-S`)으로 가는 부품 통로(서쪽 x=1, 남쪽 y=53.5)를 쓴다.
 - order의 `orderId`는 `task_id`와 같게 둔다.
-- state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`.
+- state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`, `nodeStates`, `edgeStates`.
+- **OnTrack은 `nodeStates`로 작업 중을 판단한다.** `nodeStates`·`edgeStates`가 남아 있거나, `driving`이 `true`이거나, `loads`가 있으면 작업 중이다. `orderId`로는 판단하지 않는다(VDA 5050은 주문을 끝내거나 취소해도 `orderId`를 남긴다). 그래서 AGV·FMS는 주문을 끝내면 `nodeStates`·`edgeStates`를 빈 배열로 보내야 한다. 두 필드는 VDA 5050 필수 필드이므로 빼지 않는다. 빠지면 OnTrack은 그 AGV를 "작업 여부 모름"으로 보고 쉬는 AGV로 세지 않는다(T3-8 decision D-064).
 - `version`은 `2.1.0`. `timestamp`는 UTC(`YYYY-MM-DDTHH:mm:ss.ffZ`). 받는 쪽은 `serialNumber` + `headerId` + `timestamp`로 중복을 막는다(`msg_id`가 없으므로). `headerId`만 보면 AGV를 다시 켰을 때 0부터 다시 세므로 새 메시지를 중복으로 버린다(T3-8 decision D-029).
 - `loads[].loadType`은 차체 `BODY`, 키트 `KIT`. `agvPosition.mapId`는 `plant-east`.
 - instantActions는 `stopPause`, `startPause`, `cancelOrder`만 쓴다.
@@ -165,8 +167,8 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task = `order_id`) | OPERATOR |
 | GET | `/api/tasks` | task 목록 (`?status=`, `?agv_id=`) | OPERATOR |
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
-| GET | `/api/recommendations` | 정지 권고 목록 | OPERATOR |
-| POST | `/api/recommendations/{id}/acknowledgements` | 권고 확인 | OPERATOR |
+| GET | `/api/recommendations`, `/api/recommendations/{id}` | 정지 권고·경보 목록·상세(`?status=`, `type`으로 구분. `docs/api/alerts.md`) | OPERATOR |
+| POST | `/api/recommendations/{id}/acknowledgements` | 권고·경보 확인. 이미 확인·해제면 409 `CONFLICT` | OPERATOR |
 | POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | OPERATOR |
 | POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
@@ -227,6 +229,8 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 - `ETA_cell_ready`: BF 맨 앞 차의 목적 셀(S4 대체 포함)이 차를 받을 수 있게 되는 예상 시간. AGV가 와도 내려놓을 셀이 없으면 BF는 비지 않기 때문이다. 셀이 고장이거나 키트가 0이면 무한대로 보고 바로 권고한다.
 - **단계:** 여유 < 124초(1택트) → WARNING(주의 표시). 여유 < 0 → CRITICAL(정지 권고, 확인 필요).
 - **해제:** 여유 ≥ 154초(1택트 + 30초)인 상태가 10초 이어지면 해제. 경계값 근처에서 경보가 깜빡이지 않게 하기 위해서다.
+- **재시작 직후:** 차체 AGV마다 실시간 state를 한 번 받을 때까지(최대 통신 끊김 판정 시간 5초) 판정하지 않는다. 복구한 AGV는 작업 여부를 모르기 때문이다. 기본 경보는 막지 않는다.
+- **무한대 두 가지:** `T_full`이 무한대(메인 라인에 차가 없어 BF가 찰 일이 없음)면 안전, `T_clear`만 무한대(BF를 비울 수 없음)면 위험이다. 둘 다 남은 초는 `null`이라 응답에 `margin_state`(`NUMBER`·`CANNOT_CLEAR`·`NO_RISK`)를 같이 준다. 둘 다 무한대면 안전 쪽(`NO_RISK`)이다.
 - **메시지:** 남은 초, 원인 후보(셀 고장, 키트 결품, 차체 AGV 부족(충전·통신 끊김 포함), 목적 셀 만차), 조치 제안(유휴 AGV 우선 배정, S4 대체 투입).
 - 같은 원인이면 열려 있는 권고 하나를 갱신한다. 실제로 BF가 차고 M5가 막히면 권고가 아니라 라인 상태 경보(`BLOCKED`)로 바뀐다.
 - 기준값은 기준정보 운영 기준 시트에 있다 (택트 124초 기준).

@@ -33,6 +33,8 @@ class AgvTracker {
                 m.orderId(),
                 m.loads() == null ? List.of() : m.loads(),
                 m.errors() == null ? List.of() : m.errors(),
+                m.nodeStates() == null ? null : m.nodeStates().size(), // 없으면 모름 (D-064)
+                m.edgeStates() == null ? null : m.edgeStates().size(),
                 false, // 받았으므로 통신 정상
                 m.headerId(),
                 ts,
@@ -56,7 +58,8 @@ class AgvTracker {
     void restore(List<AgvStatus> states, Instant restoredAt) {
         for (AgvStatus s : states) {
             store.putAgv(new AgvStatus(s.agvId(), s.x(), s.y(), s.theta(), s.lastNodeId(), s.driving(),
-                    s.batteryCharge(), s.orderId(), s.loads(), s.errors(), s.commLost(), s.lastHeaderId(),
+                    s.batteryCharge(), s.orderId(), s.loads(), s.errors(), s.remainingNodes(), s.remainingEdges(),
+                    s.commLost(), s.lastHeaderId(),
                     s.lastTs(), restoredAt));
         }
     }

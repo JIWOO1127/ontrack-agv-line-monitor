@@ -42,6 +42,54 @@ class AgvTrackingTest {
     }
 
     @Test
+    void nodeStates_edgeStates_개수를_남은_노드_엣지_수로_둔다() {
+        Msg m = msg.agvState(AGV, 1);
+        var nodes = m.body().putArray("nodeStates");
+        nodes.addObject().put("nodeId", "D_BF").put("sequenceId", 2).put("released", true);
+        nodes.addObject().put("nodeId", "D_S2").put("sequenceId", 4).put("released", true);
+        m.body().putArray("edgeStates").addObject().put("edgeId", "E_BF_S2").put("sequenceId", 3)
+                .put("released", true);
+
+        assertThat(send(m)).isEqualTo(Status.ACCEPTED);
+
+        AgvStatus agv = service.agv(AGV).orElseThrow();
+        assertThat(agv.remainingNodes()).isEqualTo(2);
+        assertThat(agv.remainingEdges()).isEqualTo(1);
+    }
+
+    @Test
+    void 주문을_끝내면_orderId가_남아도_남은_노드_엣지는_0이다() {
+        send(msg.agvState(AGV, 1)); // fixture: orderId T-000123, nodeStates·edgeStates 빈 배열
+
+        AgvStatus agv = service.agv(AGV).orElseThrow();
+        assertThat(agv.orderId()).isEqualTo("T-000123");
+        assertThat(agv.remainingNodes()).isZero();
+        assertThat(agv.remainingEdges()).isZero();
+    }
+
+    @Test
+    void nodeStates가_없는_메시지는_남은_노드_수를_모름으로_둔다() {
+        assertThat(send(msg.agvState(AGV, 1).without("nodeStates").without("edgeStates")))
+                .isEqualTo(Status.ACCEPTED); // 지금은 거부하지 않는다 (D-064)
+
+        AgvStatus agv = service.agv(AGV).orElseThrow();
+        assertThat(agv.remainingNodes()).isNull();
+        assertThat(agv.remainingEdges()).isNull();
+        assertThat(service.missingNodeStatesCount()).isEqualTo(1); // 거부 수처럼 센다
+        assertThat(service.rejectedCount()).isZero();
+    }
+
+    @Test
+    void nodeStates가_없는_state는_올_때마다_세고_있는_state는_세지_않는다() {
+        send(msg.agvState(AGV, 1)); // nodeStates 있음
+        send(msg.agvState(AGV, 2).without("nodeStates"));
+        clock.advance(Duration.ofSeconds(1));
+        send(msg.agvState(AGV, 3).without("edgeStates")); // 하나만 없어도 센다
+
+        assertThat(service.missingNodeStatesCount()).isEqualTo(2);
+    }
+
+    @Test
     void A1_AGV를_다시_켜서_headerId가_겹쳐도_timestamp가_다르면_받는다() {
         assertThat(send(msg.agvState(AGV, 0))).isEqualTo(Status.ACCEPTED);
         clock.advance(Duration.ofMinutes(3)); // AGV 시뮬레이터 재시작 → headerId가 0부터 다시

@@ -1,0 +1,51 @@
+# 정지 권고 장면 (T3-19, M9 LINE_STOP_RISK). 재생: python tools/replay/replay.py docs/design/fixtures/line-stop-risk.jsonl
+# 장면 1: BF 가득 + 쉬는 차체 AGV가 멀다 → WARNING → CRITICAL / 장면 2: 회복 → 한 번 떨어짐 → 다시 10초 유지 → CLEARED
+#
+# 계산 (docs/api/alerts.md, decision D-056·D-057). 기준값은 docs/design/master-data JSON:
+#   settings.json  정격 택트 124초, BF 버퍼 칸 수 2, 주의 기준 124초, 정지 권고 기준 0초, 해제 기준 154초, 충전 진입 20%
+#   route_matrix   BF 출구(ST-BF-OUT)까지 빈 차 시간: ST-S1-N(D_S1) 94초, ST-WAIT-B(D_WB) 18초
+#   해제 유지 10초는 application.yml ontrack.alert.clear-hold-seconds
+#   여유 = (2 − 점유) × 124 + t_next − ETA_AGV.   t_next = 124 − (지금 − 4초)  ← 차량 PV5-{yymmdd}-0901이 4초에 M5 START
+#   ETA_cell은 0 (BF에 차량 이벤트가 없다. BF 점유는 라인 상태 값만 쓴다)
+#
+# 쉬는 AGV (decision D-064): nodeStates·edgeStates가 비고, 서 있고(driving false), 짐이 없다. orderId는 보지 않는다.
+#   VDA 5050은 주문을 끝내거나 취소해도 orderId를 남긴다. 이 장면도 끝낸 AGV에 orderId를 남겨 둔다(B01, 40초·52초의 B03)
+#   엣지 ID는 기준정보에 없어 "시작노드-끝노드"로 쓴다. 경로는 route_matrix node_path
+#
+# | 초 | 메시지                                   | 여유 (초)                 | 되어야 하는 것                          |
+# | 0  | BF 1/2, B01 쉼 D_S1(끝낸 주문 남음), B02·B03 작업 중, B04 배터리 15% | 메인 라인에 차 없음 → +무한대 | 권고 없음 |
+# | 4  | 0901 M5 START                            | 124 + 124 − 0 − 94 = 154  | 권고 없음 (124 이상)                     |
+# | 10 | BF 2/2                                   | 0 + 118 − 94 = 24         | WARNING 열림, 원인 BODY_AGV_SHORTAGE     |
+# | 35 | (메시지 없음, 시간만 흐름)                | 0 + 93 − 94 = −1          | CRITICAL (34초를 넘으면 0 아래)          |
+# | 40 | B03 작업 끝(orderId 남음), 대기 장소 D_WB | 0 + 88 − 18 = 70          | WARNING으로 내려감 (아직 열림)           |
+# | 45 | BF 1/2                                   | 124 + 83 − 18 = 189       | 154 이상 → 해제 시간 세기 시작            |
+# | 50 | B03에 작업 배정 (nodeStates 생김)         | 124 + 78 − 94 = 108       | 154 밑 → 해제 시간 처음부터 (55초에 해제되면 틀림) |
+# | 52 | B03 배정 취소 (nodeStates 빔, orderId 남음) | 124 + 76 − 18 = 182     | 154 이상 → 다시 세기 시작                 |
+# | 62 |                                          | 124 + 66 − 18 = 172       | CLEARED (52초 + 10초)                    |
+# | 70 | 0901 M5 END                              | 메인 라인에 차 없음 → +무한대 | 다시 열리지 않음                       |
+# 실제 앱에서는 판정이 1초마다 돌아 위 시각보다 최대 1초 늦을 수 있다.
+# 같은 날 다시 재생하면 0901 기록이 이미 있어 결과가 달라질 수 있다(DB를 비우거나 다른 날 재생).
+#
+# ── 0초: 시작 상태 ──
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M5", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000899", "lastNodeId": "D_S1", "lastNodeSequenceId": 0, "nodeStates": [], "edgeStates": [], "driving": false, "agvPosition": {"x": 11.1, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 70.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "T-000901", "lastNodeId": "D_S2", "lastNodeSequenceId": 0, "nodeStates": [{"nodeId": "V_S2", "sequenceId": 2, "released": true}, {"nodeId": "D_Q1", "sequenceId": 10, "released": true}], "edgeStates": [{"edgeId": "D_S2-V_S2", "sequenceId": 1, "released": true}], "driving": false, "agvPosition": {"x": 30.0, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0911", "loadType": "BODY"}], "batteryState": {"batteryCharge": 66.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000902", "lastNodeId": "D_S3", "lastNodeSequenceId": 0, "nodeStates": [{"nodeId": "V_S3", "sequenceId": 2, "released": true}, {"nodeId": "D_Q1", "sequenceId": 8, "released": true}], "edgeStates": [{"edgeId": "D_S3-V_S3", "sequenceId": 1, "released": true}], "driving": false, "agvPosition": {"x": 48.9, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0912", "loadType": "BODY"}], "batteryState": {"batteryCharge": 58.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B04", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "nodeStates": [], "edgeStates": [], "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 15.0, "charging": false}}}
+# ── 장면 1: 차량 0901이 M5에서 작업, BF가 참 ──
+{"at": 2, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-{yymmdd}-0901", "spec": "CARGO", "plan_id": "PLAN-{yymmdd}-09", "plan_seq": 1}}
+{"at": 3, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0901", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 4, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0901", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+{"at": 10, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 2, "capacity": 2, "stop_reason": null}}
+# ── 장면 2: 회복 ──
+# 40초: B03이 작업을 끝내고 대기 장소로 (BF까지 18초). orderId는 남는다 (VDA 5050)
+{"at": 40, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000902", "lastNodeId": "D_WB", "lastNodeSequenceId": 8, "nodeStates": [], "edgeStates": [], "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 55.0, "charging": false}}}
+# 45초: BF 맨 앞 차가 셀로 나가 한 칸 빔
+{"at": 45, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+# 50초: B03에 다른 작업이 배정됨, 노드가 생김 (여유가 154 밑으로 떨어짐) → 52초: 배정 취소, 노드가 비지만 orderId는 남음
+{"at": 50, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000903", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "nodeStates": [{"nodeId": "V_CB2", "sequenceId": 2, "released": true}, {"nodeId": "D_BF", "sequenceId": 8, "released": true}], "edgeStates": [{"edgeId": "D_WB-V_CB2", "sequenceId": 1, "released": true}], "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 55.0, "charging": false}}}
+{"at": 52, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000903", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "nodeStates": [], "edgeStates": [], "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 55.0, "charging": false}}}
+# 62초: CLEARED 되어야 함 (메시지 없음)
+# 70초: 차량 0901이 M5를 나감 (메인 라인에 차가 없어 여유 +무한대)
+{"at": 70, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0901", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}

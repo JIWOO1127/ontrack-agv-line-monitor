@@ -1,0 +1,86 @@
+package com.sfaas3.team3.alert.service;
+
+import static com.sfaas3.team3.alert.support.AlertFixtures.T0;
+import static com.sfaas3.team3.alert.support.AlertFixtures.agvState;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sfaas3.team3.alert.support.AlertFixtures;
+import com.sfaas3.team3.tracking.dto.AgvStateMessage.Load;
+import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 쉬는 차체 AGV 판정 (decision D-064). orderId는 보지 않는다:
+ * VDA 5050은 주문을 끝낸 뒤에도 orderId를 남기고, FMS·AGV 시뮬레이터도 바로 비우지 않는다.
+ * 작업 중 = nodeStates·edgeStates가 남아 있음, 또는 주행 중, 또는 짐을 싣고 있음.
+ * 위치는 대기 장소 D_WB(BF까지 18초).
+ */
+class AgvPositionEtaSourceTest {
+
+    private final InMemoryCurrentStateStore store = new InMemoryCurrentStateStore();
+    private final AgvPositionEtaSource source =
+            new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings());
+
+    @Test
+    void 일을_끝낸_뒤_orderId가_남아도_nodeStates_edgeStates가_비면_쉬는_AGV다() {
+        agvState(store, "AGV-B01", "D_WB", "T-000123", false, List.of(), 0, 0);
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.seconds()).isEqualTo(18);
+        assertThat(eta.agvId()).isEqualTo("AGV-B01");
+    }
+
+    @Test
+    void nodeStates가_남아_있으면_작업_중이다() {
+        agvState(store, "AGV-B01", "D_WB", "T-000123", false, List.of(), 3, 0);
+
+        assertThat(source.etaToBf(T0).seconds()).isInfinite();
+        assertThat(source.etaToBf(T0).summary()).contains("작업 중 1대");
+    }
+
+    @Test
+    void edgeStates만_남아_있어도_작업_중이다() {
+        agvState(store, "AGV-B01", "D_WB", "T-000123", false, List.of(), 0, 1);
+
+        assertThat(source.etaToBf(T0).seconds()).isInfinite();
+    }
+
+    @Test
+    void 주행_중이면_남은_노드가_없어도_작업_중이다() {
+        agvState(store, "AGV-B01", "D_WB", "", true, List.of(), 0, 0);
+
+        assertThat(source.etaToBf(T0).seconds()).isInfinite();
+    }
+
+    @Test
+    void 짐을_싣고_있으면_작업_중이다() {
+        agvState(store, "AGV-B01", "D_WB", "", false, List.of(new Load("PV5-261116-0003", "BODY")), 0, 0);
+
+        assertThat(source.etaToBf(T0).seconds()).isInfinite();
+    }
+
+    @Test
+    void 남은_노드_수를_모르면_쉬는_것으로_세지_않는다() {
+        // 재시작 복구 직후: DB에는 남은 노드 수가 없다. 다음 state(1초 안)를 받을 때까지 모름
+        agvState(store, "AGV-B01", "D_WB", "", false, List.of(), null, null);
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.seconds()).isInfinite();
+        assertThat(eta.summary()).contains("쉬는 차체 AGV 없음", "작업 여부 모름 1대");
+    }
+
+    @Test
+    void 쉬는_AGV가_여럿이면_BF에_가장_가까운_것() {
+        agvState(store, "AGV-B01", "D_S1", "T-000120", false, List.of(), 0, 0);  // 94초
+        agvState(store, "AGV-B02", "D_CHB1", "T-000121", false, List.of(), 0, 0); // 16초
+        agvState(store, "AGV-B03", "D_BF", "T-000122", false, List.of(), 1, 1);   // 0초지만 작업 중
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.agvId()).isEqualTo("AGV-B02");
+        assertThat(eta.seconds()).isEqualTo(16);
+    }
+}

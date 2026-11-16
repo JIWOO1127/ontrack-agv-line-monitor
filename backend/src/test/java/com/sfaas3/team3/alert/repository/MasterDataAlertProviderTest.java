@@ -1,0 +1,71 @@
+package com.sfaas3.team3.alert.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sfaas3.team3.alert.domain.AlertMasterData;
+import com.sfaas3.team3.alert.domain.AlertSettings;
+import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
+import com.sfaas3.team3.masterdata.support.FakeMasterDataReader;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/** M9 기준값·기준정보를 M7 공용 조회 서비스로 읽는다. 기준정보는 docs/design/master-data 실제 JSON */
+class MasterDataAlertProviderTest {
+
+    private final FakeMasterDataReader reader = FakeMasterDataReader.real();
+
+    private MasterDataAlertProvider provider() {
+        return new MasterDataAlertProvider(new MasterDataQueryService(reader), Duration.ofSeconds(10),
+                Set.of("Q-CV1"));
+    }
+
+    @Test
+    void 운영_기준_시트에서_정지_권고_기준값을_읽는다() {
+        AlertSettings s = provider().settings();
+
+        assertThat(s.takt()).isEqualTo(124);            // 정격 택트
+        assertThat(s.bfCapacity()).isEqualTo(2);        // BF 버퍼 칸 수
+        assertThat(s.warnBelow()).isEqualTo(124);       // 정지 권고 주의 기준
+        assertThat(s.criticalBelow()).isZero();         // 정지 권고 기준
+        assertThat(s.clearAtOrAbove()).isEqualTo(154);  // 정지 권고 해제 기준
+        assertThat(s.judgePeriod()).isEqualTo(Duration.ofSeconds(1)); // 정지 권고 판정 주기
+        assertThat(s.chargeEntryPct()).isEqualTo(20);   // 충전 진입 기준
+        assertThat(s.clearHold()).isEqualTo(Duration.ofSeconds(10)); // 설정값
+        assertThat(s.commLostAfter()).isEqualTo(Duration.ofSeconds(5)); // 통신 끊김 판정 시간 (재시작 뒤 AGV 기다림, D-065)
+    }
+
+    @Test
+    void 검사_라인_기준값이_결정_필요면_null() {
+        AlertSettings s = provider().settings();
+
+        assertThat(s.inspectionIdleStop()).isNull();
+        assertThat(s.inspectionRestartMargin()).isNull();
+    }
+
+    @Test
+    void 필요한_운영_기준_행이_없으면_시작할_때_알린다() {
+        reader.removeRows("settings.json", "item", "정지 권고 해제 기준");
+
+        assertThatThrownBy(() -> provider().settings()).hasMessageContaining("정지 권고 해제 기준");
+    }
+
+    @Test
+    void 기준정보에서_계산에_쓰는_값을_만든다() {
+        AlertMasterData m = provider().master();
+
+        assertThat(m.mainZones()).containsExactly("M1", "M2", "M3", "M4", "M5");
+        assertThat(m.bfZone()).isEqualTo("BF");
+        assertThat(m.bfStation()).isEqualTo("ST-BF-OUT");
+        assertThat(m.specCells()).containsEntry("CARGO", List.of("S2", "S4")).containsEntry("CHASSIS", List.of());
+        assertThat(m.cellCycles()).containsEntry("S2", 220.0).doesNotContainKey("S4"); // S4는 "사양별 셀과 같음"
+        assertThat(m.cellEquipments().get("S2")).containsExactlyInAnyOrder("S2-EQ1", "S2-EQ2");
+        assertThat(m.nodeStations()).containsEntry("D_WB", "ST-WAIT-B");
+        assertThat(m.timeToBfFrom("D_WB")).contains(18.0); // 거리표 ST-WAIT-B → ST-BF-OUT time_empty_s
+        assertThat(m.timeToBfFrom("D_BF")).contains(0.0);
+        assertThat(m.bodyAgvIds()).containsExactlyInAnyOrder("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04");
+        assertThat(m.inverterEquipIds()).containsExactly("Q-CV1"); // 설정값
+    }
+}

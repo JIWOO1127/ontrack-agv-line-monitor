@@ -57,10 +57,10 @@ class TrackingSubscriptionTest {
     JdbcTemplate jdbc;
 
     @Test
-    void 앱이_뜨면_Flyway가_V1_V2를_반영한다() {
+    void 앱이_뜨면_Flyway가_V1_V2_V3를_반영한다() { // V3: M9 경보 표(T3-19)
         assertThat(jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class))
-                .containsExactly("1", "2");
+                .containsExactly("1", "2", "3");
     }
 
     @Test

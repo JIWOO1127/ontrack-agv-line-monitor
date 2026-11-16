@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -66,6 +67,9 @@ public class TrackingService {
     private final AgvTracker agvs;
     // 거부 이유별 개수. 거부된 메시지는 표에 저장하지 않고 로그와 개수로만 남긴다 (decision D-010)
     private final Map<RejectReason, AtomicLong> rejected = new ConcurrentHashMap<>();
+    // nodeStates·edgeStates가 없는 AGV state. 거부하지 않고 "작업 여부 모름"으로 받되, 거부처럼 개수와 로그로 남긴다 (D-065)
+    private final AtomicLong missingNodeStates = new AtomicLong();
+    private final Set<String> missingNodeStatesLogged = ConcurrentHashMap.newKeySet();
     // 보낸 곳별 최근 시계 차이(수신 시각 − ts). 어느 PC 시계가 틀렸는지 찾는 데 쓴다 (decision D-013)
     private final Map<String, Duration> clockSkews = new ConcurrentHashMap<>();
 
@@ -198,10 +202,23 @@ public class TrackingService {
                 notifyChange(TrackingChange.Kind.VEHICLE, m.bodyNo());
             }
             case AgvStateMessage m -> {
+                countMissingNodeStates(m);
                 agvs.apply(m, ts, receivedAt);
                 repository.saveAgv(agvs.find(m.serialNumber()).orElseThrow());
                 notifyChange(TrackingChange.Kind.AGV, m.serialNumber());
             }
+        }
+    }
+
+    /** 1초마다 오므로 AGV마다 처음 한 번만 경고 로그를 남기고, 나머지는 개수만 센다 */
+    private void countMissingNodeStates(AgvStateMessage m) {
+        if (m.nodeStates() != null && m.edgeStates() != null) {
+            return;
+        }
+        long total = missingNodeStates.incrementAndGet();
+        if (missingNodeStatesLogged.add(m.serialNumber())) {
+            log.warn("AGV state에 nodeStates·edgeStates 없음 agv={} (받되 작업 여부 모름으로 둔다, 계약 3.9) 누적 {}건",
+                    m.serialNumber(), total);
         }
     }
 
@@ -281,6 +298,11 @@ public class TrackingService {
     public long rejectedCount(RejectReason reason) {
         AtomicLong count = rejected.get(reason);
         return count == null ? 0 : count.get();
+    }
+
+    /** nodeStates·edgeStates가 없어 "작업 여부 모름"으로 받은 AGV state 수 (D-065) */
+    public long missingNodeStatesCount() {
+        return missingNodeStates.get();
     }
 
     public long rejectedCount() {

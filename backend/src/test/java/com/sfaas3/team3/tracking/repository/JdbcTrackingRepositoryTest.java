@@ -153,7 +153,8 @@ class JdbcTrackingRepositoryTest {
         assertThat(snapshot.equipmentEvents())
                 .containsExactly(new EquipmentEvent("S2-EQ1", EquipState.FAULT, EquipState.IDLE, T0, null));
         assertThat(snapshot.lines()).containsExactly(bufferLine());
-        assertThat(snapshot.agvs()).containsExactly(agv());
+        // 남은 노드·엣지 수는 저장하지 않는다: 복구하면 모름(null), 다음 state에서 채워진다 (decision D-064)
+        assertThat(snapshot.agvs()).containsExactly(agv(null, null));
         assertThat(snapshot.vehicleEvents()).containsExactly(register);
     }
 
@@ -162,9 +163,13 @@ class JdbcTrackingRepositoryTest {
     }
 
     private static AgvStatus agv() {
+        return agv(2, 1);
+    }
+
+    private static AgvStatus agv(Integer remainingNodes, Integer remainingEdges) {
         return new AgvStatus("AGV-B01", 12.5, 30.0, 1.57, "N-BF-OUT", true, 82.5, "T-000123",
                 List.of(new Load("PV5-261116-0001", "BODY")),
                 List.of(new AgvError("ROUTE_BLOCKED", "WARNING", "앞 AGV 대기")),
-                false, 42, T0, T0_RECEIVED);
+                remainingNodes, remainingEdges, false, 42, T0, T0_RECEIVED);
     }
 }

@@ -1,0 +1,105 @@
+package com.sfaas3.team3.alert.repository;
+
+import static com.sfaas3.team3.alert.support.AlertFixtures.T0;
+import static com.sfaas3.team3.tracking.support.TrackingDb.count;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sfaas3.team3.alert.domain.Alert;
+import com.sfaas3.team3.alert.domain.AlertEventType;
+import com.sfaas3.team3.alert.domain.AlertLevel;
+import com.sfaas3.team3.alert.domain.AlertNote;
+import com.sfaas3.team3.alert.domain.AlertStatus;
+import com.sfaas3.team3.alert.domain.AlertType;
+import com.sfaas3.team3.alert.domain.MarginCalc;
+import com.sfaas3.team3.alert.domain.TargetKind;
+import com.sfaas3.team3.tracking.support.RequiresDocker;
+import com.sfaas3.team3.tracking.support.TrackingDb;
+import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 경보 저장 (V3__create_alert.sql, decision D-058). 실제 PostgreSQL 17 + 운영과 같은 Flyway 파일 */
+@Testcontainers
+@RequiresDocker
+class JdbcAlertRepositoryTest {
+
+    @Container
+    static final PostgreSQLContainer PG = TrackingDb.container();
+
+    private static JdbcTemplate jdbc;
+    private JdbcAlertRepository repository;
+
+    @BeforeAll
+    static void migrate() {
+        jdbc = TrackingDb.migrate(PG);
+    }
+
+    @BeforeEach
+    void setUp() {
+        jdbc.execute("TRUNCATE alert_event, alert RESTART IDENTITY");
+        repository = new JdbcAlertRepository(jdbc, JsonMapper.builder().build());
+    }
+
+    private static Alert risk() {
+        return Alert.open(new Alert.Key(AlertType.LINE_STOP_RISK, TargetKind.ZONE, "BF"), AlertLevel.CRITICAL, -36,
+                new MarginCalc(2, 2, 124, 52, 52, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 0),
+                List.of(new AlertNote(AlertNote.BODY_AGV_SHORTAGE, "쉬는 차체 AGV 없음")),
+                List.of(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정")), T0);
+    }
+
+    @Test
+    void 저장하면_id가_생기고_그대로_읽힌다_원인_계산값_시간대까지() {
+        Alert saved = repository.save(risk(), AlertEventType.OPENED, null);
+
+        Alert read = repository.findById(saved.id()).orElseThrow();
+
+        assertThat(read).usingRecursiveComparison().ignoringFields("calc").isEqualTo(saved);
+        assertThat(read.calc().etaAgv()).isInfinite(); // 무한대도 그대로 (JSON에는 null로 저장)
+        assertThat(read.calc().tFull()).isEqualTo(52);
+        assertThat(read.openedAt()).isEqualTo(T0);
+    }
+
+    @Test
+    void id_없이_같은_경보를_두_번_저장해도_1행이다() {
+        repository.save(risk(), AlertEventType.OPENED, null);
+        repository.save(risk(), AlertEventType.OPENED, null); // 같은 자연키 → ON CONFLICT
+
+        assertThat(count(jdbc, "alert")).isEqualTo(1);
+        assertThat(count(jdbc, "alert_event")).isEqualTo(1);
+    }
+
+    @Test
+    void 갱신_확인_해제가_같은_행에_쌓이고_이력에_누가_남는다() {
+        Alert saved = repository.save(risk(), AlertEventType.OPENED, null);
+        Alert acked = repository.save(saved.acknowledge("12345678", T0.plusSeconds(5)), AlertEventType.ACKED,
+                "12345678");
+        repository.save(acked.clear(T0.plusSeconds(30)), AlertEventType.CLEARED, null);
+
+        Alert read = repository.findById(saved.id()).orElseThrow();
+        assertThat(read.status()).isEqualTo(AlertStatus.CLEARED);
+        assertThat(read.ackedBy()).isEqualTo("12345678");
+        assertThat(count(jdbc, "alert")).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT actor FROM alert_event ORDER BY id", String.class))
+                .containsExactly(null, "12345678", null);
+    }
+
+    @Test
+    void 열린_것과_최근_목록() {
+        Alert open = repository.save(risk(), AlertEventType.OPENED, null);
+        Alert fault = repository.save(Alert.open(new Alert.Key(AlertType.EQUIP_FAULT, TargetKind.EQUIPMENT,
+                "S2-EQ2"), AlertLevel.CRITICAL, null, null, List.of(), List.of(), T0.plusSeconds(1)),
+                AlertEventType.OPENED, null);
+        repository.save(fault.clear(T0.plusSeconds(9)), AlertEventType.CLEARED, null);
+
+        assertThat(repository.findActive()).extracting(Alert::id).containsExactly(open.id());
+        assertThat(repository.findRecent(null)).extracting(Alert::type)
+                .containsExactly(AlertType.EQUIP_FAULT, AlertType.LINE_STOP_RISK); // updated_at 최신순
+        assertThat(repository.findRecent(AlertStatus.CLEARED)).extracting(Alert::id).containsExactly(fault.id());
+    }
+}

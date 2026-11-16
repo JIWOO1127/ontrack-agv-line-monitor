@@ -4,9 +4,16 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { fetchMe, login, logout, UnauthenticatedError } from '@/api/auth'
 import { fetchAgvs, fetchEquipments, fetchVehicles, fetchZones } from '@/api/tracking'
+import { fetchAlerts } from '@/api/alerts'
 import { CHANNELS, connectRealtime } from '@/api/realtime'
 import { createUpdateBuffer } from '@/realtime/updateBuffer'
-import { applyBatch, createBoard, summarize } from '@/realtime/statusBoard'
+import {
+  applyBatch,
+  createBoard,
+  marginText,
+  summarize,
+  summarizeAlerts,
+} from '@/realtime/statusBoard'
 
 const phase = ref('checking') // checking | login | ready | error
 const user = ref(null)
@@ -16,23 +23,26 @@ const errorText = ref('')
 const connection = ref('disconnected')
 const board = reactive(createBoard())
 const summary = computed(() => summarize(board))
+const alertSummary = computed(() => summarizeAlerts(board))
 
 const buffer = createUpdateBuffer({ apply: (batch) => applyBatch(board, batch), idField: CHANNELS })
 let disconnect = null
 let connectedOnce = false
 
 async function loadAll() {
-  const [equipments, zones, vehicles, agvs] = await Promise.all([
+  const [equipments, zones, vehicles, agvs, alerts] = await Promise.all([
     fetchEquipments(),
     fetchZones(),
     fetchVehicles(),
     fetchAgvs(),
+    fetchAlerts(),
   ])
-  Object.assign(board, { equipments, zones, vehicles, agvs })
+  Object.assign(board, { equipments, zones, vehicles, agvs, alerts })
   buffer.seed('/topic/equipments', equipments)
   buffer.seed('/topic/zones', zones)
   buffer.seed('/topic/vehicles', vehicles)
   buffer.seed('/topic/agvs', agvs)
+  buffer.seed('/topic/alerts', alerts)
 }
 
 function connect() {
@@ -143,6 +153,19 @@ const num = (v, digits = 1) => (v === null || v === undefined ? '-' : v.toFixed(
           순서 이상 {{ summary.outOfOrder }}대
         </span>
         <button type="button" @click="submitLogout">로그아웃</button>
+      </p>
+
+      <!-- 경보·권고는 한 줄 요약만 (자세한 화면·확인 버튼은 3D 화면, docs/api/alerts.md) -->
+      <p data-test="alerts" :class="alertSummary.critical > 0 ? 'bad' : ''">
+        열린 경보 {{ alertSummary.open }}건 (심각 {{ alertSummary.critical }}) ·
+        <template v-if="alertSummary.lineStop">
+          정지 권고 {{ alertSummary.lineStop.level }} 여유
+          {{ marginText(alertSummary.lineStop) }}
+          <template v-if="alertSummary.lineStop.causes.length">
+            — {{ alertSummary.lineStop.causes[0].message }}
+          </template>
+        </template>
+        <template v-else>정지 권고 없음</template>
       </p>
 
       <h3>설비 ({{ board.equipments.length }})</h3>

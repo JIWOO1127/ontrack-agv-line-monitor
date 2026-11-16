@@ -1,0 +1,342 @@
+package com.sfaas3.team3.alert.service;
+
+import static com.sfaas3.team3.alert.support.AlertFixtures.T0;
+import static com.sfaas3.team3.alert.support.AlertFixtures.agvState;
+import static com.sfaas3.team3.alert.support.AlertFixtures.bf;
+import static com.sfaas3.team3.alert.support.AlertFixtures.busyAgv;
+import static com.sfaas3.team3.alert.support.AlertFixtures.carInBf;
+import static com.sfaas3.team3.alert.support.AlertFixtures.carWorking;
+import static com.sfaas3.team3.alert.support.AlertFixtures.equipment;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sfaas3.team3.alert.domain.Alert;
+import com.sfaas3.team3.alert.domain.AlertEventType;
+import com.sfaas3.team3.alert.domain.AlertLevel;
+import com.sfaas3.team3.alert.domain.AlertStatus;
+import com.sfaas3.team3.alert.domain.AlertType;
+import com.sfaas3.team3.alert.domain.MarginState;
+import com.sfaas3.team3.alert.dto.AlertResponse;
+import com.sfaas3.team3.alert.support.AlertFixtures;
+import com.sfaas3.team3.alert.support.InMemoryAlertRepository;
+import com.sfaas3.team3.common.exception.BusinessException;
+import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.common.realtime.RealtimeChannels;
+import com.sfaas3.team3.tracking.domain.EquipState;
+import com.sfaas3.team3.tracking.domain.LineCondition;
+import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
+import com.sfaas3.team3.tracking.service.TrackingChange;
+import com.sfaas3.team3.tracking.support.MutableClock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 경보 서비스: M8 변경 알림·1초 판정 → 저장(메모리 가짜) → /topic/alerts. 시간은 MutableClock.
+ */
+class AlertServiceTest {
+
+    private final MutableClock clock = new MutableClock(T0);
+    private final InMemoryCurrentStateStore store = new InMemoryCurrentStateStore();
+    private final InMemoryAlertRepository repository = new InMemoryAlertRepository();
+    private final List<Object> published = new ArrayList<>();
+    private AlertService service;
+
+    @BeforeEach
+    void setUp() {
+        service = AlertService.create(repository, (channel, message) -> {
+            assertThat(channel).isEqualTo(RealtimeChannels.ALERTS);
+            published.add(message);
+        }, store, AlertFixtures.settings(), AlertFixtures.master(), clock);
+    }
+
+    /** BF 2칸이 찼고 쉬는 차체 AGV가 없다: 여유 무한대 음수 → CRITICAL */
+    private void bfFullNoAgv() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 60);
+        busyAgv(store, "AGV-B01", "D_WB");
+        bf(store, LineCondition.RUN, 2);
+    }
+
+    // ---- 기본 경보 ----
+
+    @Test
+    void 설비_FAULT_알림이_오면_EQUIP_FAULT를_저장하고_보낸다() {
+        equipment(store, "S2-EQ2", EquipState.FAULT);
+
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+
+        assertThat(repository.rows()).singleElement().extracting(Alert::type).isEqualTo(AlertType.EQUIP_FAULT);
+        assertThat(published).singleElement().isInstanceOf(AlertResponse.class);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED);
+    }
+
+    @Test
+    void 같은_FAULT_알림이_다시_와도_경보는_1건이고_다시_보내지_않는다() {
+        equipment(store, "S2-EQ2", EquipState.FAULT);
+        TrackingChange change = new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2");
+
+        service.onTrackingChange(change);
+        service.onTrackingChange(change);
+
+        assertThat(repository.rows()).hasSize(1);
+        assertThat(published).hasSize(1);
+    }
+
+    // ---- 정지 권고 ----
+
+    @Test
+    void BF가_차고_쉬는_AGV가_없으면_1초_판정에서_CRITICAL_권고() {
+        bfFullNoAgv();
+
+        service.evaluate();
+
+        Alert alert = repository.rows().getFirst();
+        assertThat(alert.type()).isEqualTo(AlertType.LINE_STOP_RISK);
+        assertThat(alert.level()).isEqualTo(AlertLevel.CRITICAL);
+        assertThat(alert.marginS()).isNull(); // 무한대
+        assertThat(((AlertResponse) published.getFirst()).causes()).isNotEmpty();
+    }
+
+    // ---- 재시작 직후 (decision D-065) ----
+
+    private static final List<String> BODY_AGVS = List.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04");
+
+    /** 복구 직후 모습: M5 차 + BF 가득, 차체 AGV 4대는 DB에서 복구돼 남은 노드 수를 모름 */
+    private void restoredBfFullAgvsUnknown() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 60);
+        bf(store, LineCondition.RUN, 2);
+        BODY_AGVS.forEach(id -> agvState(store, id, "D_WB", "T-000100", false, List.of(), null, null));
+    }
+
+    /** M8이 실시간 state를 받아 알림을 보낸 것처럼: 작업 중 상태로 바꾸고 알림 */
+    private void receivedBusy(String agvId) {
+        busyAgv(store, agvId, "D_S1");
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.AGV, agvId));
+    }
+
+    private boolean lineStopOpened() {
+        return repository.rows().stream().anyMatch(a -> a.type() == AlertType.LINE_STOP_RISK);
+    }
+
+    @Test
+    void 복구_직후_BF가_가득이고_AGV_남은_수를_모르면_정지_권고를_열지_않는다() {
+        restoredBfFullAgvsUnknown();
+        service.restore();
+
+        service.evaluate();
+
+        assertThat(lineStopOpened()).isFalse(); // 막지 않으면 "쉬는 AGV 없음" → CANNOT_CLEAR로 열린다
+    }
+
+    @Test
+    void 차체_AGV마다_실시간_state를_한_번_받으면_바로_판정을_시작한다() {
+        restoredBfFullAgvsUnknown();
+        service.restore();
+        BODY_AGVS.forEach(this::receivedBusy);
+        clock.advance(Duration.ofSeconds(1)); // 통신 끊김 판정 시간(5초)보다 이르다
+
+        service.evaluate();
+
+        assertThat(lineStopOpened()).isTrue(); // 모두 작업 중이라 정말 쉬는 AGV가 없다
+    }
+
+    @Test
+    void 한_AGV가_끝까지_안_오면_통신_끊김_판정_시간이_지난_뒤_판정을_시작한다() {
+        restoredBfFullAgvsUnknown();
+        service.restore();
+        BODY_AGVS.subList(0, 3).forEach(this::receivedBusy); // AGV-B04는 안 옴
+
+        clock.advance(Duration.ofSeconds(4));
+        service.evaluate();
+        assertThat(lineStopOpened()).as("4초: 아직 기다림").isFalse();
+
+        clock.advance(Duration.ofSeconds(1));
+        service.evaluate();
+        assertThat(lineStopOpened()).as("5초(운영 기준 통신 끊김 판정 시간): 판정 시작").isTrue();
+    }
+
+    @Test
+    void 통신_끊김_알림은_실시간_state를_받은_것으로_치지_않는다() {
+        restoredBfFullAgvsUnknown();
+        service.restore();
+        BODY_AGVS.subList(0, 3).forEach(this::receivedBusy);
+        AlertFixtures.agv(store, "AGV-B04", "D_WB", "", List.of(), 80, true); // M8이 끊김으로 바꾸고 알림
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.AGV, "AGV-B04"));
+
+        service.evaluate();
+
+        assertThat(lineStopOpened()).isFalse();
+    }
+
+    @Test
+    void 기다리는_동안에도_기본_경보는_막지_않는다() {
+        restoredBfFullAgvsUnknown();
+        service.restore();
+        equipment(store, "S2-EQ2", EquipState.FAULT);
+
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+
+        assertThat(repository.rows()).extracting(Alert::type).containsExactly(AlertType.EQUIP_FAULT);
+    }
+
+    @Test
+    void 비울_수_없는_권고는_margin_state가_CANNOT_CLEAR() {
+        bfFullNoAgv();
+
+        service.evaluate();
+
+        AlertResponse opened = (AlertResponse) published.getLast();
+        assertThat(opened.marginS()).isNull();
+        assertThat(opened.marginState()).isEqualTo("CANNOT_CLEAR");
+    }
+
+    @Test
+    void 열린_권고가_만차_위험_없음으로_바뀌면_margin_s는_그대로_null이어도_NO_RISK로_다시_보낸다() {
+        bfFullNoAgv();
+        service.evaluate(); // CRITICAL, CANNOT_CLEAR
+        int before = published.size();
+
+        carInBf(store, "PV5-261116-0010", "CARGO", clock.instant(), 0); // M5의 차가 BF로: 메인 라인이 빔
+        clock.advance(Duration.ofSeconds(1));
+        service.evaluate();
+
+        assertThat(published).hasSize(before + 1); // 여유 초·단계·원인이 같아도 여유 상태가 바뀌면 보낸다
+        AlertResponse after = (AlertResponse) published.getLast();
+        assertThat(after.status()).isEqualTo("OPEN"); // 해제는 10초 뒤
+        assertThat(after.marginS()).isNull();
+        assertThat(after.marginState()).isEqualTo("NO_RISK");
+        assertThat(repository.rows().getFirst().calc().state()).isEqualTo(MarginState.NO_RISK); // 저장도 됨
+    }
+
+    @Test
+    void 같은_원인으로_다시_계산해도_권고는_1건만_남는다() {
+        bfFullNoAgv();
+
+        for (int i = 0; i < 5; i++) {
+            service.evaluate();
+            clock.advance(Duration.ofSeconds(1));
+        }
+
+        assertThat(repository.rows()).hasSize(1);
+        assertThat(published).hasSize(1); // 단계·원인·여유가 그대로라 다시 보내지 않는다
+    }
+
+    @Test
+    void 판정_시각은_Clock에서_받는다() {
+        bfFullNoAgv();
+        clock.advance(Duration.ofMinutes(3));
+
+        service.evaluate();
+
+        assertThat(repository.rows().getFirst().openedAt()).isEqualTo(T0.plus(Duration.ofMinutes(3)));
+    }
+
+    // ---- 확인 ----
+
+    @Test
+    void 확인하면_ACKED와_누가_언제를_저장하고_보낸다() {
+        bfFullNoAgv();
+        service.evaluate();
+        long id = repository.rows().getFirst().id();
+        clock.advance(Duration.ofSeconds(5));
+
+        AlertResponse acked = service.acknowledge(id, "12345678");
+
+        assertThat(acked.status()).isEqualTo("ACKED");
+        assertThat(acked.ackedBy()).isEqualTo("12345678");
+        assertThat(repository.findById(id).orElseThrow().ackedAt()).isEqualTo(T0.plusSeconds(5));
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::actor).contains("12345678");
+        assertThat(published).hasSize(2);
+    }
+
+    @Test
+    void 같은_확인을_두_번_보내면_CONFLICT() {
+        bfFullNoAgv();
+        service.evaluate();
+        long id = repository.rows().getFirst().id();
+        service.acknowledge(id, "12345678");
+
+        assertThatThrownBy(() -> service.acknowledge(id, "12345678"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.CONFLICT);
+    }
+
+    @Test
+    void 해제된_경보를_확인하면_CONFLICT() {
+        equipment(store, "S2-EQ2", EquipState.FAULT);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+        long id = repository.rows().getFirst().id();
+        equipment(store, "S2-EQ2", EquipState.IDLE);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+
+        assertThatThrownBy(() -> service.acknowledge(id, "12345678"))
+                .extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.CONFLICT);
+    }
+
+    @Test
+    void 없는_id를_확인하면_NOT_FOUND() {
+        assertThatThrownBy(() -> service.acknowledge(999, "12345678"))
+                .extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThatThrownBy(() -> service.get(999))
+                .extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.NOT_FOUND);
+    }
+
+    // ---- 목록 ----
+
+    @Test
+    void 목록은_열린_것과_해제된_것을_상태로_거른다() {
+        bfFullNoAgv();
+        service.evaluate();
+        equipment(store, "S2-EQ2", EquipState.FAULT);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+        equipment(store, "S2-EQ2", EquipState.IDLE);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "S2-EQ2"));
+
+        assertThat(service.list(null)).hasSize(2);
+        assertThat(service.list("CLEARED")).extracting(AlertResponse::type).containsExactly("EQUIP_FAULT");
+        assertThat(service.list("OPEN")).extracting(AlertResponse::type).containsExactly("LINE_STOP_RISK");
+        assertThatThrownBy(() -> service.list("WRONG"))
+                .extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+    }
+
+    // ---- 재시작 복구 ----
+
+    @Test
+    void 재시작하면_열린_경보를_DB에서_복구하고_보내지_않는다_다시_계산해도_새로_만들지_않는다() {
+        bfFullNoAgv();
+        service.evaluate();
+        long id = repository.rows().getFirst().id();
+        published.clear();
+
+        AlertService restarted = AlertService.create(repository, (c, m) -> published.add(m), store,
+                AlertFixtures.settings(), AlertFixtures.master(), clock);
+        restarted.restore();
+        clock.advance(Duration.ofSeconds(5)); // AGV state를 기다리는 시간(통신 끊김 판정 5초)이 지나 실제로 다시 계산한다 (D-065)
+        restarted.evaluate();
+
+        assertThat(published).isEmpty();
+        assertThat(repository.rows()).singleElement().extracting(Alert::id).isEqualTo(id);
+    }
+
+    @Test
+    void 확인한_권고가_다시_올라가면_REOPENED_이력() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        AlertFixtures.idleAgv(store, "AGV-B01", "D_WB"); // 18초
+        bf(store, LineCondition.RUN, 2); // 여유 52 − 18 = 34 → WARNING
+        service.evaluate();
+        long id = repository.rows().getFirst().id();
+        service.acknowledge(id, "12345678");
+
+        busyAgv(store, "AGV-B01", "D_WB"); // AGV가 없어짐 → CRITICAL
+        service.evaluate();
+
+        assertThat(repository.findById(id).orElseThrow().status()).isEqualTo(AlertStatus.OPEN);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED, AlertEventType.ACKED, AlertEventType.REOPENED);
+    }
+}

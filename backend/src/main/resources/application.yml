@@ -30,6 +30,15 @@ ontrack:
     # 인터페이스 계약 1장 client_id 규칙 "프로그램-번호". 서버를 여러 대 띄우면 번호를 다르게 준다
     client-id: ontrack-${ONTRACK_SERVER_NO:1}
     qos: 1
+  # 경보·정지 권고(M9, T3-19). 기준값은 기준정보 운영 기준 시트에서 읽고, 시트에 없는 값만 여기 둔다
+  alert:
+    # false면 M9(경보 판정·저장·/api/recommendations)를 만들지 않는다. M8이 꺼져 있어도 만들지 않는다
+    enabled: ${ALERT_ENABLED:true}
+    # 해제 기준 이상인 상태가 이 시간(초) 이어지면 해제 (계약 §4 "10초"). 시트에 행이 없다 (decision D-057)
+    clear-hold-seconds: 10
+    # FAULT를 INV_TRIP으로 볼 인버터 설비. 가정: 인버터 trip 수집(T3-13)이 들어오면 바꾼다 (decision D-059)
+    inverter-equipment-ids:
+      - Q-CV1
 
 server:
   port: 8080

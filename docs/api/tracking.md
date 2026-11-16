@@ -150,6 +150,8 @@
   "order_id": "T-000123",
   "loads": [{"load_id": "PV5-261116-0003", "load_type": "BODY"}],
   "errors": [],
+  "remaining_nodes": 2,
+  "remaining_edges": 1,
   "comm_lost": false,
   "last_ts": "2026-11-16T10:15:30.1+09:00",
   "last_received_at": "2026-11-16T10:15:30.2+09:00"
@@ -160,11 +162,12 @@
 | --- | --- |
 | `x`, `y`, `theta` | 위치(m)와 방향(rad). AGV가 위치를 안 보냈으면 `null` |
 | `battery_charge` | 배터리 % |
-| `order_id` | 지금 수행 중인 운반 작업. FMS가 `task_id`와 같게 둔다(계약 3.9). 없으면 `null` |
+| `order_id` | 마지막으로 받은 운반 작업. FMS가 `task_id`와 같게 둔다(계약 3.9). 작업을 끝내도 남아 있을 수 있다(VDA 5050). 작업 중인지는 `remaining_nodes`로 본다. 없으면 `null` |
 | `loads` | 싣고 있는 것. `load_type`은 `BODY` 차체, `KIT` 키트 |
 | `errors` | VDA 5050 오류 `{"error_type","error_level","error_description"}` |
+| `remaining_nodes` / `remaining_edges` | 아직 지나지 않은 주문 노드·엣지 수(VDA 5050 `nodeStates`·`edgeStates` 개수). 0이면 주문을 끝냈다(`order_id`는 남아 있을 수 있다). `null`이면 모름: state에 필드가 없었거나, 서버 재시작 뒤 아직 state를 못 받았다(DB에 저장하지 않음). 정지 권고의 "쉬는 AGV" 판단에 쓴다(계약 3.9). 재시작 직후에는 정지 권고가 차체 AGV state를 한 번씩 받을 때까지 기다린다(decision D-065) |
 | `comm_lost` | state가 5초 동안 안 옴. `null`이면 받은 적 없음 |
 
-받은 적 없는 AGV: `{"agv_id":"AGV-P02","x":null,"y":null,"theta":null,"last_node_id":null,"driving":null,"battery_charge":null,"order_id":null,"loads":[],"errors":[],"comm_lost":null,"last_ts":null,"last_received_at":null}`
+받은 적 없는 AGV: `{"agv_id":"AGV-P02","x":null,"y":null,"theta":null,"last_node_id":null,"driving":null,"battery_charge":null,"order_id":null,"loads":[],"errors":[],"remaining_nodes":null,"remaining_edges":null,"comm_lost":null,"last_ts":null,"last_received_at":null}`
 
 화면은 AGV 위치가 초당 2번까지만 오므로 그 사이를 보간해서 그린다(계약 §4).
