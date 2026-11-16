@@ -1,0 +1,174 @@
+package com.sfaas3.team3.fms.dispatch.domain;
+
+import com.sfaas3.team3.fms.cell.domain.CellSelector;
+import com.sfaas3.team3.fms.cell.domain.CellSelector.CellChoice;
+import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
+import com.sfaas3.team3.fms.cell.domain.CellSelector.Reason;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.AgvSnapshot;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvProfile;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvType;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.SpecRule;
+import com.sfaas3.team3.fms.route.domain.Route;
+import com.sfaas3.team3.fms.route.domain.RouteException;
+import com.sfaas3.team3.fms.route.domain.RouteFinder;
+import com.sfaas3.team3.fms.task.domain.Task;
+import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * 준비된 task → 쉬는 차체 AGV 중 <b>가장 가까운 것</b>(S04). 순수 Java.
+ *
+ * <p>가까움 = AGV 의 현재 노드(lastNodeId)에서 task 출발지 노드까지 최단 경로 길이(그 AGV 의 통로망 안에서).
+ * 동률이면 AGV ID 사전순. 쉬는 AGV 가 없거나 경로가 없으면 task 는 대기(실패 아님)로 남는다.
+ *
+ * <p>가정: 차체 AGV(BODY)는 leg 1·2 모두 맡을 수 있다(계획의 R-B01~04 / R-B05~08 구분은 기준정보 확인 전까지 반영하지 않음).
+ */
+public final class Dispatcher {
+
+    public enum AssignmentReason { NEAREST, REASSIGN_CELL_FAULT, REASSIGN_AGV_LOST, MANUAL }
+
+    /**
+     * @param nodePath      AGV 현재 노드 → 출발지 → 도착지 전체 경로(order 의 노드 목록 근거)
+     * @param pickupDistanceM AGV 현재 위치에서 출발지까지 거리(ETA 계산 근거)
+     * @param cellId        leg 1 이면 선택된 셀, leg 2 는 null
+     */
+    public record Assignment(Task task, String agvId, AssignmentReason reason, List<String> nodePath,
+                             double pickupDistanceM, String cellId, double dropDistanceM) {}
+
+    public static final String NO_IDLE_AGV = "NO_IDLE_AGV";
+    public static final String NO_ROUTE = "NO_ROUTE";
+    public static final String UNKNOWN_NODE = "UNKNOWN_NODE";
+    public static final String NO_CELL = "NO_CELL";
+    public static final String UNKNOWN_SPEC = "UNKNOWN_SPEC";
+    public static final String NO_SOURCE = "NO_SOURCE";
+    /** 한 task 를 처리하다 예외가 났다. 그 task 만 대기로 남기고 나머지는 계속 배정한다. */
+    public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
+
+    public record Waiting(String taskId, String reason) {}
+
+    public record Round(List<Assignment> assignments, List<Waiting> waiting) {}
+
+    private final MasterData md;
+    private final RouteFinder routes;
+    private final CellSelector cells;
+
+    public Dispatcher(MasterData md, RouteFinder routes, CellSelector cells) {
+        this.md = md;
+        this.routes = routes;
+        this.cells = cells;
+    }
+
+    /**
+     * 한 번의 배차 라운드. 준비된 task 를 대기열 순서로 하나씩 배정하고 board 를 갱신한다(assign 호출).
+     *
+     * @param cellStatus 설비 상태(고장/사용 중). 모르는 셀은 정상·비어 있음으로 본다(가정 A-CELL)
+     */
+    public Round dispatch(TaskBoard board, FleetRegistry fleet, Function<String, CellStatus> cellStatus) {
+        List<Assignment> assignments = new ArrayList<>();
+        List<Waiting> waiting = new ArrayList<>();
+        Set<String> busy = new HashSet<>(board.busyAgvs());
+        Set<String> reserved = new HashSet<>(board.reservedCells());
+
+        for (Task t : board.readyTasks()) {
+            try {
+                String source = t.source();
+                if (source == null) {
+                    waiting.add(new Waiting(t.taskId(), NO_SOURCE));
+                    continue;
+                }
+                String destination = t.destination();
+                AssignmentReason reason = AssignmentReason.NEAREST;
+                String chosenCell = null;
+                if (t.leg() == 1 && destination == null) {
+                    SpecRule rule = md.specs().get(t.spec());
+                    if (rule == null) {
+                        waiting.add(new Waiting(t.taskId(), UNKNOWN_SPEC));
+                        continue;
+                    }
+                    Set<String> taken = reserved;
+                    Optional<CellChoice> choice = cells.choose(rule, id -> {
+                        CellStatus s = cellStatus.apply(id);
+                        return new CellStatus(id, s.faulted(), s.occupied() || taken.contains(id));
+                    });
+                    if (choice.isEmpty()) {
+                        waiting.add(new Waiting(t.taskId(), NO_CELL));
+                        continue;
+                    }
+                    chosenCell = choice.get().cellId();
+                    destination = chosenCell;
+                    if (choice.get().reason() == Reason.OVERFLOW_FAULT) {
+                        reason = AssignmentReason.REASSIGN_CELL_FAULT;
+                    }
+                }
+                Optional<String> srcNode = md.nodeOfStation(source);
+                Optional<String> dstNode = md.nodeOfStation(destination);
+                if (srcNode.isEmpty() || dstNode.isEmpty()) {
+                    waiting.add(new Waiting(t.taskId(), UNKNOWN_NODE));
+                    continue;
+                }
+
+                String best = null;
+                Route bestToPickup = null;
+                AgvProfile bestProfile = null;
+                boolean sawIdle = false;
+                boolean sawUnknownNode = false;
+                for (AgvProfile profile : md.agvs().values()) {
+                    if (profile.type() != AgvType.BODY || busy.contains(profile.agvId())) {
+                        continue;
+                    }
+                    Optional<AgvSnapshot> snap = fleet.snapshot(profile.agvId());
+                    if (snap.isEmpty() || !snap.get().idle()) {
+                        continue;
+                    }
+                    sawIdle = true;
+                    try {
+                        Route toPickup = routes.find(snap.get().lastNodeId(), srcNode.get(), profile.network());
+                        if (best == null || toPickup.lengthM() < bestToPickup.lengthM() - 1e-9
+                                || (Math.abs(toPickup.lengthM() - bestToPickup.lengthM()) <= 1e-9
+                                        && profile.agvId().compareTo(best) < 0)) {
+                            best = profile.agvId();
+                            bestToPickup = toPickup;
+                            bestProfile = profile;
+                        }
+                    } catch (RouteException.UnknownNode e) {
+                        sawUnknownNode = true;
+                    } catch (RouteException.NoRoute e) {
+                        // 이 AGV 로는 갈 수 없음 — 다른 후보를 본다
+                    }
+                }
+                if (best == null) {
+                    waiting.add(new Waiting(t.taskId(), !sawIdle ? NO_IDLE_AGV : sawUnknownNode ? UNKNOWN_NODE : NO_ROUTE));
+                    continue;
+                }
+                Route toDrop;
+                try {
+                    toDrop = routes.find(srcNode.get(), dstNode.get(), bestProfile.network());
+                } catch (RouteException.UnknownNode e) {
+                    waiting.add(new Waiting(t.taskId(), UNKNOWN_NODE));
+                    continue;
+                } catch (RouteException.NoRoute e) {
+                    waiting.add(new Waiting(t.taskId(), NO_ROUTE));
+                    continue;
+                }
+                List<String> path = new ArrayList<>(bestToPickup.nodePath());
+                path.addAll(toDrop.nodePath().subList(1, toDrop.nodePath().size())); // 출발지 노드는 한 번만
+                board.assign(t.taskId(), best, chosenCell);
+                busy.add(best);
+                if (chosenCell != null) {
+                    reserved.add(chosenCell);
+                }
+                assignments.add(new Assignment(t, best, reason, path, bestToPickup.lengthM(), chosenCell, toDrop.lengthM()));
+            } catch (RuntimeException e) { // 이 task 만 대기로 남기고 다음 task 로 간다
+                waiting.add(new Waiting(t.taskId(), INTERNAL_ERROR));
+            }
+        }
+        return new Round(assignments, waiting);
+    }
+}

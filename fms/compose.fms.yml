@@ -1,0 +1,29 @@
+# FMS 단독 실행/시험용. 루트 compose.yml(DB + 브로커)과는 별개 프로젝트이며 그 파일을 바꾸지 않는다.
+#   cd fms
+#   docker compose -f compose.fms.yml up -d --build
+#   docker compose -f compose.fms.yml logs -f fms
+#
+# 루트 compose 의 브로커(호스트 1883)와 겹치지 않게 이 파일의 브로커는 호스트 1884 에 연다.
+# 바꾸려면 환경변수 FMS_BROKER_PORT(루트 compose 의 MQTT_PORT 와 이름을 다르게 했다).
+# 팀 브로커를 그대로 쓰려면 이 파일 없이 FMS 만 띄우고 FMS_MQTT_URL 을 그 브로커로 지정한다.
+name: fms
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.0.22   # 루트 compose.yml 과 같은 태그
+    ports:
+      - "${FMS_BROKER_PORT:-1884}:1883"
+    volumes:
+      - ./docker/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  fms:
+    build: .
+    depends_on:
+      - mqtt
+    restart: on-failure
+    environment:
+      FMS_MQTT_URL: tcp://mqtt:1883     # 컨테이너 안에서의 주소(바꾸지 않는다)
+      FMS_MQTT_CLIENT_ID: fms-1
+      FMS_TICK_MS: "1000"
+    volumes:
+      # 기준정보는 팀 저장소의 정본을 그대로 읽는다(읽기 전용). 다른 위치를 쓰려면 MASTER_DATA_DIR.
+      - ${MASTER_DATA_DIR:-../docs/design/master-data}:/app/master-data:ro

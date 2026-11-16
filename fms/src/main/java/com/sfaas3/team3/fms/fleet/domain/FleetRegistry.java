@@ -1,0 +1,122 @@
+package com.sfaas3.team3.fms.fleet.domain;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * AGV 현재 위치·쉬는지·배터리·오류와 통신 상태. 순수 Java, 시각은 주입된 {@link Clock}.
+ *
+ * <p>통신 끊김: 마지막 state 로부터 commLost(기본 5초)를 <b>넘기면</b> 끊김(5초 "안에" 오면 정상),
+ * 또는 connection 메시지가 OFFLINE/CONNECTIONBROKEN 이면 즉시 끊김. state 를 한 번도 못 받았으면 NEVER_SEEN
+ * (위치를 모르므로 배차 후보가 아니다 — 알 수 없는 것을 정상으로 가정하지 않는다).
+ */
+public final class FleetRegistry {
+
+    public enum Link { NEVER_SEEN, ONLINE, LOST }
+
+    /** VDA 5050 connection 의 connectionState. */
+    public enum ConnectionState { ONLINE, OFFLINE, CONNECTIONBROKEN }
+
+    /** @param orderFinished order 의 남은 노드/간선이 없음 */
+    public record AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
+                            int errorCount, boolean orderFinished) {}
+
+    public record AgvSnapshot(String agvId, Link link, String lastNodeId, boolean driving, Double batteryPct,
+                              int errorCount, String orderId, boolean orderFinished, Instant lastSeen) {
+        /** 쉬는 AGV: 통신 정상, 오류 없음, 멈춰 있음, 위치를 안다. (task 보유 여부는 배차 쪽에서 따로 본다) */
+        public boolean idle() {
+            return link == Link.ONLINE && errorCount == 0 && !driving && lastNodeId != null;
+        }
+    }
+
+    public record LinkChange(String agvId, Link from, Link to, Instant at) {}
+
+    private static final class Entry {
+        AgvReport last;
+        Instant lastSeen;
+        ConnectionState connection;
+        Link reported = Link.NEVER_SEEN;
+    }
+
+    private final Clock clock;
+    private final Duration commLost;
+    private final Map<String, Entry> agvs = new LinkedHashMap<>();
+
+    public FleetRegistry(Clock clock, Duration commLost, Collection<String> agvIds) {
+        this.clock = clock;
+        this.commLost = commLost;
+        for (String id : agvIds) {
+            agvs.put(id, new Entry());
+        }
+    }
+
+    /** @return 등록된 AGV 의 보고면 true, 모르는 AGV 면 무시하고 false */
+    public boolean onReport(AgvReport r) {
+        Entry e = agvs.get(r.agvId());
+        if (e == null) {
+            return false;
+        }
+        e.last = r;
+        e.lastSeen = clock.instant();
+        return true;
+    }
+
+    public boolean onConnection(String agvId, ConnectionState s) {
+        Entry e = agvs.get(agvId);
+        if (e == null) {
+            return false;
+        }
+        e.connection = s;
+        return true;
+    }
+
+    private Link linkOf(Entry e) {
+        if (e.connection == ConnectionState.OFFLINE || e.connection == ConnectionState.CONNECTIONBROKEN) {
+            return Link.LOST;
+        }
+        if (e.last == null) {
+            return Link.NEVER_SEEN;
+        }
+        return Duration.between(e.lastSeen, clock.instant()).compareTo(commLost) > 0 ? Link.LOST : Link.ONLINE;
+    }
+
+    public Optional<AgvSnapshot> snapshot(String agvId) {
+        Entry e = agvs.get(agvId);
+        if (e == null) {
+            return Optional.empty();
+        }
+        AgvReport r = e.last;
+        return Optional.of(new AgvSnapshot(agvId, linkOf(e), r == null ? null : r.lastNodeId(),
+                r != null && r.driving(), r == null ? null : r.batteryPct(), r == null ? 0 : r.errorCount(),
+                r == null ? null : r.orderId(), r != null && r.orderFinished(), e.lastSeen));
+    }
+
+    public List<AgvSnapshot> snapshots() {
+        List<AgvSnapshot> out = new ArrayList<>();
+        for (String id : agvs.keySet()) {
+            snapshot(id).ifPresent(out::add);
+        }
+        return out;
+    }
+
+    /** 지난 sweep 이후 통신 상태가 바뀐 AGV(최초 NEVER_SEEN→ONLINE 포함). */
+    public List<LinkChange> sweep() {
+        List<LinkChange> changes = new ArrayList<>();
+        Instant now = clock.instant();
+        for (Map.Entry<String, Entry> me : agvs.entrySet()) {
+            Link cur = linkOf(me.getValue());
+            if (cur != me.getValue().reported) {
+                changes.add(new LinkChange(me.getKey(), me.getValue().reported, cur, now));
+                me.getValue().reported = cur;
+            }
+        }
+        return changes;
+    }
+}

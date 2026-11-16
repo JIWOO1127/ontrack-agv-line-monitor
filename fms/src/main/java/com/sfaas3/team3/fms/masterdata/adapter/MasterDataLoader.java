@@ -1,0 +1,124 @@
+package com.sfaas3.team3.fms.masterdata.adapter;
+
+import com.sfaas3.team3.fms.common.JsonSupport;
+import com.sfaas3.team3.fms.masterdata.domain.Graph;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvProfile;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvType;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.Settings;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.SpecRule;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.Station;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * `docs/design/master-data/*.json` (nodes, edges, stations, agvs, specs, settings)을 읽어 {@link MasterData} 로 만든다.
+ * 없거나 틀리면 예외 — 기준정보가 없으면 시작하지 않는다(명세서 C04).
+ *
+ * <p>스테이션은 두 가지 키로 넣는다: 기준정보 ID(`ST-S2-N`)와, 차체 스테이션에 한해 구역 ID(`S2`, `BF`, `Q1`).
+ * 계획·차량 이벤트의 `step_id` 가 구역 ID 라서 도메인은 구역 ID 로 부르고, 내보내는 메시지는 {@link Station#stationId()}
+ * 로 기준정보 ID 를 쓴다. 간선에는 ID 열이 없어 `edgeId` 는 "{from}->{to}" 로 만든다(기준정보에 ID 열이 생기면 교체).
+ */
+public final class MasterDataLoader {
+    private MasterDataLoader() {}
+
+    public static MasterData load(Path dir) {
+        JsonNode nodes = rows(dir, "nodes");
+        JsonNode edges = rows(dir, "edges");
+        JsonNode stations = rows(dir, "stations");
+        JsonNode agvs = rows(dir, "agvs");
+        JsonNode specs = rows(dir, "specs");
+        JsonNode settings = rows(dir, "settings");
+
+        Graph.Builder g = Graph.builder();
+        for (JsonNode n : nodes) {
+            g.addNode(JsonSupport.text(n, "node_id"));
+        }
+        for (JsonNode e : edges) {
+            String direction = JsonSupport.text(e, "direction");
+            double len = JsonSupport.number(e, "length_m");
+            String from = JsonSupport.text(e, "from_node");
+            String to = JsonSupport.text(e, "to_node");
+            String network = JsonSupport.text(e, "network");
+            if (direction.equals("양방향")) {
+                g.addBidirectional(from, to, len, network);
+            } else {
+                throw new IllegalArgumentException("알 수 없는 간선 방향: " + direction);
+            }
+        }
+        Graph graph = g.build();
+
+        Map<String, Station> st = new LinkedHashMap<>();
+        for (JsonNode s : stations) {
+            String id = JsonSupport.text(s, "station_id");
+            String node = JsonSupport.text(s, "node_id");
+            if (!graph.hasNode(node)) {
+                throw new IllegalArgumentException("스테이션 " + id + " 의 노드가 그래프에 없다: " + node);
+            }
+            Station station = new Station(id, node);
+            st.put(id, station);
+            if ("차체".equals(JsonSupport.text(s, "agv_kind"))) {
+                st.putIfAbsent(JsonSupport.text(s, "zone_id"), station);
+            }
+        }
+
+        Map<String, AgvProfile> ag = new LinkedHashMap<>();
+        for (JsonNode a : agvs) {
+            String kind = JsonSupport.text(a, "agv_kind");
+            AgvType type = switch (kind) {
+                case "차체" -> AgvType.BODY;
+                case "부품" -> AgvType.PARTS;
+                default -> throw new IllegalArgumentException("알 수 없는 agv_kind: " + kind);
+            };
+            String id = JsonSupport.text(a, "agv_id");
+            ag.put(id, new AgvProfile(id, type, kind));
+        }
+
+        Map<String, SpecRule> sp = new LinkedHashMap<>();
+        for (JsonNode s : specs) {
+            String code = JsonSupport.text(s, "spec_code");
+            sp.put(code, new SpecRule(code, cell(s, "default_cell"), cell(s, "overflow_cell")));
+        }
+
+        Settings d = Settings.defaults();
+        Duration commLost = d.commLost();
+        double empty = d.emptySpeedMps();
+        double loaded = d.loadedSpeedMps();
+        for (JsonNode s : settings) {
+            switch (JsonSupport.text(s, "item")) {
+                case "통신 끊김 판정 시간" -> commLost = Duration.ofSeconds(JsonSupport.integer(s, "value"));
+                case "AGV 무적재 속도" -> empty = JsonSupport.number(s, "value");
+                case "AGV 적재 속도" -> loaded = JsonSupport.number(s, "value");
+                default -> { }
+            }
+        }
+        return new MasterData(graph, st, ag, sp,
+                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded));
+    }
+
+    /** "없음" 은 셀이 없다는 뜻(CHASSIS). */
+    private static String cell(JsonNode row, String field) {
+        String v = JsonSupport.textOrNull(row, field);
+        return v == null || v.equals("없음") ? null : v;
+    }
+
+    private static JsonNode rows(Path dir, String sheet) {
+        Path file = dir.resolve(sheet + ".json");
+        try {
+            JsonNode root = JsonSupport.readObject(Files.readString(file, StandardCharsets.UTF_8));
+            JsonNode rows = root.get("rows");
+            if (rows == null || !rows.isArray() || rows.isEmpty()) {
+                throw new IllegalArgumentException(file + ": rows 가 비어 있다");
+            }
+            return rows;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("기준정보를 읽을 수 없다: " + file, e);
+        }
+    }
+}

@@ -1,0 +1,4 @@
+# gradlew 는 LF 여야 Linux CI 에서 실행된다
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.sh text eol=lf

@@ -1,0 +1,290 @@
+package com.sfaas3.team3.fms.mqtt;
+
+import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
+import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
+import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Assignment;
+import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Round;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.AgvReport;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ConnectionState;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.Link;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.LinkChange;
+import com.sfaas3.team3.fms.task.domain.AgvProgress;
+import com.sfaas3.team3.fms.task.domain.Plan;
+import com.sfaas3.team3.fms.task.domain.Task;
+import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import com.sfaas3.team3.fms.task.domain.TaskStatus;
+import com.sfaas3.team3.fms.mqtt.StatusParsers.EquipStatus;
+import com.sfaas3.team3.fms.mqtt.StatusParsers.LineStatus;
+import com.sfaas3.team3.fms.mqtt.VehicleEventParser.BodyRegistered;
+import com.sfaas3.team3.fms.mqtt.VehicleEventParser.Step;
+import com.sfaas3.team3.fms.mqtt.VehicleEventParser.VehicleEvent;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * 구독 → 도메인 호출 → 발행(T3-10 §3 `mqtt`). 버스 인터페이스 뒤에 있어 브로커 없이 테스트된다.
+ * 모든 진입점은 같은 모니터로 직렬화한다(도메인 객체는 단일 writer 가정).
+ *
+ * <p>구독: plan/released, vehicle/event(BODY_REGISTERED·STEP), equip/+/status, line/BF/status, AGV state·connection.
+ * 발행: AGV order, `fms/task`, `fms/assignment`. `msg_id` 가 같은 메시지는 두 번째부터 무시한다(계약 §1).
+ * 셀 상태는 받은 설비 상태에서 만든다(설비 ID 앞 구역이 셀: `S2-EQ1`→`S2`, 하나라도 FAULT 면 고장, 차 번호가
+ * 있는 설비가 있으면 사용 중). 그 셀의 설비 상태를 아직 못 받았으면 생성자의 대체 함수로 본다(가정 A-CELL).
+ */
+public final class FmsMqttHandler {
+    public static final String AGV_LOST = "AGV_LOST";
+
+    private final MessageBus bus;
+    private final TaskBoard board;
+    private final FleetRegistry fleet;
+    private final Dispatcher dispatcher;
+    private final VdaOrderBuilder orders;
+    private final FmsMessages messages;
+    private final Function<String, CellStatus> cellStatus;
+    private static final int SEEN_LIMIT = 10_000;
+    private final Set<String> seenMsgIds = new LinkedHashSet<>();
+    private final Map<String, EquipStatus> equips = new HashMap<>();
+    private LineStatus bfStatus;
+    private final Map<String, Integer> etaByTask = new HashMap<>();
+    private int duplicates = 0;
+    private int malformed = 0;
+    private int ignored = 0;
+
+    public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
+            VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus) {
+        this.bus = bus;
+        this.board = board;
+        this.fleet = fleet;
+        this.dispatcher = dispatcher;
+        this.orders = orders;
+        this.messages = messages;
+        this.cellStatus = cellStatus;
+    }
+
+    public void start() {
+        bus.subscribe(Topics.PLAN_RELEASED, (t, p) -> onPlan(p));
+        bus.subscribe(Topics.VEHICLE_EVENT, (t, p) -> onVehicleEvent(p));
+        bus.subscribe(Topics.EQUIP_STATUS_FILTER, (t, p) -> onEquipStatus(p));
+        bus.subscribe(Topics.LINE_BF_STATUS, (t, p) -> onLineStatus(p));
+        bus.subscribe(Topics.AGV_STATE_FILTER, this::onAgvState);
+        bus.subscribe(Topics.AGV_CONNECTION_FILTER, this::onAgvConnection);
+    }
+
+    /** 마지막으로 받은 BF 라인 상태(없으면 null). */
+    public synchronized LineStatus bfStatus() {
+        return bfStatus;
+    }
+
+    /** `msg_id` 중복으로 버린 메시지 수. */
+    public synchronized int duplicates() {
+        return duplicates;
+    }
+
+    /** 형식 오류로 버린 메시지 수. */
+    public synchronized int malformed() {
+        return malformed;
+    }
+
+    /** 모르는 AGV 등으로 무시한 메시지 수. */
+    public synchronized int ignored() {
+        return ignored;
+    }
+
+    // ------------------------------------------------------------------ 들어오는 것
+    public synchronized void onPlan(String payload) {
+        Plan plan;
+        try {
+            plan = PlanParser.parse(payload);
+        } catch (RuntimeException e) { // IllegalArgumentException, DateTimeParseException
+            malformed++;
+            return;
+        }
+        board.applyPlan(plan);
+        publishChanges();
+    }
+
+    public synchronized void onAgvState(String topic, String payload) {
+        String agvId = Topics.agvIdOf(topic);
+        AgvReport report;
+        try {
+            if (agvId == null) {
+                throw new IllegalArgumentException("토픽에서 agv_id 를 못 뽑음: " + topic);
+            }
+            report = VdaParser.parseState(agvId, payload);
+        } catch (IllegalArgumentException e) {
+            malformed++;
+            return;
+        }
+        if (!fleet.onReport(report)) {
+            ignored++;
+            return;
+        }
+        applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
+        board.onAgvProgress(new AgvProgress(agvId, report.orderId(), report.lastNodeId(), report.driving(),
+                report.orderFinished()));
+        afterChange();
+    }
+
+    public synchronized void onAgvConnection(String topic, String payload) {
+        String agvId = Topics.agvIdOf(topic);
+        ConnectionState state;
+        try {
+            if (agvId == null) {
+                throw new IllegalArgumentException("토픽에서 agv_id 를 못 뽑음: " + topic);
+            }
+            state = VdaParser.parseConnection(payload);
+        } catch (IllegalArgumentException e) {
+            malformed++;
+            return;
+        }
+        if (!fleet.onConnection(agvId, state)) {
+            ignored++;
+            return;
+        }
+        tick();
+    }
+
+    public synchronized void onVehicleEvent(String payload) {
+        VehicleEvent ev;
+        try {
+            ev = VehicleEventParser.parse(payload);
+        } catch (RuntimeException e) {
+            malformed++;
+            return;
+        }
+        if (isDuplicate(ev.msgId())) {
+            return;
+        }
+        if (ev instanceof BodyRegistered b) {
+            onBodyRegistered(b.planId(), b.planSeq(), b.bodyNo());
+        } else if (ev instanceof Step s) {
+            onStep(s.bodyNo(), s.stepId(), s.phase(), s.result());
+        }
+    }
+
+    public synchronized void onEquipStatus(String payload) {
+        EquipStatus st;
+        try {
+            st = StatusParsers.parseEquip(payload);
+        } catch (RuntimeException e) {
+            malformed++;
+            return;
+        }
+        if (isDuplicate(st.msgId())) {
+            return;
+        }
+        equips.put(st.equipId(), st);
+        afterChange(); // 셀이 풀리거나 고장 나면 대기 중인 task 를 다시 본다
+    }
+
+    public synchronized void onLineStatus(String payload) {
+        LineStatus st;
+        try {
+            st = StatusParsers.parseLine(payload);
+        } catch (RuntimeException e) {
+            malformed++;
+            return;
+        }
+        if (isDuplicate(st.msgId())) {
+            return;
+        }
+        if (st.zoneId().equals("BF")) {
+            bfStatus = st;
+        }
+    }
+
+    private boolean isDuplicate(String msgId) {
+        if (!seenMsgIds.add(msgId)) {
+            duplicates++;
+            return true;
+        }
+        if (seenMsgIds.size() > SEEN_LIMIT) {
+            Iterator<String> it = seenMsgIds.iterator();
+            it.next();
+            it.remove();
+        }
+        return false;
+    }
+
+    /** 받은 설비 상태로 셀 상태를 만든다. 그 셀의 설비를 하나도 못 받았으면 대체 함수. */
+    private CellStatus effectiveCell(String cellId) {
+        if (cellId == null) {
+            return new CellStatus(null, true, false); // 셀이 없다: 쓸 수 없음
+        }
+        boolean known = false;
+        boolean faulted = false;
+        boolean occupied = false;
+        for (EquipStatus e : equips.values()) {
+            if (!cellId.equals(zoneOf(e.equipId()))) {
+                continue;
+            }
+            known = true;
+            faulted |= e.faulted();
+            occupied |= e.currentBodyNo() != null;
+        }
+        return known ? new CellStatus(cellId, faulted, occupied) : cellStatus.apply(cellId);
+    }
+
+    /** `S2-EQ1` → `S2`. */
+    static String zoneOf(String equipId) {
+        int i = equipId.indexOf('-');
+        return i < 0 ? equipId : equipId.substring(0, i);
+    }
+
+    /** `vehicle/event` 의 BODY_REGISTERED 의미. */
+    public synchronized void onBodyRegistered(String planId, int planSeq, String vehicleNo) {
+        board.registerBody(planId, planSeq, vehicleNo);
+        publishChanges();
+    }
+
+    /** `vehicle/event` 의 STEP 의미. 출발 조건이 충족되면 곧바로 배차한다. */
+    public synchronized void onStep(String vehicleNo, String stepId, String phase, String result) {
+        board.onStep(vehicleNo, stepId, phase, result);
+        afterChange();
+    }
+
+    // ------------------------------------------------------------------ 주기 점검
+    /**
+     * 통신 끊김 점검 + 배차. 시계가 흐르면 호출한다(어댑터의 스케줄러). 끊긴 AGV 의 task 는 BLOCKED 로 두고
+     * (재배정 S06 은 11/17~19 범위), 다시 오면 재개한다.
+     */
+    public synchronized void tick() {
+        applyLinkChanges();
+        afterChange();
+    }
+
+    private void applyLinkChanges() {
+        for (LinkChange c : fleet.sweep()) {
+            if (c.to() == Link.LOST) {
+                board.block(c.agvId(), AGV_LOST);
+            } else if (c.from() == Link.LOST && c.to() == Link.ONLINE) {
+                board.resume(c.agvId(), AGV_LOST);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 나가는 것
+    private void afterChange() {
+        Round round = dispatcher.dispatch(board, fleet, this::effectiveCell);
+        for (Assignment a : round.assignments()) {
+            bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), a.task().taskId(), a.nodePath()));
+            etaByTask.put(a.task().taskId(), messages.etaSeconds(a));
+            bus.publish(Topics.FMS_ASSIGNMENT, messages.assignment(a));
+        }
+        publishChanges();
+    }
+
+    private void publishChanges() {
+        for (Task t : board.drainChanged()) {
+            boolean done = t.status() == TaskStatus.COMPLETED || t.status() == TaskStatus.FAILED
+                    || t.status() == TaskStatus.CANCELLED;
+            Integer eta = done ? etaByTask.remove(t.taskId()) == null ? null : Integer.valueOf(0)
+                    : etaByTask.get(t.taskId());
+            bus.publish(Topics.FMS_TASK, messages.task(t, eta));
+        }
+    }
+}

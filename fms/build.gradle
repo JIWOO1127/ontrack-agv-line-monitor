@@ -1,0 +1,49 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.2'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.sfaas3.team3'
+version = '0.1.0-SNAPSHOT'
+
+// 팀 표준은 Java 21(AGENTS.md §2, backend/build.gradle 과 같은 방식). JDK 21 이상이면 기본값으로 빌드된다.
+// JDK 17 만 있는 PC 에서는 -PjavaRelease=17 로 낮춰 돌릴 수 있다(이 프로젝트는 Java 17 문법만 쓴다).
+def javaRelease = (findProperty('javaRelease') ?: '21') as Integer
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'org.springframework.boot:spring-boot-starter-jackson'
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // 임베디드 MQTT 브로커(통합 테스트 기본 대상, Mosquitto 아님). FMS_MQTT_URL 이 있으면 그 브로커를 쓴다.
+    // Moquette 가 끌고 오는 slf4j-reload4j 는 Spring Boot 의 Logback 과 충돌하므로 뺀다(테스트 전용 문제).
+    testImplementation('io.moquette:moquette-broker:0.17') {
+        exclude group: 'org.slf4j', module: 'slf4j-reload4j'
+        exclude group: 'ch.qos.reload4j'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = javaRelease
+    options.encoding = 'UTF-8'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+        showStandardStreams = false
+    }
+}
+
+// Docker 이미지가 고정된 이름으로 복사할 수 있게 한다.
+tasks.named('bootJar') {
+    archiveFileName = 'fms.jar'
+}

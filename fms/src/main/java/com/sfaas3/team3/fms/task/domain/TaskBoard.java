@@ -1,0 +1,432 @@
+package com.sfaas3.team3.fms.task.domain;
+
+import com.sfaas3.team3.fms.task.domain.Plan.PlanItem;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * task 보관·상태 전이(S03). 순수 Java, 단일 writer 가정(호출 측이 직렬화), 시각은 주입된 {@link Clock}.
+ *
+ * <p>규칙
+ * <ul>
+ *   <li>계획 → 차 1대당 task 2건(leg 1: BF→셀, leg 2: 셀→검사)을 PLANNED 로 미리 만든다.
+ *   <li>같은 plan_id 재수신은 새로 만들지 않고 덮어쓴다(이미 차가 연결·출발한 것은 그대로).
+ *   <li>같은 차량 번호 이벤트가 두 번 와도 task 는 하나(연결·출발 모두 멱등).
+ *   <li>출발 조건(안 A): leg 1 = 차가 BF 도착(STEP ARRIVE), leg 2 = 셀 단계 END 이고 result=OK(NG 면 대기).
+ *   <li>AGV 한 대에 진행 중 task 는 하나.
+ * </ul>
+ */
+public final class TaskBoard {
+
+    /** 계획 반영 결과. ignored=true 면 아무것도 바뀌지 않았다(같은 내용 재수신 또는 오래된 version). */
+    public record PlanResult(boolean ignored, List<Task> created, List<Task> updated, List<Task> cancelled) {}
+
+    public static final String PHASE_ARRIVE = "ARRIVE";
+    public static final String PHASE_END = "END";
+    public static final String RESULT_OK = "OK";
+
+    private final Clock clock;
+    private final String bufferStation;
+    private final String inspectionStation;
+    private final Function<String, Optional<String>> nodeOfStation;
+    /** 사양에 셀 단계가 있는가. false(CHASSIS)면 차 1대당 task 1건(BF → 검사)만 만든다. */
+    private final Predicate<String> hasCellStage;
+
+    private final Map<String, Task> tasks = new LinkedHashMap<>();
+    private final Map<String, Task[]> units = new HashMap<>();
+    private final Map<String, Plan> plans = new HashMap<>();
+    private final Map<String, String> vehicleUnit = new HashMap<>();
+    private final List<TaskEvent> events = new ArrayList<>();
+    private final Set<Task> touched = new LinkedHashSet<>();
+    private long eventSeq = 0;
+
+    public TaskBoard(Clock clock, String bufferStation, String inspectionStation,
+            Function<String, Optional<String>> nodeOfStation) {
+        this(clock, bufferStation, inspectionStation, nodeOfStation, spec -> true);
+    }
+
+    public TaskBoard(Clock clock, String bufferStation, String inspectionStation,
+            Function<String, Optional<String>> nodeOfStation, Predicate<String> hasCellStage) {
+        this.hasCellStage = hasCellStage;
+        this.clock = clock;
+        this.bufferStation = bufferStation;
+        this.inspectionStation = inspectionStation;
+        this.nodeOfStation = nodeOfStation;
+    }
+
+    // ------------------------------------------------------------------ 조회
+    public Optional<Task> task(String taskId) {
+        return Optional.ofNullable(tasks.get(taskId));
+    }
+
+    public List<Task> tasks() {
+        return List.copyOf(tasks.values());
+    }
+
+    /** 배차 대기열: 출발 조건이 충족된 PLANNED. 우선순위↓, 예정 시각↑(없으면 뒤), plan, seq, unit, leg (순서 규칙은 가정). */
+    public List<Task> readyTasks() {
+        Comparator<Task> cmp = Comparator.comparingInt((Task t) -> -t.priority())
+                .thenComparing(Task::plannedStart, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Task::planId).thenComparingInt(Task::planSeq)
+                .thenComparingInt(Task::unit).thenComparingInt(Task::leg);
+        return tasks.values().stream().filter(t -> t.status() == TaskStatus.PLANNED && t.ready()).sorted(cmp).toList();
+    }
+
+    public Set<String> busyAgvs() {
+        Set<String> s = new HashSet<>();
+        for (Task t : tasks.values()) {
+            if (t.agvId() != null && t.holdsAgv()) {
+                s.add(t.agvId());
+            }
+        }
+        return s;
+    }
+
+    public Optional<Task> activeTaskOf(String agvId) {
+        return tasks.values().stream().filter(t -> agvId.equals(t.agvId()) && t.holdsAgv()).findFirst();
+    }
+
+    /**
+     * 다른 task 가 이미 차지했거나 곧 차지할 셀: leg 1 이 목적지로 잡았고 아직 차가 셀 안에 있거나 오는 중인 경우.
+     * (설비 상태 `inUse` 와 합쳐서 "차 있으면 overflow" 판단에 쓴다.)
+     */
+    public Set<String> reservedCells() {
+        Set<String> cells = new HashSet<>();
+        for (Task[] u : units.values()) {
+            if (u.length < 2) {
+                continue; // 셀 단계 없음
+            }
+            Task l1 = u[0];
+            Task l2 = u[1];
+            if (l1.destination() == null) {
+                continue;
+            }
+            boolean arriving = l1.holdsAgv();
+            boolean inCell = l1.status() == TaskStatus.COMPLETED && switch (l2.status()) {
+                case TO_DROPOFF, UNLOADING, COMPLETED, FAILED, CANCELLED -> false;
+                default -> true;
+            };
+            if (arriving || inCell) {
+                cells.add(l1.destination());
+            }
+        }
+        return cells;
+    }
+
+    public List<TaskEvent> events() {
+        return List.copyOf(events);
+    }
+
+    /** 지난 호출 이후 바뀐 task(발행 대상). 호출하면 비워진다. */
+    public List<Task> drainChanged() {
+        List<Task> out = List.copyOf(touched);
+        touched.clear();
+        return out;
+    }
+
+    // ------------------------------------------------------------------ 계획
+    public PlanResult applyPlan(Plan p) {
+        Plan old = plans.get(p.planId());
+        if (old != null && (p.version() < old.version() || p.equals(old))) {
+            return new PlanResult(true, List.of(), List.of(), List.of());
+        }
+        plans.put(p.planId(), p);
+        List<Task> created = new ArrayList<>();
+        List<Task> updated = new ArrayList<>();
+        List<Task> cancelled = new ArrayList<>();
+        Set<String> keep = new HashSet<>();
+
+        for (PlanItem it : p.items()) {
+            for (int u = 1; u <= it.qty(); u++) {
+                String uk = p.planId() + "|" + it.seq() + "|" + u;
+                keep.add(uk);
+                Task[] pair = units.get(uk);
+                boolean cell = hasCellStage.test(it.spec());
+                if (pair == null) {
+                    Task l1 = new Task(p.planId(), it.seq(), u, 1, it.spec(), it.priority(), it.plannedStart(),
+                            bufferStation, cell ? null : inspectionStation);
+                    Task[] made = cell
+                            ? new Task[] {l1, new Task(p.planId(), it.seq(), u, 2, it.spec(), it.priority(),
+                                    it.plannedStart(), null, inspectionStation)}
+                            : new Task[] {l1};
+                    units.put(uk, made);
+                    for (Task t : made) {
+                        tasks.put(t.taskId(), t);
+                        emit(t, "TASK_PLANNED", null, "plan=" + p.planId() + " seq=" + it.seq() + " unit=" + u);
+                        created.add(t);
+                    }
+                } else if (modifiable(pair) && pair.length == (cell ? 2 : 1) && differs(pair[0], it)) {
+                    for (Task t : pair) {
+                        t.setSpec(it.spec());
+                        t.setPriority(it.priority());
+                        t.setPlannedStart(it.plannedStart());
+                        emit(t, "TASK_UPDATED", t.status(), "plan overwritten v" + p.version());
+                        updated.add(t);
+                    }
+                }
+            }
+        }
+        for (Map.Entry<String, Task[]> e : new ArrayList<>(units.entrySet())) {
+            Task[] pair = e.getValue();
+            if (pair[0].planId().equals(p.planId()) && !keep.contains(e.getKey()) && modifiable(pair)) {
+                for (Task t : pair) {
+                    TaskStatus from = t.status();
+                    t.setStatus(TaskStatus.CANCELLED);
+                    emit(t, "TASK_CANCELLED", from, "removed by plan v" + p.version());
+                    cancelled.add(t);
+                }
+            }
+        }
+        return new PlanResult(false, created, updated, cancelled);
+    }
+
+    /** 아직 차가 연결·출발하지 않은 unit 만 계획 변경으로 바꾼다. */
+    private static boolean modifiable(Task[] pair) {
+        if (pair[0].vehicleNo() != null) {
+            return false;
+        }
+        for (Task t : pair) {
+            if (t.status() != TaskStatus.PLANNED || t.ready()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean differs(Task t, PlanItem it) {
+        return !Objects.equals(t.spec(), it.spec()) || t.priority() != it.priority()
+                || !Objects.equals(t.plannedStart(), it.plannedStart());
+    }
+
+    // ------------------------------------------------------------------ 차량 이벤트
+    /**
+     * BODY_REGISTERED: 차체 번호를 task 에 붙인다. `plan_id` + `plan_seq` 로 찾는 것은 가정(§6.3).
+     * 같은 차량 번호를 다시 받으면 아무것도 바꾸지 않고 기존 leg 1 을 돌려준다(task 하나).
+     *
+     * @return 연결된 leg 1 task, 맞는 PLANNED unit 이 없으면 empty
+     */
+    public Optional<Task> registerBody(String planId, int planSeq, String vehicleNo) {
+        String known = vehicleUnit.get(vehicleNo);
+        if (known != null) {
+            return Optional.of(units.get(known)[0]);
+        }
+        for (int u = 1;; u++) {
+            Task[] pair = units.get(planId + "|" + planSeq + "|" + u);
+            if (pair == null) {
+                return Optional.empty();
+            }
+            if (pair[0].vehicleNo() == null && pair[0].status() == TaskStatus.PLANNED) {
+                for (Task t : pair) {
+                    t.setVehicleNo(vehicleNo);
+                    emit(t, "VEHICLE_LINKED", t.status(), "vehicle=" + vehicleNo);
+                }
+                vehicleUnit.put(vehicleNo, pair[0].unitKey());
+                return Optional.of(pair[0]);
+            }
+        }
+    }
+
+    /**
+     * STEP 이벤트로 출발 조건을 판단한다. 같은 이벤트가 두 번 와도 한 번만 반응한다.
+     *
+     * @return 이번 호출로 출발 조건이 충족된 task
+     */
+    public List<Task> onStep(String vehicleNo, String stepId, String phase, String result) {
+        String uk = vehicleUnit.get(vehicleNo);
+        if (uk == null) {
+            return List.of();
+        }
+        Task[] pair = units.get(uk);
+        List<Task> released = new ArrayList<>();
+        if (stepId.equals(bufferStation) && PHASE_ARRIVE.equals(phase) && release(pair[0])) {
+            released.add(pair[0]);
+        }
+        String cell = pair[0].destination();
+        if (pair.length > 1 && cell != null && stepId.equals(cell) && PHASE_END.equals(phase)
+                && RESULT_OK.equals(result)) {
+            pair[1].setSource(cell);
+            if (release(pair[1])) {
+                released.add(pair[1]);
+            }
+        }
+        return released;
+    }
+
+    private boolean release(Task t) {
+        if (t.status() != TaskStatus.PLANNED || t.ready()) {
+            return false;
+        }
+        t.setReady(true);
+        emit(t, "TASK_RELEASED", t.status(), "ready for dispatch");
+        return true;
+    }
+
+    // ------------------------------------------------------------------ 배정 / 진행
+    /**
+     * 준비된 task 를 AGV 에 배정한다.
+     *
+     * @param destination leg 1 은 선택된 셀(스테이션 ID), leg 2 는 null
+     */
+    public Task assign(String taskId, String agvId, String destination) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.PLANNED || !t.ready()) {
+            throw new IllegalStateException(taskId + ": 출발 조건이 충족된 PLANNED 만 배정 가능 (" + t.status() + ")");
+        }
+        if (busyAgvs().contains(agvId)) {
+            throw new IllegalStateException(agvId + ": 이미 진행 중인 task 가 있다");
+        }
+        Task[] pair = units.get(t.unitKey());
+        if (pair.length == 1) {
+            // 셀 단계가 없는 사양: 도착(검사)이 이미 정해져 있다
+        } else if (t.leg() == 1) {
+            if (destination == null) {
+                throw new IllegalArgumentException(taskId + ": leg 1 은 목적 셀이 필요하다");
+            }
+            t.setDestination(destination);
+            pair[1].setSource(destination);
+            emit(pair[1], "TASK_UPDATED", pair[1].status(), "source=" + destination);
+        } else if (t.source() == null) {
+            throw new IllegalStateException(taskId + ": leg 2 의 출발 셀을 모른다");
+        }
+        t.setAgvId(agvId);
+        transition(t, TaskStatus.ASSIGNED, "TASK_ASSIGNED", "agv=" + agvId);
+        return t;
+    }
+
+    /**
+     * AGV 보고로 진행 단계를 한 칸 옮긴다(보고 한 번에 한 단계). <b>가정(A-PRG)</b>: order 의 pick/drop 액션 상태를
+     * 아직 모르므로 위치(lastNodeId)·주행 여부·order 완료 여부로 추정한다.
+     * ASSIGNED→TO_PICKUP(order 수락) → LOADING(출발지 노드 도착·정지) → TO_DROPOFF(주행 시작) →
+     * UNLOADING(도착지 노드 도착·정지) → COMPLETED(order 완료).
+     *
+     * @return 상태가 바뀐 task
+     */
+    public Optional<Task> onAgvProgress(AgvProgress p) {
+        Optional<Task> active = activeTaskOf(p.agvId());
+        if (active.isEmpty()) {
+            return Optional.empty();
+        }
+        Task t = active.get();
+        if (!t.taskId().equals(p.orderId())) {
+            return Optional.empty(); // 다른(오래된) order 의 보고
+        }
+        String srcNode = t.source() == null ? null : nodeOfStation.apply(t.source()).orElse(null);
+        String dstNode = t.destination() == null ? null : nodeOfStation.apply(t.destination()).orElse(null);
+        switch (t.status()) {
+            case ASSIGNED -> transition(t, TaskStatus.TO_PICKUP, "TO_PICKUP", "order accepted");
+            case TO_PICKUP -> {
+                if (!p.driving() && srcNode != null && srcNode.equals(p.lastNodeId())) {
+                    transition(t, TaskStatus.LOADING, "PICKUP_STARTED", "at " + srcNode);
+                } else {
+                    return Optional.empty();
+                }
+            }
+            case LOADING -> {
+                if (p.driving()) {
+                    transition(t, TaskStatus.TO_DROPOFF, "PICKUP_COMPLETED", "departed");
+                } else {
+                    return Optional.empty();
+                }
+            }
+            case TO_DROPOFF -> {
+                if (!p.driving() && dstNode != null && dstNode.equals(p.lastNodeId())) {
+                    transition(t, TaskStatus.UNLOADING, "UNLOADING_STARTED", "at " + dstNode);
+                } else {
+                    return Optional.empty();
+                }
+            }
+            case UNLOADING -> {
+                if (p.orderFinished() && !p.driving() && dstNode != null && dstNode.equals(p.lastNodeId())) {
+                    transition(t, TaskStatus.COMPLETED, "TASK_COMPLETED", "order finished");
+                } else {
+                    return Optional.empty();
+                }
+            }
+            default -> {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(t);
+    }
+
+    /** AGV 통신 끊김 등으로 막힘. 진행 중이던 task 를 BLOCKED 로(원래 단계는 보존). 재배정(S06)은 나중 범위. */
+    public List<Task> block(String agvId, String cause) {
+        List<Task> changed = new ArrayList<>();
+        for (Task t : tasks.values()) {
+            if (agvId.equals(t.agvId()) && TaskStatus.RUNNING.contains(t.status())) {
+                t.setSuspendedStatus(t.status());
+                t.setBlockCause(cause);
+                transition(t, TaskStatus.BLOCKED, "TASK_BLOCKED", cause);
+                changed.add(t);
+            }
+        }
+        return changed;
+    }
+
+    /** 같은 원인으로 막힌 task 를 원래 단계로 되돌린다. */
+    public List<Task> resume(String agvId, String cause) {
+        List<Task> changed = new ArrayList<>();
+        for (Task t : tasks.values()) {
+            if (agvId.equals(t.agvId()) && t.status() == TaskStatus.BLOCKED && cause.equals(t.blockCause())) {
+                TaskStatus back = t.suspendedStatus();
+                t.setSuspendedStatus(null);
+                t.setBlockCause(null);
+                transition(t, back, "TASK_RESUMED", cause);
+                changed.add(t);
+            }
+        }
+        return changed;
+    }
+
+    /** 취소는 아직 출발하지 않은 PLANNED 만. */
+    public Task cancel(String taskId) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.PLANNED) {
+            throw new IllegalStateException(taskId + ": PLANNED 만 취소 가능 (" + t.status() + ")");
+        }
+        transition(t, TaskStatus.CANCELLED, "TASK_CANCELLED", "cancelled");
+        return t;
+    }
+
+    public Task fail(String taskId, String reason) {
+        Task t = require(taskId);
+        if (t.status().isTerminal()) {
+            throw new IllegalStateException(taskId + ": 종료 상태 " + t.status());
+        }
+        transition(t, TaskStatus.FAILED, "TASK_FAILED", reason);
+        return t;
+    }
+
+    // ------------------------------------------------------------------ 내부
+    private Task require(String taskId) {
+        Task t = tasks.get(taskId);
+        if (t == null) {
+            throw new IllegalArgumentException("없는 task: " + taskId);
+        }
+        return t;
+    }
+
+    private void transition(Task t, TaskStatus to, String type, String detail) {
+        TaskStatus from = t.status();
+        t.setStatus(to);
+        emit(t, type, from, detail);
+    }
+
+    private void emit(Task t, String type, TaskStatus from, String detail) {
+        t.bump();
+        events.add(new TaskEvent(++eventSeq, t.taskId(), type, from, t.status(), clock.instant(), detail));
+        touched.add(t);
+    }
+}

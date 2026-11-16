@@ -1,0 +1,117 @@
+package com.sfaas3.team3.fms.mqtt;
+
+import com.sfaas3.team3.fms.common.JsonSupport;
+import tools.jackson.databind.node.ObjectNode;
+import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Assignment;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.Station;
+import com.sfaas3.team3.fms.task.domain.Task;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.UUID;
+import java.util.function.Function;
+
+/**
+ * FMS 가 OnTrack 으로 내보내는 `fms/task`, `fms/assignment`.
+ *
+ * <p>interface.md §3.7·§3.8 의 필드(`msg_id`, `type`, `body_no`, `from_station`, `to_station`, …)를 모두 담는다.
+ * 계약 밖 필드(`unit`, `leg`, `source`, `destination`, …)는 필드 추가라 v1 에서 허용되어 그대로 둔다.
+ * `eta_s` 는 배정 때 계산한 남은 작업 시간(빈 차로 출발지까지 ÷ 무적재 속도 + 출발지에서 도착지까지 ÷ 적재 속도, 올림)이고
+ * 진행하면서 갱신하지 않는다. `prev_agv_id` 는 재배정 추적이 없어 null.
+ */
+public final class FmsMessages {
+    /** 계약 §1: OnTrack 으로 보내는 시각은 `+09:00`. (VDA order 의 timestamp 는 UTC 를 유지한다.) */
+    private static final DateTimeFormatter TS_KST =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx").withZone(ZoneId.of("Asia/Seoul"));
+
+    private final Clock clock;
+    private final Function<String, String> stationIdOf;
+    private final double emptyMps;
+    private final double loadedMps;
+
+    /**
+     * @param stationIdOf 도메인의 구역 ID(`BF`, `S2`)를 기준정보 스테이션 ID(`ST-BF-OUT`)로. 모르면 그대로
+     */
+    public FmsMessages(Clock clock, Function<String, String> stationIdOf, double emptyMps, double loadedMps) {
+        this.clock = clock;
+        this.stationIdOf = stationIdOf;
+        this.emptyMps = emptyMps;
+        this.loadedMps = loadedMps;
+    }
+
+    public FmsMessages(Clock clock) {
+        this(clock, Function.identity(), 1.2, 1.0);
+    }
+
+    /** 기준정보의 스테이션 ID·속도를 쓰는 메시지 만들기. */
+    public static FmsMessages from(Clock clock, MasterData md) {
+        return new FmsMessages(clock, key -> {
+            Station s = md.stations().get(key);
+            return s == null ? key : s.stationId();
+        }, md.settings().emptySpeedMps(), md.settings().loadedSpeedMps());
+    }
+
+    /** 배정 때의 남은 작업 시간(초, 올림). */
+    public int etaSeconds(Assignment a) {
+        return (int) Math.ceil(a.pickupDistanceM() / emptyMps + a.dropDistanceM() / loadedMps - 1e-9);
+    }
+
+    private String station(String key) {
+        return key == null ? null : stationIdOf.apply(key);
+    }
+
+    public String task(Task t) {
+        return task(t, null);
+    }
+
+    /** @param etaS 남은 작업 시간(초). 모르면 null */
+    public String task(Task t, Integer etaS) {
+        ObjectNode o = JsonSupport.newObject();
+        o.put("msg_id", UUID.randomUUID().toString());
+        o.put("ts", TS_KST.format(clock.instant()));
+        o.put("task_id", t.taskId());
+        o.put("type", "BODY_TRANSFER");
+        o.put("body_no", t.vehicleNo());
+        o.put("from_station", station(t.source()));
+        o.put("to_station", station(t.destination()));
+        o.put("plan_id", t.planId());
+        o.put("plan_seq", t.planSeq());
+        o.put("unit", t.unit());
+        o.put("leg", t.leg());
+        o.put("spec", t.spec());
+        o.put("vehicle_no", t.vehicleNo());
+        o.put("status", t.status().name());
+        o.put("ready", t.ready());
+        o.put("source", t.source());
+        o.put("destination", t.destination());
+        o.put("agv_id", t.agvId());
+        o.put("priority", t.priority());
+        o.put("planned_start", t.plannedStart() == null ? null : t.plannedStart().toString());
+        o.put("block_cause", t.blockCause());
+        if (etaS == null) {
+            o.putNull("eta_s");
+        } else {
+            o.put("eta_s", etaS.intValue());
+        }
+        o.put("revision", t.revision());
+        return o.toString();
+    }
+
+    public String assignment(Assignment a) {
+        ObjectNode o = JsonSupport.newObject();
+        o.put("msg_id", UUID.randomUUID().toString());
+        o.put("ts", TS_KST.format(clock.instant()));
+        o.put("task_id", a.task().taskId());
+        o.put("agv_id", a.agvId());
+        o.putNull("prev_agv_id");
+        o.put("reason", a.reason().name());
+        o.put("detail", a.reason().name().equals("NEAREST")
+                ? "가장 가까운 쉬는 AGV (" + a.pickupDistanceM() + " m)" : null);
+        o.put("pickup_distance_m", a.pickupDistanceM());
+        o.put("cell", a.cellId());
+        var path = o.putArray("node_path");
+        a.nodePath().forEach(path::add);
+        return o.toString();
+    }
+}

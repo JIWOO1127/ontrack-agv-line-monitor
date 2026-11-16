@@ -1,0 +1,165 @@
+package com.sfaas3.team3.fms.mqtt.adapter;
+
+import com.sfaas3.team3.fms.cell.domain.CellSelector;
+import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
+import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
+import com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData;
+import com.sfaas3.team3.fms.mqtt.FmsMessages;
+import com.sfaas3.team3.fms.mqtt.FmsMqttHandler;
+import com.sfaas3.team3.fms.mqtt.VdaOrderBuilder;
+import com.sfaas3.team3.fms.route.domain.RouteFinder;
+import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 실제 실행 조립: 기준정보 로드 → 도메인 → {@link FmsMqttHandler} → Paho 버스, 그리고 `tick()` 주기 실행.
+ * Spring 없이도 만들어져 테스트된다(Spring 은 {@link FmsConfiguration} 이 이 객체의 start/stop 만 부른다).
+ *
+ * <p>시작 순서: 기준정보 로드(없거나 틀리면 시작하지 않음) → 핸들러 구독 등록 → 브로커 연결(재시도) → tick 시작.
+ * 구독은 연결 전에 등록해 두어, retained 계획이 연결 직후 도착해도 놓치지 않는다.
+ * 종료 순서: tick 중지 → 브로커 정상 종료(DISCONNECT).
+ */
+public final class FmsRuntime {
+    private static final Logger LOG = LoggerFactory.getLogger(FmsRuntime.class);
+
+    /** @param connectAttempts 브로커가 아직 안 떴을 때 연결을 시도하는 횟수(1초 간격) */
+    public record Config(String mqttUrl, String clientId, Path masterDataDir, Duration tickEvery,
+                         int connectAttempts) {
+        public Config {
+            if (tickEvery.isNegative() || tickEvery.isZero()) {
+                throw new IllegalArgumentException("tick 주기는 0 보다 커야 한다: " + tickEvery);
+            }
+        }
+    }
+
+    private final Config cfg;
+    private final MasterData masterData;
+    private final PahoMessageBus bus;
+    private final FmsMqttHandler handler;
+    private ScheduledExecutorService ticker;
+    private volatile long ticks;
+    private volatile long tickFailures;
+    private boolean started;
+
+    public FmsRuntime(Config cfg, Clock clock) throws org.eclipse.paho.client.mqttv3.MqttException {
+        this.cfg = cfg;
+        this.masterData = MasterDataLoader.load(cfg.masterDataDir());
+        TaskBoard board = new TaskBoard(clock, masterData.settings().bufferStation(),
+                masterData.settings().inspectionStation(), masterData::nodeOfStation, spec -> {
+                    var rule = masterData.specs().get(spec);
+                    return rule == null || rule.defaultCell() != null; // 셀 단계가 없는 사양(CHASSIS)은 false
+                });
+        FleetRegistry fleet = new FleetRegistry(clock, masterData.settings().commLost(),
+                masterData.agvs().keySet());
+        Dispatcher dispatcher = new Dispatcher(masterData, new RouteFinder(masterData.graph()), new CellSelector());
+        this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
+        this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
+                FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false));
+    }
+
+    public synchronized void start() {
+        if (started) {
+            return;
+        }
+        handler.start();
+        connectWithRetry();
+        ticker = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "fms-tick");
+            t.setDaemon(false); // 이 스레드가 프로세스를 살려 둔다(웹 서버가 없는 앱)
+            return t;
+        });
+        ticker.scheduleWithFixedDelay(this::tickOnce, cfg.tickEvery().toMillis(), cfg.tickEvery().toMillis(),
+                TimeUnit.MILLISECONDS);
+        started = true;
+        LOG.info("FMS started: broker={} clientId={} agvs={} tick={}ms", cfg.mqttUrl(), cfg.clientId(),
+                masterData.agvs().keySet(), cfg.tickEvery().toMillis());
+    }
+
+    private void tickOnce() {
+        try {
+            handler.tick();
+            ticks++;
+        } catch (Throwable e) { // 예외가 새면 scheduleWithFixedDelay 가 멈추므로 삼키고 센다
+            tickFailures++;
+            LOG.error("tick failed", e);
+        }
+    }
+
+    private void connectWithRetry() {
+        RuntimeException last = null;
+        for (int i = 1; i <= Math.max(1, cfg.connectAttempts()); i++) {
+            try {
+                bus.connect();
+                return;
+            } catch (Exception e) {
+                last = new IllegalStateException("MQTT 연결 실패(" + i + "/" + cfg.connectAttempts() + "): "
+                        + cfg.mqttUrl() + " — " + e.getMessage(), e);
+                LOG.warn(last.getMessage());
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        closeQuietly();
+        throw last;
+    }
+
+    /** tick 중지 → 브로커 정상 종료. 여러 번 불러도 안전하다. */
+    public synchronized void stop() {
+        if (ticker != null) {
+            ticker.shutdown();
+            try {
+                if (!ticker.awaitTermination(5, TimeUnit.SECONDS)) {
+                    ticker.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                ticker.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+            ticker = null;
+        }
+        closeQuietly();
+        started = false;
+        LOG.info("FMS stopped (ticks={}, tickFailures={})", ticks, tickFailures);
+    }
+
+    private void closeQuietly() {
+        try {
+            bus.close();
+        } catch (Exception e) {
+            LOG.warn("MQTT close: {}", e.getMessage());
+        }
+    }
+
+    public FmsMqttHandler handler() {
+        return handler;
+    }
+
+    public PahoMessageBus bus() {
+        return bus;
+    }
+
+    public MasterData masterData() {
+        return masterData;
+    }
+
+    public long ticks() {
+        return ticks;
+    }
+
+    public long tickFailures() {
+        return tickFailures;
+    }
+}

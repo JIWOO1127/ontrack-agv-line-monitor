@@ -1,0 +1,94 @@
+package com.sfaas3.team3.fms.task.domain;
+
+import java.time.Instant;
+
+/**
+ * 차체 운반 한 건. 차 한 대에 두 건: leg 1(BF → 셀), leg 2(셀 → 검사).
+ * 변경은 {@link TaskBoard} 만 한다(단일 writer). 외부에는 getter 만 노출한다.
+ *
+ * <p>task_id = VDA 5050 orderId (T3-10 §2). ID 형식은 <b>가정</b>: {@code {planId}-{seq}-{unit}-L{leg}}.
+ */
+public final class Task {
+    private final String taskId;
+    private final String planId;
+    private final int planSeq;
+    private final int unit;
+    private final int leg;
+    private String spec;
+    private int priority;
+    private Instant plannedStart;
+    private String vehicleNo;
+    private String source;       // 스테이션 ID. leg 2 는 leg 1 의 목적 셀이 정해지면 채워진다
+    private String destination;  // leg 1 은 배정 때 셀이 정해진다
+    private TaskStatus status = TaskStatus.PLANNED;
+    private boolean ready;
+    private String agvId;
+    private TaskStatus suspendedStatus;
+    private String blockCause;
+    private long revision = 1;
+
+    Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
+            String source, String destination) {
+        this.planId = planId;
+        this.planSeq = planSeq;
+        this.unit = unit;
+        this.leg = leg;
+        this.taskId = idOf(planId, planSeq, unit, leg);
+        this.spec = spec;
+        this.priority = priority;
+        this.plannedStart = plannedStart;
+        this.source = source;
+        this.destination = destination;
+    }
+
+    static String idOf(String planId, int seq, int unit, int leg) {
+        return planId + "-" + seq + "-" + unit + "-L" + leg;
+    }
+
+    public String taskId() { return taskId; }
+    public String planId() { return planId; }
+    public int planSeq() { return planSeq; }
+    public int unit() { return unit; }
+    public int leg() { return leg; }
+    public String spec() { return spec; }
+    public int priority() { return priority; }
+    public Instant plannedStart() { return plannedStart; }
+    public String vehicleNo() { return vehicleNo; }
+    public String source() { return source; }
+    public String destination() { return destination; }
+    public TaskStatus status() { return status; }
+    /** 출발 조건이 충족되었는가(leg 1: 차가 BF 도착, leg 2: 셀 단계 END+OK). */
+    public boolean ready() { return ready; }
+    public String agvId() { return agvId; }
+    public String blockCause() { return blockCause; }
+    public long revision() { return revision; }
+
+    /** 같은 차를 이루는 두 task 를 묶는 키. */
+    String unitKey() {
+        return planId + "|" + planSeq + "|" + unit;
+    }
+
+    boolean holdsAgv() {
+        return status == TaskStatus.BLOCKED || TaskStatus.RUNNING.contains(status);
+    }
+
+    // ---- TaskBoard 전용 변경자
+    void setSpec(String v) { spec = v; }
+    void setPriority(int v) { priority = v; }
+    void setPlannedStart(Instant v) { plannedStart = v; }
+    void setVehicleNo(String v) { vehicleNo = v; }
+    void setSource(String v) { source = v; }
+    void setDestination(String v) { destination = v; }
+    void setReady(boolean v) { ready = v; }
+    void setAgvId(String v) { agvId = v; }
+    void setStatus(TaskStatus v) { status = v; }
+    void setSuspendedStatus(TaskStatus v) { suspendedStatus = v; }
+    TaskStatus suspendedStatus() { return suspendedStatus; }
+    void setBlockCause(String v) { blockCause = v; }
+    void bump() { revision++; }
+
+    @Override
+    public String toString() {
+        return taskId + "[" + status + (agvId == null ? "" : "@" + agvId) + "]";
+    }
+}
