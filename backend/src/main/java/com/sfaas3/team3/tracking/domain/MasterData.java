@@ -1,0 +1,44 @@
+package com.sfaas3.team3.tracking.domain;
+
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * M8이 검사와 판정에 쓰는 기준정보.
+ * 지금은 시험용 값을 넣고(plan.md Scope), 3단계에서 설정 파일로 채운다.
+ * 기준정보 JSON(docs/design/master-data/)을 실행 중에 읽는 기능은 M7 담당이라 여기서 만들지 않는다.
+ *
+ * @param steps         라우팅 공정. seq 순서로 정렬해 둔다 (같은 seq인 셀 S1~S4는 ID 순서)
+ * @param commLostAfter 통신 끊김 판정 시간 (운영 기준 시트 "통신 끊김 판정 시간")
+ */
+public record MasterData(
+        Set<String> equipIds,
+        Set<String> zoneIds,
+        Set<String> agvIds,
+        Set<String> specCodes,
+        List<StepDef> steps,
+        Duration commLostAfter) {
+
+    public MasterData {
+        // 밖에서 넘긴 컬렉션을 나중에 바꿔도 영향이 없도록 읽기 전용 복사본을 둔다.
+        equipIds = Set.copyOf(equipIds);
+        zoneIds = Set.copyOf(zoneIds);
+        agvIds = Set.copyOf(agvIds);
+        specCodes = Set.copyOf(specCodes);
+        // Map.copyOf·Set.copyOf는 순서를 지키지 않는다. 공정은 순서가 뜻이 있으므로 정렬한 List로 둔다 (decision D-031)
+        steps = steps.stream()
+                .sorted(Comparator.comparingInt(StepDef::seq).thenComparing(StepDef::stepId))
+                .toList();
+    }
+
+    public Optional<StepDef> step(String stepId) {
+        return steps.stream().filter(s -> s.stepId().equals(stepId)).findFirst();
+    }
+
+    public boolean hasStep(String stepId) {
+        return step(stepId).isPresent();
+    }
+}

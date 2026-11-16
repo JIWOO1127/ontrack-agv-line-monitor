@@ -2,6 +2,7 @@
 
 - 날짜: 2026-11-16
 - 상태: 초안 (팀 검토 필요)
+- 변경: 11/16 T3-8 — 예시를 기준정보에 맞춤(사양 코드), BF·OUT 단계와 재작업 순서, VDA 5050 머리 필드와 중복 판단 (`docs/sdd/T3-8-walking-skeleton/decision.md` D-019~D-021)
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
 - 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
 
@@ -60,7 +61,9 @@
 
 ## 3. 메시지 형식
 
-아래 예시가 기준이다. 모든 메시지에 `msg_id`와 `ts`가 들어간다. 필드를 더하는 것은 자유지만, 있는 필드를 빼거나 이름을 바꾸지 않는다.
+아래 예시가 기준이다. 모든 메시지에 `msg_id`와 `ts`가 들어간다. 단, VDA 5050 메시지(3.9)는 표준대로 `msg_id`·`ts` 대신 `headerId`·`timestamp`(UTC)를 쓴다. 필드를 더하는 것은 자유지만, 있는 필드를 빼거나 이름을 바꾸지 않는다.
+
+같은 예시를 파일로 둔 것이 `docs/design/fixtures/`다. 예시를 고치면 fixture도 같은 PR에서 고친다.
 
 ### 3.1 설비 상태 `equip/{equip_id}/status`
 
@@ -98,8 +101,14 @@
 
 확정된 작업지시서의 두 이벤트를 그대로 쓴다. `BODY_REGISTERED`는 IN에서 한 번, `STEP`은 공정마다 `ARRIVE`→`START`→`END` 순서로 온다.
 
+- `spec`은 기준정보 사양 시트의 `spec_code`(`CARGO`, `PASSENGER`, `WAV`, `CHASSIS`).
+- `step_id`는 기준정보 라우팅 시트의 `zone_id`(`M1`~`M5`, `BF`, `S1`~`S4`, `Q1`~`Q3`, `OUT`). `CHASSIS`는 셀 단계가 없다.
+- 라우팅 시트에서 시작 시각이 없는 공정(`BF`, `OUT`)은 `ARRIVE`→`END`만 온다.
+- `result`는 판정이 있는 공정(셀, Q1~Q3)의 `END`에만 `OK`/`NG`를 넣고, 나머지는 `null`이다.
+- NG 뒤 재작업은 같은 공정에서 `START`→`END`를 다시 보낸다(`ARRIVE` 없음). 받는 쪽은 이것을 2회차로 센다.
+
 ```json
-{"msg_id":"...","ts":"...","event_type":"BODY_REGISTERED","body_no":"PV5-261116-0003","spec":"S2","plan_id":"PLAN-261116-01","plan_seq":3}
+{"msg_id":"...","ts":"...","event_type":"BODY_REGISTERED","body_no":"PV5-261116-0003","spec":"CARGO","plan_id":"PLAN-261116-01","plan_seq":3}
 {"msg_id":"...","ts":"...","event_type":"STEP","body_no":"PV5-261116-0003","step_id":"S2","phase":"END","result":"OK","ng_code":null}
 ```
 
@@ -108,7 +117,7 @@
 MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 계획 파일을 올리면 OnTrack이 검증한 뒤 이 토픽으로 보낸다. 같은 `plan_id`가 다시 오면 받는 쪽은 새로 만들지 않고 덮어쓴다.
 
 ```json
-{"msg_id":"...","ts":"...","plan_id":"PLAN-261116-01","version":1,"items":[{"seq":1,"spec":"S1","qty":3,"planned_start":"2026-11-16T13:00:00+09:00","priority":0},{"seq":2,"spec":"S2","qty":1,"planned_start":null,"priority":0}]}
+{"msg_id":"...","ts":"...","plan_id":"PLAN-261116-01","version":1,"items":[{"seq":1,"spec":"CARGO","qty":3,"planned_start":"2026-11-16T13:00:00+09:00","priority":0},{"seq":2,"spec":"PASSENGER","qty":1,"planned_start":null,"priority":0}]}
 ```
 
 ### 3.7 FMS task `fms/task`
@@ -134,6 +143,8 @@ VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
 - order의 `nodes[].nodeId`와 `edges[].edgeId`는 기준정보 노드·간선 시트의 ID. 경로는 FMS가 그래프로 계산한다. 부품 AGV는 키팅대에서 셀 남쪽 도킹(`ST-S1-S`~`ST-S4-S`)으로 가는 부품 통로(서쪽 x=1, 남쪽 y=53.5)를 쓴다.
 - order의 `orderId`는 `task_id`와 같게 둔다.
 - state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`.
+- `version`은 `2.1.0`. `timestamp`는 UTC(`YYYY-MM-DDTHH:mm:ss.ffZ`). 받는 쪽은 `serialNumber` + `headerId` + `timestamp`로 중복을 막는다(`msg_id`가 없으므로). `headerId`만 보면 AGV를 다시 켰을 때 0부터 다시 세므로 새 메시지를 중복으로 버린다(T3-8 decision D-029).
+- `loads[].loadType`은 차체 `BODY`, 키트 `KIT`. `agvPosition.mapId`는 `plant-east`.
 - instantActions는 `stopPause`, `startPause`, `cancelOrder`만 쓴다.
 
 ## 4. OnTrack REST API와 WebSocket

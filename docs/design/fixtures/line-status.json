@@ -1,0 +1,9 @@
+{
+  "msg_id": "3d2a9e4b-1c7f-4f0a-8b6e-5a4c3b2d1e02",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "zone_id": "BF",
+  "state": "RUN",
+  "occupied": 1,
+  "capacity": 2,
+  "stop_reason": null
+}

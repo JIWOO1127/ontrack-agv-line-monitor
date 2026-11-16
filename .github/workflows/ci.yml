@@ -16,7 +16,7 @@ concurrency:                     # 같은 브랜치에 새 push가 오면 이전
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:                            # [무엇을] 검사할까. 아래 3개 작업(job)이 있다
+jobs:                            # [무엇을] 검사할까. 아래 4개 작업(job)이 있다
 
   # ── 작업 1: 백엔드 ──────────────────────────────────────────
   backend:
@@ -59,3 +59,13 @@ jobs:                            # [무엇을] 검사할까. 아래 3개 작업(
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile app build   # Dockerfile로 이미지가 만들어지는지만 확인 (실행은 안 함)
+
+  # ── 작업 4: 재생기 (Python) ─────────────────────────────────
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5      # Python 3.11 설치 (팀 PC와 같은 버전)
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tools/replay -v   # 브로커 없이 가짜 시계로 테스트

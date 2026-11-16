@@ -1,6 +1,7 @@
 # 사용법
-#   개발: docker compose up -d            → DB만 뜬다. 백엔드·프론트는 각자 IDE에서 실행(빠른 수정·재시작).
-#   시연: docker compose --profile app up -d --build → DB + 백엔드 + 프론트 모두 컨테이너로 뜬다.
+#   개발: docker compose up -d            → DB와 MQTT 브로커만 뜬다. 백엔드·프론트는 각자 IDE에서 실행(빠른 수정·재시작).
+#   시연: docker compose --profile app up -d --build → DB + 브로커 + 백엔드 + 프론트 모두 컨테이너로 뜬다.
+#   메시지 보기: docker compose exec mqtt mosquitto_sub -t "ontrack/#" -t "uagv/#" -v
 # 값은 .env 에서 읽는다(.env.example 참고). .env 가 없으면 아래 기본값(로컬 전용)을 쓴다.
 
 services:
@@ -19,6 +20,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  mqtt:                       # MQTT 브로커. 개발할 때도 필요해서 프로필 없이 뜬다 (T3-8 D-017)
+    image: eclipse-mosquitto:2.0.22   # 2.0 계열 태그 고정 (latest 금지, AGENTS.md §2)
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
   backend:
     profiles: ["app"]

@@ -1,0 +1,44 @@
+{
+  "headerId": 1024,
+  "timestamp": "2026-11-16T01:15:30.12Z",
+  "version": "2.1.0",
+  "manufacturer": "ontrack",
+  "serialNumber": "AGV-B01",
+  "orderId": "T-000123",
+  "orderUpdateId": 0,
+  "lastNodeId": "D_S2",
+  "lastNodeSequenceId": 4,
+  "nodeStates": [],
+  "edgeStates": [],
+  "driving": false,
+  "paused": false,
+  "operatingMode": "AUTOMATIC",
+  "agvPosition": {
+    "x": 30.0,
+    "y": 38.8,
+    "theta": 1.5708,
+    "mapId": "plant-east",
+    "positionInitialized": true
+  },
+  "velocity": {
+    "vx": 0.0,
+    "vy": 0.0,
+    "omega": 0.0
+  },
+  "loads": [
+    {
+      "loadId": "PV5-261116-0003",
+      "loadType": "BODY"
+    }
+  ],
+  "batteryState": {
+    "batteryCharge": 64.5,
+    "charging": false
+  },
+  "actionStates": [],
+  "errors": [],
+  "safetyState": {
+    "eStop": "NONE",
+    "fieldViolation": false
+  }
+}

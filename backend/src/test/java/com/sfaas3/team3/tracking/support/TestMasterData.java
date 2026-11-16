@@ -1,0 +1,50 @@
+package com.sfaas3.team3.tracking.support;
+
+import com.sfaas3.team3.tracking.domain.MasterData;
+import com.sfaas3.team3.tracking.domain.StepDef;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 시험용 기준정보. docs/design/master-data/*.json(main, PR #9)의 값과 같게 둔다.
+ * 공정은 routing.json, 통신 끊김 판정 시간은 settings.json "통신 끊김 판정 시간"이다.
+ */
+public final class TestMasterData {
+
+    private TestMasterData() {
+    }
+
+    public static MasterData basic() {
+        return new MasterData(
+                Set.of( // equipment.json 23대. Q-CV1은 검사 라인(Q1~Q3) 인버터
+                        "IN-EQ1", "M1-EQ1", "M2-EQ1", "M3-EQ1", "M3-EQ2", "M4-EQ1", "M5-EQ1", "BF-EQ1",
+                        "S1-EQ1", "S1-EQ2", "S1-PLC1", "S2-EQ1", "S2-EQ2", "S3-EQ1", "S3-EQ2", "S4-EQ1", "S4-EQ2",
+                        "Q1-EQ1", "Q2-EQ1", "Q3-EQ1", "Q-CV1", "CHA-EQ1", "CHB-EQ1"),
+                Set.of("IN", "M1", "M2", "M3", "M4", "M5", "BF"), // line/{zone_id}/status를 보내는 구역 (계약 2장)
+                Set.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04", "AGV-P01", "AGV-P02"),
+                Set.of("CARGO", "PASSENGER", "WAV", "CHASSIS"),
+                routing(),
+                Duration.ofSeconds(5));
+    }
+
+    /** routing.json 12행. 셀(seq 8)은 사양에 따라 S1~S4 중 하나라 네 개를 모두 둔다. */
+    public static List<StepDef> routing() {
+        List<StepDef> steps = new ArrayList<>();
+        steps.add(new StepDef(1, "IN", false, false));
+        int seq = 2;
+        for (String id : new String[] {"M1", "M2", "M3", "M4", "M5"}) {
+            steps.add(new StepDef(seq++, id, true, false));
+        }
+        steps.add(new StepDef(7, "BF", false, false)); // BF·OUT은 START 없음 (D-020)
+        for (String id : new String[] {"S1", "S2", "S3", "S4"}) {
+            steps.add(new StepDef(8, id, true, true));
+        }
+        steps.add(new StepDef(9, "Q1", true, true));
+        steps.add(new StepDef(10, "Q2", true, true));
+        steps.add(new StepDef(11, "Q3", true, true));
+        steps.add(new StepDef(12, "OUT", false, false));
+        return steps;
+    }
+}

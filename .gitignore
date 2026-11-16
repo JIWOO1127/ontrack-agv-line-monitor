@@ -29,6 +29,11 @@ coverage/
 *.pem
 *.key
 
+# Python (tools/)
+__pycache__/
+*.pyc
+.venv/
+
 # Node-RED (if used)
 flows_cred.json
 .flows*.json.backup

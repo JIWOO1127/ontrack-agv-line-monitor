@@ -1,0 +1,9 @@
+{
+  "msg_id": "0b6f2c1e-6a51-4c39-9a57-1f0f3c2b8e01",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "equip_id": "S2-EQ1",
+  "state": "RUN",
+  "current_body_no": "PV5-261116-0003",
+  "alarm_code": null,
+  "source": "OPC_UA"
+}

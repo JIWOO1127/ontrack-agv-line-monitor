@@ -1,0 +1,9 @@
+{
+  "msg_id": "6e8b1f2a-4d3c-4b5a-9e7f-8a6b5c4d3e03",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "event_type": "BODY_REGISTERED",
+  "body_no": "PV5-261116-0003",
+  "spec": "CARGO",
+  "plan_id": "PLAN-261116-01",
+  "plan_seq": 3
+}

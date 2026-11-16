@@ -1,0 +1,196 @@
+# basic 시나리오: 정상 2대(CARGO→S2, CHASSIS), NG 재작업 1대(CARGO→S4), 설비 고장·복구, 중복, 순서 이상, 통신 끊김, 미래 시각
+# 상태 토픽은 재생기가 1초마다 다시 보낸다. 여기에는 바뀌는 것만 적는다
+# ── 0초: 시작 상태 ──
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "BF-EQ1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S4-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "S4-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "equip-status", "set": {"equip_id": "Q-CV1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "IN", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M1", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M2", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M3", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M4", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "M5", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+{"at": 0, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 0, "capacity": 2, "stop_reason": null}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 82.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 75.5, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 68.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-B04", "orderId": "", "lastNodeId": "D_CHB1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 119.5, "y": 31.0, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 31.0, "charging": true}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "", "lastNodeId": "D_P2", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 12.0, "y": 14.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 77.0, "charging": false}}}
+{"at": 0, "fixture": "agv-state", "set": {"serialNumber": "AGV-P02", "orderId": "", "lastNodeId": "D_P2", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 12.0, "y": 14.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 59.0, "charging": false}}}
+# ── 차량 1 (CARGO → S2) ──
+{"at": 3, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-{yymmdd}-0001", "spec": "CARGO", "plan_id": "PLAN-{yymmdd}-01", "plan_seq": 1}}
+{"at": 5, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 6, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+# ── 부품 AGV-P01: 키팅대 → S2 남쪽 도킹 ──
+{"at": 10, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "T-000201", "lastNodeId": "D_P2", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 12.0, "y": 14.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 77.0, "charging": false}}}
+{"at": 11, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 12, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 13, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 16, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "T-000201", "lastNodeId": "D_KT", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 30.7, "y": 9.6, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 76.9, "charging": false}}}
+{"at": 18, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 19, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 20, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 20, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "T-000201", "lastNodeId": "D_KT", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 30.7, "y": 9.6, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "KIT-S2", "loadType": "KIT"}], "batteryState": {"batteryCharge": 76.8, "charging": false}}}
+# ── 차량 2 (CHASSIS, 셀 없음) ──
+{"at": 21, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-{yymmdd}-0002", "spec": "CHASSIS", "plan_id": "PLAN-{yymmdd}-01", "plan_seq": 2}}
+{"at": 23, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 24, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 25, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+{"at": 26, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 27, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 29, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 30, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 31, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 32, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 33, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 34, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+{"at": 34, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "T-000201", "lastNodeId": "D_S2S", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 30.0, "y": 51.0, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "KIT-S2", "loadType": "KIT"}], "batteryState": {"batteryCharge": 76.0, "charging": false}}}
+{"at": 36, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 37, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 38, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 38, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "T-000201", "lastNodeId": "D_S2S", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 30.0, "y": 51.0, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 75.9, "charging": false}}}
+{"at": 39, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+# ── 차량 3 (CARGO → S4) ──
+{"at": 39, "fixture": "vehicle-event-body-registered", "set": {"body_no": "PV5-{yymmdd}-0003", "spec": "CARGO", "plan_id": "PLAN-{yymmdd}-01", "plan_seq": 3}}
+{"at": 40, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 40, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+{"at": 41, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 41, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 42, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 43, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+{"at": 44, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 45, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 46, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 47, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "BF", "phase": "END", "result": null, "ng_code": null}}
+{"at": 47, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0001", "loadType": "BODY"}], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 47, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M1", "phase": "END", "result": null, "ng_code": null}}
+{"at": 47, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 0, "capacity": 2, "stop_reason": null}}
+{"at": 48, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 49, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 50, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 51, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 52, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+{"at": 52, "fixture": "agv-state", "set": {"serialNumber": "AGV-P01", "orderId": "", "lastNodeId": "D_P2", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 12.0, "y": 14.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 75.2, "charging": false}}}
+{"at": 53, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "S2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 53, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_S2", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 30.0, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 54, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "S2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 54, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0001", "alarm_code": null}}
+{"at": 54, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0001", "alarm_code": null}}
+{"at": 54, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M2", "phase": "END", "result": null, "ng_code": null}}
+{"at": 55, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 56, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 57, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+{"at": 58, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 58, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+{"at": 59, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "T-000102", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 60, "fixture": "agv-state", "set": {"serialNumber": "AGV-B04", "orderId": "", "lastNodeId": "D_CHB1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 119.5, "y": 31.0, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 37.0, "charging": true}}}
+{"at": 61, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M3", "phase": "END", "result": null, "ng_code": null}}
+{"at": 62, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 63, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "S2", "phase": "END", "result": "OK", "ng_code": null}, "label": "dup-cell-end"}
+{"at": 63, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 63, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 63, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M4", "phase": "START", "result": null, "ng_code": null}}
+# 중복: 같은 msg_id로 한 번 더 (M8은 한 번만 반영해야 함)
+{"at": 64, "resend": "dup-cell-end"}
+{"at": 64, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_S2", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 30.0, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0001", "loadType": "BODY"}], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+# 미래 시각 6초: M8은 거부해야 함 (허용 5초)
+{"at": 66, "fixture": "equip-status", "set": {"equip_id": "S2-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}, "ts_shift": 6}
+{"at": 68, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M4", "phase": "END", "result": null, "ng_code": null}}
+{"at": 69, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 69, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "T-000101", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 69, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M5", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 70, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 70, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0001", "alarm_code": null}}
+{"at": 70, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M5", "phase": "START", "result": null, "ng_code": null}}
+# 설비 고장: S2-EQ2 FAULT → 82초에 복구
+{"at": 70, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "FAULT", "current_body_no": null, "alarm_code": "CELL_FAULT"}}
+{"at": 71, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 73, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q1", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 73, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 74, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 75, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 75, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "M5", "phase": "END", "result": null, "ng_code": null}}
+{"at": 76, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "BF", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 76, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 2, "capacity": 2, "stop_reason": null}}
+{"at": 77, "fixture": "agv-state", "set": {"serialNumber": "AGV-B01", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 77, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "T-000102", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 77, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 78, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q2", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 78, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "BF", "phase": "END", "result": null, "ng_code": null}}
+{"at": 78, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "T-000102", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0002", "loadType": "BODY"}], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 78, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 1, "capacity": 2, "stop_reason": null}}
+{"at": 79, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 80, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 82, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 82, "fixture": "equip-status", "set": {"equip_id": "S2-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 83, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "Q3", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 83, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "BF", "phase": "END", "result": null, "ng_code": null}}
+{"at": 83, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_BF", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 112.5, "y": 27.2, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0003", "loadType": "BODY"}], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 83, "fixture": "line-status", "set": {"zone_id": "BF", "state": "RUN", "occupied": 0, "capacity": 2, "stop_reason": null}}
+{"at": 84, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "OUT", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 84, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 84, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "T-000102", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 85, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0001", "step_id": "OUT", "phase": "END", "result": null, "ng_code": null}}
+{"at": 85, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 85, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0002", "alarm_code": null}}
+{"at": 86, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 88, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q1", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 88, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 89, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 89, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "S4", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 89, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_S4", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 67.9, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 90, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "S4", "phase": "START", "result": null, "ng_code": null}}
+{"at": 90, "fixture": "equip-status", "set": {"equip_id": "S4-EQ1", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0003", "alarm_code": null}}
+{"at": 90, "fixture": "equip-status", "set": {"equip_id": "S4-EQ2", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0003", "alarm_code": null}}
+{"at": 92, "fixture": "agv-state", "set": {"serialNumber": "AGV-B02", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+# 미래 시각 4초: 허용 범위라 받아야 함
+{"at": 92, "fixture": "equip-status", "set": {"equip_id": "S4-EQ2", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0003", "alarm_code": null}, "ts_shift": 4}
+# 순서 이상: END가 먼저 오고, START는 1초 늦게 도착 (START의 ts는 END보다 앞)
+{"at": 93, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q2", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 94, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q2", "phase": "START", "result": null, "ng_code": null}, "ts_shift": -4}
+{"at": 94, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 95, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 98, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "Q3", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 99, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "OUT", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 99, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "S4", "phase": "END", "result": "NG", "ng_code": "NG01"}}
+{"at": 100, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0002", "step_id": "OUT", "phase": "END", "result": null, "ng_code": null}}
+# NG 재작업: 같은 공정에서 START→END를 다시 보낸다 (2회차)
+# M3 정지 4초 (작업자 호출)
+{"at": 100, "fixture": "line-status", "set": {"zone_id": "M3", "state": "STOP", "occupied": 0, "capacity": 0, "stop_reason": "WORKER"}}
+{"at": 101, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "S4", "phase": "START", "result": null, "ng_code": null}}
+# 검사 라인 대기: 차량 2가 떠난 뒤(100초) 차량 3이 Q1에 올 때(115초)까지 검사 인버터 Q-CV1을 멈춘다
+{"at": 101, "fixture": "equip-status", "set": {"equip_id": "Q-CV1", "state": "STOP", "current_body_no": null, "alarm_code": null}}
+# 설비 통신 끊김: Q1-EQ1 상태를 7초 동안 보내지 않음 (판정 5초)
+{"at": 102, "mute": "ontrack/v1/equip/Q1-EQ1/status", "for": 7}
+{"at": 104, "fixture": "line-status", "set": {"zone_id": "M3", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
+# AGV 통신 끊김: AGV-P02 상태를 7초 동안 보내지 않음
+{"at": 108, "mute": "uagv/v2/ontrack/AGV-P02/state", "for": 7}
+{"at": 109, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "S4", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 109, "fixture": "equip-status", "set": {"equip_id": "S4-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 109, "fixture": "equip-status", "set": {"equip_id": "S4-EQ2", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 110, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_S4", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 67.9, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [{"loadId": "PV5-{yymmdd}-0003", "loadType": "BODY"}], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+# 검사 라인 재가동: 차량 3이 Q1에 오기 3초 전
+{"at": 112, "fixture": "equip-status", "set": {"equip_id": "Q-CV1", "state": "RUN", "current_body_no": null, "alarm_code": null}}
+{"at": 115, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q1", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 115, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "T-000103", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 116, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q1", "phase": "START", "result": null, "ng_code": null}}
+{"at": 116, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "RUN", "current_body_no": "PV5-{yymmdd}-0003", "alarm_code": null}}
+{"at": 117, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "", "lastNodeId": "D_Q1", "lastNodeSequenceId": 0, "driving": true, "agvPosition": {"x": 90.4, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 1.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 119, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q1", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 119, "fixture": "equip-status", "set": {"equip_id": "Q1-EQ1", "state": "IDLE", "current_body_no": null, "alarm_code": null}}
+{"at": 120, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q2", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 120, "fixture": "agv-state", "set": {"serialNumber": "AGV-B04", "orderId": "", "lastNodeId": "D_CHB1", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 119.5, "y": 31.0, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 43.0, "charging": true}}}
+{"at": 121, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q2", "phase": "START", "result": null, "ng_code": null}}
+{"at": 123, "fixture": "agv-state", "set": {"serialNumber": "AGV-B03", "orderId": "", "lastNodeId": "D_WB", "lastNodeSequenceId": 0, "driving": false, "agvPosition": {"x": 122.5, "y": 38.8, "theta": 0.0, "mapId": "plant-east", "positionInitialized": true}, "velocity": {"vx": 0.0, "vy": 0.0, "omega": 0.0}, "loads": [], "batteryState": {"batteryCharge": 80.0, "charging": false}}}
+{"at": 124, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q2", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 125, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q3", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 126, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q3", "phase": "START", "result": null, "ng_code": null}}
+{"at": 129, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "Q3", "phase": "END", "result": "OK", "ng_code": null}}
+{"at": 130, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "OUT", "phase": "ARRIVE", "result": null, "ng_code": null}}
+{"at": 131, "fixture": "vehicle-event-step", "set": {"body_no": "PV5-{yymmdd}-0003", "step_id": "OUT", "phase": "END", "result": null, "ng_code": null}}
+# 끝. 이후 상태 재전송이 멈추므로 5초 뒤 모든 설비·AGV가 통신 끊김으로 보이는 것이 정상
+{"at": 134, "fixture": "line-status", "set": {"zone_id": "IN", "state": "RUN", "occupied": 0, "capacity": 0, "stop_reason": null}}
