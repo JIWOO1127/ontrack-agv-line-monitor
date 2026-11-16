@@ -94,17 +94,21 @@ def convert(xlsx: Path) -> dict[str, dict]:
         from openpyxl import load_workbook
     except ImportError:
         raise SystemExit("openpyxl이 없습니다. 먼저 실행: pip install -r tools/master-data/requirements.txt")
+    # read_only 모드는 파일을 열어 둔 채로 읽는다. 닫지 않으면 Windows에서 파일이 잠긴다.
     wb = load_workbook(xlsx, data_only=True, read_only=True)  # data_only: 수식은 계산된 값으로
-    unknown = [name for name in wb.sheetnames if name not in SHEETS]
-    if unknown:
-        raise SystemExit(f"모르는 시트: {', '.join(unknown)}. tools/master-data/xlsx2json.py 의 SHEETS 표에 더하세요")
-    out = {}
-    for name in wb.sheetnames:
-        file = SHEETS[name]
-        if file is None:
-            continue
-        columns, records = sheet_rows(wb[name])
-        out[file] = {"sheet": name, "columns": columns, "rows": records}
+    try:
+        unknown = [name for name in wb.sheetnames if name not in SHEETS]
+        if unknown:
+            raise SystemExit(f"모르는 시트: {', '.join(unknown)}. tools/master-data/xlsx2json.py 의 SHEETS 표에 더하세요")
+        out = {}
+        for name in wb.sheetnames:
+            file = SHEETS[name]
+            if file is None:
+                continue
+            columns, records = sheet_rows(wb[name])
+            out[file] = {"sheet": name, "columns": columns, "rows": records}
+    finally:
+        wb.close()
     missing = [n for n, f in SHEETS.items() if f and f not in out]
     if missing:
         raise SystemExit(f"시트가 없습니다: {', '.join(missing)}")

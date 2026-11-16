@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import xlsx2json
@@ -209,6 +210,33 @@ class ConverterTest(unittest.TestCase):
             self.assertEqual(first, {p.name: p.read_text(encoding="utf-8") for p in out.glob("*.json")})
             body = json.loads(first["zones.json"])
             self.assertEqual([{"id": "A", "value": 1}], body["rows"])
+
+    def test_workbook_is_closed_even_when_conversion_stops(self):
+        # Windows는 열린 파일을 지울 수 없다. 변환이 끝나거나 멈춰도 파일을 닫아야 한다.
+        try:
+            import openpyxl
+            from openpyxl import Workbook
+        except ImportError:
+            self.skipTest("openpyxl 없음")
+        with tempfile.TemporaryDirectory() as tmp:
+            wb = Workbook()
+            wb.active.title = "새 시트"
+            xlsx = Path(tmp) / "in.xlsx"
+            wb.save(xlsx)
+            real = openpyxl.load_workbook
+            opened = []
+
+            def spy(*args, **kwargs):
+                book = real(*args, **kwargs)
+                opened.append(mock.patch.object(book, "close", wraps=book.close).start())
+                return book
+
+            with mock.patch("openpyxl.load_workbook", side_effect=spy):
+                with self.assertRaises(SystemExit):
+                    xlsx2json.convert(xlsx)
+            mock.patch.stopall()
+            self.assertEqual(1, len(opened))
+            opened[0].assert_called_once()
 
     def test_unknown_sheet_stops(self):
         try:
