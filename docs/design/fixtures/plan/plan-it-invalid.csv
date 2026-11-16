@@ -1,0 +1,8 @@
+plan_id,seq,spec,qty,planned_start,priority,note
+PLAN-IT-261116-BAD,1,CARGO,1,09:00:00,보통,정상 행
+PLAN-IT-261116-BAD,2,TRUCK,1,09:10:00,보통,미등록 사양
+PLAN-IT-261116-BAD,2,WAV,1,09:20:00,긴급,중복 seq
+PLAN-IT-261116-BAD,4,CARGO,0,09:30:00,보통,qty 0
+PLAN-IT-261116-BAD,5,PASSENGER,1,9:40,보통,초 없는 시각
+PLAN-IT-261116-BAD,6,CHASSIS,1,24:00:00,높음,없는 시각과 우선순위
+PLAN-IT-261116-BAD,7,CARGO,1,,,빈 우선순위

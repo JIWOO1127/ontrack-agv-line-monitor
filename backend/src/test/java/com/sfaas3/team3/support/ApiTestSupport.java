@@ -10,7 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -59,7 +59,7 @@ public final class ApiTestSupport {
         }
 
         /** 세션 + CSRF 쿠키·헤더를 붙여 보낸다. 응답에 새 CSRF 쿠키나 새 세션이 오면 갈아 끼운다. */
-        public MvcResult perform(MockHttpServletRequestBuilder request) throws Exception {
+        public MvcResult perform(AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
             if (csrfToken != null) {
                 request.cookie(new Cookie(CSRF_COOKIE, csrfToken)).header(CSRF_HEADER, csrfToken);
             }
@@ -75,7 +75,7 @@ public final class ApiTestSupport {
         }
 
         /** CSRF 없이 보낸다(거부 확인용). */
-        public MvcResult performWithoutCsrf(MockHttpServletRequestBuilder request) throws Exception {
+        public MvcResult performWithoutCsrf(AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
             return mvc.perform(withSession(request)).andReturn();
         }
 
@@ -83,7 +83,7 @@ public final class ApiTestSupport {
          * 브라우저처럼 세션 ID(JSESSIONID)를 같이 보낸다. MockMvc의 .session()만 쓰면 "요청한 세션 ID"가 없어서
          * isRequestedSessionIdValid()가 false가 되고, Spring Security가 세션 ID 변경을 건너뛴다.
          */
-        private MockHttpServletRequestBuilder withSession(MockHttpServletRequestBuilder request) {
+        private AbstractMockHttpServletRequestBuilder<?> withSession(AbstractMockHttpServletRequestBuilder<?> request) {
             String sessionId = session.getId();
             return request.session(session).with(r -> {
                 r.setRequestedSessionId(sessionId);
