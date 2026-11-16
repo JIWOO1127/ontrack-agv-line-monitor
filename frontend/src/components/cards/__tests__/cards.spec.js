@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import VehicleCard from '../VehicleCard.vue'
+import EquipmentCard from '../EquipmentCard.vue'
+import AgvCard from '../AgvCard.vue'
+import ZoneCard from '../ZoneCard.vue'
+import SelectedCard from '../SelectedCard.vue'
+
+// 기준정보 라우팅 시트 12단계 (CHASSIS는 셀 단계(seq 8) 없음 → 11단계)
+const ROUTING = [
+  [1, 'IN', '바디번호 등록'],
+  [2, 'M1', '도어 탈거'],
+  [3, 'M2', '와이어링'],
+  [4, 'M3', '크래시패드·헤드라이닝'],
+  [5, 'M4', '섀시 모듈·배터리 체결'],
+  [6, 'M5', '도어 재장착·후드·엠블럼'],
+  [7, 'BF', '차체 AGV 대기'],
+  [8, 'S2', '사양별 장착 → 체결·시험'],
+  [9, 'Q1', '갭·단차 측정'],
+  [10, 'Q2', '외관 비전'],
+  [11, 'Q3', '최종 육안 검사'],
+  [12, 'OUT', '출고'],
+]
+const T0 = Date.UTC(2026, 10, 16, 1, 0, 0) // 10:00:00 KST
+const att = (o) => ({
+  round: 1,
+  arrivedAt: null,
+  startedAt: null,
+  endedAt: null,
+  result: null,
+  ngCode: null,
+  ...o,
+})
+
+// doneUpTo 단계까지 끝, 다음 단계는 진입만. S2는 1차 NG(NG01) → 2차 OK
+function makeVehicle({ spec = 'CARGO', doneUpTo = 9, rework = true } = {}) {
+  const routing = spec === 'CHASSIS' ? ROUTING.filter((r) => r[0] !== 8) : ROUTING
+  const steps = routing.map(([seq, stepId, label]) => {
+    const t = T0 + seq * 60000
+    let attempts = []
+    if (seq <= doneUpTo) {
+      if (stepId === 'S2' && rework) {
+        attempts = [
+          att({
+            round: 1,
+            arrivedAt: t,
+            startedAt: t + 1000,
+            endedAt: t + 20000,
+            result: 'NG',
+            ngCode: 'NG01',
+          }),
+          att({ round: 2, startedAt: t + 25000, endedAt: t + 50000, result: 'OK' }),
+        ]
+      } else {
+        attempts = [
+          att({
+            arrivedAt: t,
+            startedAt: t + 1000,
+            endedAt: t + 30000,
+            result: seq >= 8 && seq <= 11 ? 'OK' : null,
+          }),
+        ]
+      }
+    } else if (seq === doneUpTo + 1) {
+      attempts = [att({ arrivedAt: t })]
+    }
+    return { seq, stepId, label, hasResult: seq >= 8 && seq <= 11, attempts }
+  })
+  return {
+    bodyNo: 'PV5-261116-0003',
+    spec,
+    planId: 'PLAN-261116-01',
+    planSeq: 3,
+    status: 'IN_PROGRESS',
+    currentZone: 'Q2',
+    rework,
+    createdAt: T0,
+    finishedAt: null,
+    steps,
+  }
+}
+
+describe('VehicleCard', () => {
+  it('일반 사양은 12단계, 끝난 단계 수와 지금 단계', () => {
+    const w = mount(VehicleCard, { props: { vehicle: makeVehicle() } })
+    expect(w.get('[data-test="step-count"]').text()).toContain('12단계')
+    expect(w.findAll('[data-test="step"]')).toHaveLength(12)
+    expect(w.get('[data-test="progress"]').text()).toBe('9/12')
+    expect(w.findAll('[data-test="step"].cur')).toHaveLength(1)
+    expect(w.get('[data-test="step"].cur').text()).toContain('Q2')
+  })
+
+  it('샤시캡은 11단계 (셀 단계 없음)', () => {
+    const w = mount(VehicleCard, {
+      props: { vehicle: makeVehicle({ spec: 'CHASSIS', doneUpTo: 3, rework: false }) },
+    })
+    expect(w.get('[data-test="step-count"]').text()).toContain('11단계')
+    expect(w.findAll('[data-test="step"]')).toHaveLength(11)
+    expect(w.text()).toContain('샤시캡은 셀 단계 없음')
+    expect(w.find('[data-test="rework-toggle"]').exists()).toBe(false)
+  })
+
+  it('재작업 회차: "재작업 1회" → 누르면 1차 NG(사유) → 2차 OK', async () => {
+    const w = mount(VehicleCard, { props: { vehicle: makeVehicle() } })
+    expect(w.get('[data-test="rework-tag"]').text()).toContain('재작업 1회')
+    const btn = w.get('[data-test="rework-toggle"]')
+    expect(btn.text()).toBe('재작업 1회')
+    expect(w.find('[data-test="rounds"]').exists()).toBe(false)
+    await btn.trigger('click')
+    const rounds = w.findAll('[data-test="round"]')
+    expect(rounds).toHaveLength(2)
+    expect(rounds[0].text()).toContain('1차')
+    expect(rounds[0].text()).toContain('NG')
+    expect(rounds[0].text()).toContain('NG01 체결 불량')
+    expect(rounds[1].text()).toContain('2차')
+    expect(rounds[1].text()).toContain('OK')
+    // 다시 누르면 접힌다
+    await btn.trigger('click')
+    expect(w.find('[data-test="rounds"]').exists()).toBe(false)
+  })
+
+  it('회차가 1개면 재작업 표시 없음', () => {
+    const w = mount(VehicleCard, { props: { vehicle: makeVehicle({ rework: false }) } })
+    expect(w.find('[data-test="rework-toggle"]').exists()).toBe(false)
+    expect(w.find('[data-test="rework-tag"]').exists()).toBe(false)
+  })
+
+  it('단계가 비어도 깨지지 않고, 닫기·구역 선택을 올린다', async () => {
+    const w = mount(VehicleCard, {
+      props: {
+        vehicle: { bodyNo: 'X', spec: 'WAV', status: 'IN_PROGRESS', currentZone: 'M1', steps: [] },
+      },
+    })
+    expect(w.text()).toContain('단계 정보 없음')
+    expect(w.get('[data-test="progress"]').text()).toBe('0/0')
+    await w.get('.ov-props .ov-link').trigger('click')
+    expect(w.emitted('select')).toEqual([['zone', 'M1']])
+    await w.get('[aria-label="닫기"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+})
+
+describe('EquipmentCard', () => {
+  const eq = (o = {}) => ({
+    equipId: 'S2-EQ1',
+    zoneId: 'S2',
+    state: 'DOWN',
+    alarm: { code: 'CELL_FAULT', text: '셀 설비 고장' },
+    bodyNo: 'PV5-261116-0003',
+    source: 'VIRTUAL',
+    recentEvents: Array.from({ length: 25 }, (_, i) => ({
+      ts: T0 + i * 1000,
+      type: i % 2 ? 'FAULT' : 'JUDGMENT',
+      detail: `e${i}`,
+    })),
+    updatedAt: T0,
+    ...o,
+  })
+  it('상태·알람·현재 차량·가상, 최근 이벤트는 20개까지 최신이 위', async () => {
+    const w = mount(EquipmentCard, { props: { equipment: eq() } })
+    expect(w.get('[data-test="state"]').text()).toBe('고장')
+    expect(w.get('[data-test="state"]').classes()).toContain('is-critical')
+    expect(w.text()).toContain('CELL_FAULT')
+    expect(w.get('[data-test="source"]').text()).toBe('가상')
+    const evs = w.findAll('[data-test="event"]')
+    expect(evs).toHaveLength(20)
+    expect(evs[0].text()).toContain('e24')
+    await w.get('.ov-link').trigger('click')
+    expect(w.emitted('select')).toEqual([['vehicle', 'PV5-261116-0003']])
+  })
+  it('이벤트·차량 없음, 실물', () => {
+    const w = mount(EquipmentCard, {
+      props: {
+        equipment: eq({
+          recentEvents: [],
+          bodyNo: null,
+          alarm: null,
+          source: 'REAL',
+          state: 'RUN',
+        }),
+      },
+    })
+    expect(w.text()).toContain('이벤트 없음')
+    expect(w.get('[data-test="source"]').text()).toBe('실물')
+    expect(w.get('[data-test="state"]').classes()).not.toContain('is-critical')
+  })
+})
+
+describe('AgvCard', () => {
+  const agv = (o = {}) => ({
+    agvId: 'AGV-B01',
+    kind: 'BODY',
+    x: 10,
+    y: 20,
+    theta: 0,
+    batteryPct: 22.4,
+    driving: true,
+    mode: 'AUTOMATIC',
+    loads: [{ loadId: 'PV5-261116-0003', loadType: 'BODY' }],
+    taskId: 'T-000123',
+    lastNodeId: 'N_BF',
+    errors: [{ code: 'EDGE_OCCUPIED', text: '구간 점유 대기' }],
+    comm: 'OK',
+    updatedAt: T0,
+    ...o,
+  })
+  const task = {
+    taskId: 'T-000123',
+    type: 'BODY_TRANSFER',
+    status: 'TO_DROPOFF',
+    fromStation: 'ST-BF-OUT',
+    toStation: 'ST-S2-N',
+    agvId: 'AGV-B01',
+    etaS: 48,
+  }
+  it('남은 노드 수로 작업 중/대기 (끝난 작업 번호가 남아 있어도 대기)', () => {
+    const working = mount(AgvCard, {
+      props: { agv: agv({ remainingNodes: 2, remainingEdges: 1 }), task },
+    })
+    expect(working.get('[data-test="busy"]').text()).toBe('작업 중')
+    expect(working.text()).toContain('남은 노드 2')
+    const done = mount(AgvCard, {
+      props: { agv: agv({ remainingNodes: 0, remainingEdges: 0 }), task: null },
+    })
+    expect(done.get('[data-test="busy"]').text()).toBe('대기')
+    expect(done.get('[data-test="task"]').text()).toContain('없음')
+    expect(done.get('[data-test="task"]').text()).toContain('마지막 작업 T-000123')
+    expect(done.find('[data-test="task-pending"]').exists()).toBe(false)
+  })
+
+  it('작업 번호만 있고 작업 정보가 아직 없으면 준비 중 안내', () => {
+    const w = mount(AgvCard, { props: { agv: agv(), task: null } })
+    expect(w.get('[data-test="task"]').text()).toContain('T-000123')
+    expect(w.get('[data-test="task-pending"]').text()).toContain('작업 정보 준비 중')
+    expect(w.get('[data-test="dest"]').text()).toBe('작업 정보 준비 중')
+    const idle = mount(AgvCard, { props: { agv: agv({ taskId: null }), task: null } })
+    expect(idle.get('[data-test="task"]').text()).toBe('없음')
+    expect(idle.find('[data-test="task-pending"]').exists()).toBe(false)
+  })
+
+  it('운송물·목적지·배터리·대기 원인·task·통신', async () => {
+    const w = mount(AgvCard, { props: { agv: agv(), task } })
+    expect(w.get('[data-test="loads"]').text()).toContain('PV5-261116-0003')
+    expect(w.get('[data-test="dest"]').text()).toContain('ST-S2-N')
+    expect(w.get('[data-test="dest"]').text()).toContain('0:48')
+    expect(w.get('[data-test="battery"]').text()).toBe('22%')
+    expect(w.get('[data-test="battery"]').classes()).toContain('is-warning')
+    expect(w.get('[data-test="errors"]').text()).toContain('구간 점유 대기')
+    expect(w.get('[data-test="task"]').text()).toContain('운송')
+    expect(w.get('[data-test="comm"]').text()).toContain('정상')
+    await w.get('[data-test="loads"] button').trigger('click')
+    expect(w.emitted('select')).toEqual([['vehicle', 'PV5-261116-0003']])
+  })
+  it('공차·task 없음·통신 끊김·배터리 범위 밖', () => {
+    const w = mount(AgvCard, {
+      props: { agv: agv({ loads: [], taskId: null, errors: [], comm: 'LOST', batteryPct: 140 }) },
+    })
+    expect(w.get('[data-test="loads"]').text()).toContain('공차')
+    expect(w.get('[data-test="task"]').text()).toContain('없음')
+    expect(w.get('[data-test="errors"]').text()).toContain('없음')
+    expect(w.get('[data-test="comm"]').text()).toContain('통신 끊김')
+    expect(w.get('[data-test="battery"]').text()).toBe('100%')
+  })
+})
+
+describe('ZoneCard · SelectedCard', () => {
+  it('BF 만차 표시와 설비 선택', async () => {
+    const w = mount(ZoneCard, {
+      props: {
+        zoneId: 'BF',
+        zone: { zoneId: 'BF', state: 'RUN', bufferUsed: 2, bufferCapacity: 2, updatedAt: T0 },
+        equipments: [{ equipId: 'BF-EQ1', state: 'RUN' }],
+      },
+    })
+    expect(w.text()).toContain('만차')
+    await w.get('.eq').trigger('click')
+    expect(w.emitted('select')).toEqual([['equipment', 'BF-EQ1']])
+  })
+
+  it('selected 종류에 맞는 카드 하나만', () => {
+    const base = {
+      agvs: { 'AGV-B01': { agvId: 'AGV-B01', kind: 'BODY', loads: [], errors: [], taskId: null } },
+      equipments: { 'S2-EQ1': { equipId: 'S2-EQ1', zoneId: 'S2', state: 'RUN', recentEvents: [] } },
+      vehicles: { V1: makeVehicle() },
+    }
+    expect(
+      mount(SelectedCard, { props: { ...base, selected: { kind: 'agv', id: 'AGV-B01' } } })
+        .findComponent(AgvCard)
+        .exists(),
+    ).toBe(true)
+    expect(
+      mount(SelectedCard, { props: { ...base, selected: { kind: 'equipment', id: 'S2-EQ1' } } })
+        .findComponent(EquipmentCard)
+        .exists(),
+    ).toBe(true)
+    expect(
+      mount(SelectedCard, { props: { ...base, selected: { kind: 'vehicle', id: 'V1' } } })
+        .findComponent(VehicleCard)
+        .exists(),
+    ).toBe(true)
+    const z = mount(SelectedCard, { props: { ...base, selected: { kind: 'zone', id: 'S2' } } })
+    expect(z.findComponent(ZoneCard).props('equipments')).toHaveLength(1)
+    expect(mount(SelectedCard, { props: { ...base, selected: null } }).html()).not.toContain(
+      'ov-card',
+    )
+  })
+
+  it('없는 대상은 안내 카드, 닫기를 올린다', async () => {
+    const w = mount(SelectedCard, { props: { selected: { kind: 'vehicle', id: 'NOPE' } } })
+    expect(w.get('[data-test="missing"]').text()).toContain('차량 정보 없음')
+    await w.get('[aria-label="닫기"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('목록에 없던 차량을 따로 받아 오면 그것을 보인다', () => {
+    const v = makeVehicle()
+    const w = mount(SelectedCard, {
+      props: { selected: { kind: 'vehicle', id: v.bodyNo }, extraVehicle: v },
+    })
+    expect(w.findComponent(VehicleCard).exists()).toBe(true)
+  })
+})

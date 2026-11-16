@@ -1,0 +1,135 @@
+/* 투입 계획 화면 공용 (접두어 pv-). 흰 카드, 1px 선, 4px 모서리. 색은 경보(틀린 행)에만 */
+.pv-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.pv-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.pv-card-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.pv-card-head .sub {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.pv-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+.pv-right {
+  margin-left: auto;
+}
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pv-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.pv-btn:disabled {
+  color: var(--text-3);
+  border-color: var(--line);
+  cursor: default;
+}
+.pv-btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--text-inverse);
+}
+.pv-btn.primary:hover:not(:disabled) {
+  background: var(--text-2);
+}
+.pv-btn.primary:disabled {
+  background: var(--surface-3);
+  border-color: var(--line);
+  color: var(--text-3);
+}
+.pv-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.pv-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  color: var(--text-2);
+}
+.pv-badge.bad {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+.pv-card table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+.pv-card th,
+.pv-card td {
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.pv-card th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.pv-card td.wrap {
+  white-space: normal;
+}
+.pv-card .r {
+  text-align: right;
+}
+.pv-card .mono,
+.pv-page .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.pv-prog {
+  display: inline-block;
+  position: relative;
+  width: 64px;
+  height: 6px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--surface-3);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.pv-prog > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--text-2);
+}

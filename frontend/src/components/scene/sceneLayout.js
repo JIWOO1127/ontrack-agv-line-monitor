@@ -1,0 +1,293 @@
+// 3D 배치 계산 (순수 함수, three 없이 시험 가능). layout(buildLayout 결과) → 씬이 쓰는 값.
+//
+// 좌표계 (레이아웃 좌표)
+//   단위 m, 원점 = 공장 좌상단, x → 동, y → 남 (기준정보와 같음)
+//   three.js 변환: X = x - FACTORY.width / 2,  Z = y - FACTORY.depth / 2,  Y = 높이
+//   방향 theta(rad) = atan2(dy, dx) (레이아웃 좌표). three.js 회전은 rotation.y = -theta
+
+import { unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
+import { shortestPath, nearestNode } from '@/domain/master/graph'
+import { stateTone, worstState } from './colors'
+
+export const BED_W = 3.0 // 라인 컨베이어 폭
+export const BED_H = 0.5 // 라인 컨베이어 높이 (차체가 올라가는 높이)
+export const JIG_H = 0.6 // 셀 차체 받침 높이
+
+// 기준정보가 없을 때 그리는 빈 바닥
+export const EMPTY_FACTORY = { name: '', width: 120, depth: 60, aisleWidth: 4 }
+
+// 흐름 순서 중 컨베이어가 아닌 구역(공정·검사)을 같은 줄끼리 묶는다 → 연속 컨베이어 구간
+function lineRuns(flow, zoneById) {
+  const runs = []
+  let cur = null
+  for (const id of flow) {
+    const e = zoneById[id]
+    if (!e || e.kind === 'conveyor') {
+      cur = null
+      continue
+    }
+    const cy = e.y + e.d / 2
+    if (cur && Math.abs(cur.cy - cy) < 0.5) cur.items.push(e)
+    else {
+      cur = { cy, items: [e] }
+      runs.push(cur)
+    }
+  }
+  return runs
+}
+
+// layout → 씬 배치 S. layout이 없으면 빈 바닥만
+export function createSceneLayout(layout) {
+  const L = layout || null
+  const FACTORY = L?.FACTORY || EMPTY_FACTORY
+  const zoneById = L?.zoneById || {}
+  const nodeById = L?.nodeById || {}
+  const MAIN_FLOW = L?.MAIN_FLOW || []
+  const INSPECTION_FLOW = L?.INSPECTION_FLOW || []
+  const CELL_IDS = L?.CELL_IDS || []
+  const runs = [...lineRuns(MAIN_FLOW, zoneById), ...lineRuns(INSPECTION_FLOW, zoneById)]
+  const RUN_OF = new Map(runs.flatMap((r) => r.items.map((e) => [e.id, r])))
+  const units = {}
+  for (const z of L?.ZONES || []) units[z.id] = unitsOfZone(L, z.id)
+
+  return {
+    layout: L,
+    FACTORY,
+    ZONES: L?.ZONES || [],
+    NODES: L?.NODES || [],
+    EDGES: L?.EDGES || [],
+    TRAFFIC_ZONES: L?.TRAFFIC_ZONES || [],
+    CELL_KIT_DOCK: L?.CELL_KIT_DOCK || {},
+    MAIN_FLOW,
+    INSPECTION_FLOW,
+    CELL_IDS,
+    zoneById,
+    nodeById,
+    runs,
+    RUN_OF,
+    // 클릭·상태 표시 대상 생산 구역 (차체가 지나는 곳)
+    PRODUCTION_ZONES: [...MAIN_FLOW, ...CELL_IDS, ...INSPECTION_FLOW],
+    unitsOfZone: (zoneId) => units[zoneId] || [],
+    toWorld: (x, y, h = 0) => ({ x: x - FACTORY.width / 2, y: h, z: y - FACTORY.depth / 2 }),
+  }
+}
+
+// 구역 안 설비 배치 x (구역 가운데 기준, 설비 2대면 ① 서쪽 · ② 동쪽)
+export function unitLocalX(e, slot, count) {
+  if (count < 2) return 0
+  return (slot === 0 ? -1 : 1) * (e.w / 2 - 2.8)
+}
+
+// 구역 안 클릭 위치(구역 가운데 기준 x)로 설비 고르기. 설비가 없으면 null
+export function unitAtLocalX(S, zoneId, localX) {
+  const list = S.unitsOfZone(zoneId)
+  if (list.length < 2) return list[0]?.id || null
+  const e = S.zoneById[zoneId]
+  const x0 = unitLocalX(e, 0, list.length)
+  const x1 = unitLocalX(e, 1, list.length)
+  const slot = Math.abs(localX - x0) <= Math.abs(localX - x1) ? 0 : 1
+  return list.find((u) => u.slot === slot)?.id || list[0].id
+}
+
+// 노드 ID 또는 구역 ID → 바닥 점 (레이아웃 좌표). 구역은 남쪽 가장자리 바로 안쪽 (가운데는 설비·태그에 가려짐)
+export function pointOf(S, id) {
+  const n = S.nodeById[id]
+  if (n) return { x: n.x, y: n.y }
+  const e = S.zoneById[id]
+  return e ? { x: e.x + e.w / 2, y: e.y + e.d - 1.2 } : null
+}
+
+// ---------------------------------------------------------------- 구역 상태
+
+// 구역별 상태: 그 구역 설비 상태 + 구역(라인) 상태 중 가장 나쁜 것
+// → Map zoneId → { state, tone, units: { unitId: state }, bufferUsed, bufferCapacity }
+export function zoneStates(S, equipments, zones) {
+  const out = new Map()
+  const get = (zid) => {
+    let z = out.get(zid)
+    if (!z) {
+      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null }
+      out.set(zid, z)
+    }
+    return z
+  }
+  for (const q of Object.values(equipments || {})) {
+    if (!q?.equipId) continue
+    for (const zid of zonesOfEquipment(S.layout, q.equipId, q.zoneId)) {
+      const z = get(zid)
+      if (q.state) z.states.push(q.state)
+      z.units[q.equipId] = q.state || null
+    }
+  }
+  for (const zs of Object.values(zones || {})) {
+    if (!zs?.zoneId || !S.zoneById[zs.zoneId]) continue
+    const z = get(zs.zoneId)
+    if (zs.state) z.states.push(zs.state)
+    z.bufferUsed = zs.bufferUsed ?? null
+    z.bufferCapacity = zs.bufferCapacity ?? null
+  }
+  for (const [zid, z] of out) {
+    const state = worstState(z.states)
+    out.set(zid, {
+      state,
+      tone: stateTone(state),
+      units: z.units,
+      bufferUsed: z.bufferUsed,
+      bufferCapacity: z.bufferCapacity,
+    })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- 차체(제품) 위치
+
+// 구역 안 차체 위치. i = 그 구역 안 몇 번째 차, n = 그 구역 차 수. 모르는 구역이면 null
+export function placeInZone(S, zoneId, i = 0, n = 1) {
+  const e = S.zoneById[zoneId]
+  if (!e) return null
+  const p = n > 1 ? (n - 1 - i) / (n - 1) : 0.5 // 먼저 들어온 차(i = 0)가 동쪽(앞)
+  const run = S.RUN_OF.get(e.id)
+  if (run) return { x: e.x + 1.5 + p * (e.w - 3), y: run.cy, h: BED_H } // 컨베이어 위, 서 → 동
+  const cy = e.y + e.d / 2
+  if (e.zoneType === '버퍼') return { x: e.x + e.w * (i === 0 ? 0.68 : 0.32), y: cy, h: e.h } // 0번 칸 = 동쪽(먼저 나갈 차)
+  if (e.kind === 'conveyor') return { x: e.x + 1.5 + p * (e.w - 3), y: cy, h: e.h }
+  if (e.kind === 'cell') return { x: e.x + e.w / 2, y: cy, h: JIG_H }
+  return { x: e.x + e.w / 2, y: cy, h: 0.05 }
+}
+
+// 진행 중 차량 → 그릴 차체 목록 [{ bodyNo, agvId|null, x, y, h }].
+// AGV 위 차체(AGV loads에 같은 바디번호)는 agvId만 채운다 (위치는 AGV를 따라감)
+export function placeVehicles(S, vehicles, agvs) {
+  const onAgv = new Map()
+  for (const a of Object.values(agvs || {})) {
+    for (const l of a?.loads || [])
+      if (l?.loadType === 'BODY' && l.loadId) onAgv.set(l.loadId, a.agvId)
+  }
+  const list = Object.values(vehicles || {})
+    .filter((v) => v?.bodyNo && v.status !== 'DONE')
+    .sort(
+      (a, b) =>
+        (a.createdAt ?? 0) - (b.createdAt ?? 0) || String(a.bodyNo).localeCompare(String(b.bodyNo)),
+    )
+  const byZone = new Map()
+  for (const v of list) {
+    if (onAgv.has(v.bodyNo) || !v.currentZone || !S.zoneById[v.currentZone]) continue
+    if (!byZone.has(v.currentZone)) byZone.set(v.currentZone, [])
+    byZone.get(v.currentZone).push(v.bodyNo)
+  }
+  const out = []
+  for (const v of list) {
+    if (onAgv.has(v.bodyNo)) {
+      out.push({ bodyNo: v.bodyNo, agvId: onAgv.get(v.bodyNo), x: null, y: null, h: null })
+      continue
+    }
+    const same = byZone.get(v.currentZone)
+    if (!same) continue
+    const p = placeInZone(S, v.currentZone, same.indexOf(v.bodyNo), same.length)
+    if (p) out.push({ bodyNo: v.bodyNo, agvId: null, ...p })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- AGV
+
+// AGV 운송물 → { family: 'BODY'|'SEAT'|'CARGO'|'WAV'|…|'KIT', color } | null
+export function cargoOf(layout, loads) {
+  const l = (loads || []).find((x) => x && x.loadType)
+  if (!l) return null
+  const fam = layout?.PART_FAMILIES || {}
+  if (l.loadType === 'BODY') return { family: 'BODY', color: fam.BODY?.color || '#A08ED0' }
+  const parts = layout?.PARTS || {}
+  const id = String(l.loadId || '')
+  const code = parts[id] ? id : Object.keys(parts).find((k) => k !== 'BIW' && id.startsWith(k))
+  const part = code ? parts[code] : null
+  if (part) return { family: part.family, color: fam[part.family]?.color || '#9A9A94' }
+  return { family: 'KIT', color: '#9A9A94' }
+}
+
+const fmtPct = (v) => `${Math.round(v)}%`
+
+// AGV 태그 글자(ID 뒤)와 상태 클래스
+export function agvTag(agv, layout) {
+  if (!agv) return { text: '', cls: '' }
+  if (agv.comm === 'LOST') return { text: '통신 끊김', cls: 'is-lost' }
+  if (agv.comm === 'NONE') return { text: '수신 전', cls: 'is-lost' }
+  const parts = []
+  let cls = ''
+  const err = (agv.errors || [])[0]
+  if (err) {
+    parts.push(err.text || err.code || '오류')
+    cls = 'is-fault'
+  }
+  const low =
+    (layout?.AGV_FLEET || []).find((a) => a.id === agv.agvId)?.batteryLow ??
+    layout?.SETTINGS?.batteryLow ??
+    20
+  if (Number.isFinite(agv.batteryPct) && agv.batteryPct <= low)
+    parts.push(`배터리 ${fmtPct(agv.batteryPct)}`)
+  if (agv.mode === 'MANUAL') parts.push('수동')
+  return { text: parts.join(' · '), cls }
+}
+
+// 이 AGV의 현재 task (agv.taskId 우선, 없으면 agvId가 같은 진행 중 task)
+const DONE_TASK = new Set(['DONE', 'COMPLETED', 'CANCELLED', 'FAILED'])
+export function taskOfAgv(agv, tasks) {
+  if (!agv) return null
+  const all = tasks || {}
+  if (agv.taskId && all[agv.taskId]) return all[agv.taskId]
+  return Object.values(all).find((t) => t?.agvId === agv.agvId && !DONE_TASK.has(t.status)) || null
+}
+
+// 선택 AGV의 남은 경로·목적지 (레이아웃 좌표). pos = 지금 그리는 위치 {x,y}
+// → { points: [{x,y}], destNodeId, destLabel, etaS } | null (목적지 모름)
+export function agvRoute(S, agv, task, pos = agv) {
+  const st = task?.toStation ? S.layout?.STATIONS?.[task.toStation] : null
+  const destNodeId = st?.nodeId || (S.nodeById[task?.toStation] ? task.toStation : null)
+  if (!destNodeId || !pos) return null
+  const dest = S.nodeById[destNodeId]
+  const net = dest.network
+  const startNode =
+    (agv.lastNodeId && S.nodeById[agv.lastNodeId]?.network === net && agv.lastNodeId) ||
+    nearestNode(S.NODES, pos.x, pos.y, net)?.id
+  let path = startNode ? shortestPath(S.NODES, S.EDGES, startNode, destNodeId) : []
+  // 이미 첫 노드를 지나 다음 노드 쪽에 있으면 첫 노드는 뺀다 (뒤로 가는 선 방지)
+  if (path.length > 1) {
+    const a = S.nodeById[path[0]]
+    const b = S.nodeById[path[1]]
+    if (Math.hypot(b.x - pos.x, b.y - pos.y) < Math.hypot(b.x - a.x, b.y - a.y))
+      path = path.slice(1)
+  }
+  const points = [
+    { x: pos.x, y: pos.y },
+    ...path.map((id) => ({ x: S.nodeById[id].x, y: S.nodeById[id].y })),
+  ]
+  if (!path.length) points.push({ x: dest.x, y: dest.y })
+  return {
+    points,
+    destNodeId,
+    destLabel: st?.name || dest.label || destNodeId,
+    etaS: task?.etaS ?? null,
+  }
+}
+
+// ---------------------------------------------------------------- 경보 표시
+
+const LEVEL_RANK = { CRITICAL: 0, WARNING: 1 }
+// 열린 경보(WARNING·CRITICAL) → 바닥 표시 [{ key, x, y, level, rows: [title] }]. 대상이 구역·설비·노드인 것만
+export function alertMarks(S, alerts) {
+  const byPoint = new Map()
+  for (const a of Object.values(alerts || {})) {
+    if (!a || a.state === 'CLEARED' || !(a.level in LEVEL_RANK) || !a.target) continue
+    const key =
+      S.zoneById[a.target] || S.nodeById[a.target]
+        ? a.target
+        : zonesOfEquipment(S.layout, a.target)[0] || null
+    const p = key && pointOf(S, key)
+    if (!p) continue
+    const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [] }
+    if (LEVEL_RANK[a.level] < LEVEL_RANK[m.level]) m.level = a.level
+    m.rows.push(a.title || a.kind)
+    byPoint.set(key, m)
+  }
+  return [...byPoint.values()]
+}

@@ -1,0 +1,137 @@
+// 관제 서랍 계산 (순수 함수). 화면 컴포넌트는 이 결과만 그린다 → 테스트가 쉽다.
+// 입력은 계약서의 정규화 모양(Alert, Vehicle, Task, Equipment, PlanItem)이다.
+import { agvBusy } from '@/domain/plantItems'
+import { ALERT_KIND_LABEL } from './format'
+
+export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
+
+const LEVEL_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 }
+const STATE_RANK = { OPEN: 0, ACKED: 1, CLEARED: 2 }
+
+// 객체(id → 값) 또는 배열을 배열로
+export function toList(src) {
+  if (!src) return []
+  return Array.isArray(src) ? src.filter(Boolean) : Object.values(src).filter(Boolean)
+}
+
+// 확인 버튼을 보일 경보: 아직 아무도 확인하지 않았다 (해제됐어도 확인 기록은 남긴다)
+export function needsAck(alert) {
+  return !!alert && alert.state !== 'ACKED' && !alert.ackedBy && alert.ackedAt == null
+}
+
+// 경보 정렬: 미확인 → 확인함 → 해제, 같은 안에서는 위험 → 주의 → 알림, 그다음 최근 갱신이 위
+export function sortAlerts(alerts) {
+  return toList(alerts)
+    .slice()
+    .sort(
+      (a, b) =>
+        (STATE_RANK[a.state] ?? 9) - (STATE_RANK[b.state] ?? 9) ||
+        (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9) ||
+        (b.updatedAt ?? b.openedAt ?? 0) - (a.updatedAt ?? a.openedAt ?? 0),
+    )
+}
+
+// 경보 배너: 미확인 CRITICAL만, 가장 최근 것이 앞
+export function bannerItems(alerts) {
+  return sortAlerts(alerts)
+    .filter((a) => a.state === 'OPEN' && a.level === 'CRITICAL')
+    .map((a) => ({
+      id: a.id,
+      kindLabel: ALERT_KIND_LABEL[a.kind] || '경보',
+      title: a.title || ALERT_KIND_LABEL[a.kind] || a.kind,
+      target: a.target || '',
+      ts: a.updatedAt ?? a.openedAt ?? null,
+    }))
+}
+
+// 권고 카드의 단계 표시. stage: 'warning' | 'critical' | 'cleared' | 'stop' | 'restart' | 'info'
+export function recommendationStage(alert) {
+  if (!alert) return null
+  if (alert.state === 'CLEARED') return { stage: 'cleared', text: '해제', cls: '' }
+  if (alert.kind === 'INSPECTION_IDLE') {
+    if (alert.advice === 'RESTART')
+      return { stage: 'restart', text: '재가동 권고', cls: 'is-warning' }
+    if (alert.advice === 'STOP') return { stage: 'stop', text: '정지 권고', cls: 'is-critical' }
+    return { stage: 'info', text: '살펴보는 중', cls: '' }
+  }
+  if (alert.level === 'CRITICAL')
+    return { stage: 'critical', text: '정지 권고', cls: 'is-critical' }
+  if (alert.level === 'WARNING') return { stage: 'warning', text: '주의', cls: 'is-warning' }
+  return { stage: 'info', text: '알림', cls: '' }
+}
+
+// 차량의 지금 단계: 끝나지 않은 첫 단계 중 들어온(진입·시작) 것, 없으면 마지막으로 끝난 단계
+export function currentStep(vehicle) {
+  const steps = vehicle?.steps || []
+  let lastDone = null
+  for (const s of steps) {
+    const last = s.attempts?.[s.attempts.length - 1]
+    if (!last) continue
+    if (last.endedAt == null && (last.arrivedAt != null || last.startedAt != null)) return s
+    if (last.endedAt != null) lastDone = s
+  }
+  return lastDone
+}
+
+// 재작업 횟수 = 회차 수 − 1 (단계마다 합)
+export function reworkCount(vehicle) {
+  return (vehicle?.steps || []).reduce((n, s) => n + Math.max(0, (s.attempts?.length || 0) - 1), 0)
+}
+
+// 재공 차량 목록: 진행 중만, 투입 순서(오래된 것이 위)
+export function wipVehicles(vehicles) {
+  return toList(vehicles)
+    .filter((v) => v.status !== 'DONE')
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+}
+
+const DONE_TASK = new Set(['COMPLETED', 'CANCELLED', 'FAILED'])
+// task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, ETA 짧은 것이 위
+export function groupTasks(tasks) {
+  const open = toList(tasks).filter((t) => !DONE_TASK.has(t.status))
+  const byEta = (a, b) => (a.etaS ?? 1e9) - (b.etaS ?? 1e9)
+  return {
+    active: open.filter((t) => t.agvId && t.status !== 'PLANNED').sort(byEta),
+    waiting: open
+      .filter((t) => !t.agvId || t.status === 'PLANNED')
+      .sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0)),
+  }
+}
+
+// 계획 진행률: 발행된 계획만 합한다. 계획이 없으면 total 0
+export function planProgress(plans) {
+  const live = toList(plans).filter((p) => p.status === 'RELEASED' || p.status === 'DONE')
+  return {
+    count: live.length,
+    total: live.reduce((n, p) => n + (p.total || 0), 0),
+    // 진행률이 없는 계획이 있으면(서버가 안 보냄) 모름 = null
+    released: live.some((p) => p.released == null)
+      ? null
+      : live.reduce((n, p) => n + p.released, 0),
+    done: live.some((p) => p.done == null) ? null : live.reduce((n, p) => n + p.done, 0),
+  }
+}
+
+// KPI: 계산할 수 있는 것만. 못 하면 null (화면에 '—')
+export function kpis({ vehicles, equipments, agvs, plans }) {
+  const vs = toList(vehicles)
+  const doneCount = vs.filter((v) => v.status === 'DONE').length
+  const prog = planProgress(plans)
+  const eq = toList(equipments).filter((e) => e.state && e.state !== 'UNKNOWN')
+  const running = eq.filter((e) => e.state === 'RUN').length
+  const ag = toList(agvs)
+  const busyCount = ag.filter(agvBusy).length
+  return {
+    done: vs.length ? doneCount : null,
+    planDone: prog.total ? prog.done : null,
+    planTotal: prog.total || null,
+    wip: vs.length ? vs.length - doneCount : null,
+    equipRunPct: eq.length ? Math.round((running / eq.length) * 100) : null,
+    equipRunning: eq.length ? running : null,
+    equipKnown: eq.length || null,
+    equipDown: eq.length ? eq.filter((e) => e.state === 'DOWN').length : null,
+    agvBusy: ag.length ? busyCount : null,
+    agvTotal: ag.length || null,
+    agvLost: ag.length ? ag.filter((a) => a.comm === 'LOST').length : null,
+  }
+}

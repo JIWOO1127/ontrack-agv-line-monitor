@@ -1,0 +1,397 @@
+// 서버 응답(snake_case) → 화면이 쓰는 정규화 모양(camelCase, 시각은 ms 숫자).
+// 스토어·화면은 이 파일이 만든 모양만 안다.
+// 기준: 설비·구역·차량·AGV는 docs/api/tracking.md(T3-8, PR #19). REST 목록 항목 = 상세 = WebSocket 본문.
+//       경보는 docs/api/alerts.md(M9, feat/T3-19-m9-alerts). 투입 계획은 "추정"(T3-11 확인 중).
+//       fixture(docs/design/fixtures)·가짜 모드 모양도 읽도록 camelCase 이름도 본다.
+
+/* ───────── 공통 ───────── */
+// ISO 문자열·ms 숫자·null → ms 숫자 | null
+export function toMs(v) {
+  if (v === null || v === undefined || v === '') return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  const t = Date.parse(v)
+  return Number.isNaN(t) ? null : t
+}
+
+// snake_case 또는 camelCase 중 있는 값
+function pick(o, snake, camel) {
+  if (!o) return undefined
+  if (o[snake] !== undefined) return o[snake]
+  return camel ? o[camel] : undefined
+}
+
+function num(v, fallback = null) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) ? n : fallback
+}
+
+const arr = (v) => (Array.isArray(v) ? v : [])
+
+/* ───────── 인증 ───────── */
+export function mapSession(body) {
+  if (!body) return null
+  const employeeNo = pick(body, 'employee_no', 'employeeNo')
+  if (!employeeNo) return null
+  return {
+    employeeNo: String(employeeNo),
+    name: body.name ?? '',
+    role: body.role === 'ADMIN' ? 'ADMIN' : 'OPERATOR',
+  }
+}
+
+/* ───────── AGV ─────────
+ * 두 모양을 받는다.
+ *  1) VDA 5050 state 그대로(fixture agv-state.json): serialNumber, agvPosition{x,y,theta}, batteryState, loads, errors, orderId
+ *  2) 서버(tracking.md): agv_id, x, y, theta, last_node_id, driving, battery_charge, order_id,
+ *     loads[{load_id, load_type}], errors[{error_type, error_level, error_description}], remaining_nodes, remaining_edges,
+ *     comm_lost, last_ts, last_received_at
+ *     order_id는 작업을 끝내도 남을 수 있다(VDA 5050) → 작업 중인지는 remaining_nodes·edges로 본다(agvBusy)
+ *     받은 적 없는 AGV는 ID 말고 모두 null → comm 'NONE', 위치 null(스토어가 홈 스테이션에 둔다) */
+// comm_lost: true 끊김 / false 정상 / null 받은 적 없음
+function commOf(s) {
+  if (s.comm === 'LOST' || s.comm_lost === true) return 'LOST'
+  if (s.comm === 'NONE' || s.comm_lost === null) return 'NONE'
+  return 'OK'
+}
+export function agvKindOf(agvId, kind) {
+  if (kind === 'BODY' || kind === '차체') return 'BODY'
+  if (kind === 'PART' || kind === '부품') return 'PART'
+  return /^AGV-B/i.test(String(agvId || '')) ? 'BODY' : 'PART'
+}
+
+function mapAgvError(e) {
+  if (typeof e === 'string') return { code: e, text: e }
+  return {
+    code: e?.code ?? e?.errorType ?? e?.error_type ?? 'ERROR',
+    text:
+      e?.text ?? e?.errorDescription ?? e?.error_description ?? e?.message ?? e?.errorType ?? '',
+  }
+}
+
+function mapLoad(l) {
+  const loadType = pick(l, 'load_type', 'loadType')
+  return {
+    loadId: String(pick(l, 'load_id', 'loadId') ?? ''),
+    loadType: loadType === 'KIT' ? 'KIT' : 'BODY',
+  }
+}
+
+export function mapAgv(s) {
+  if (!s) return null
+  const agvId = pick(s, 'agv_id', 'agvId') ?? s.serialNumber
+  const pos = s.agvPosition ?? s.position ?? s
+  const battery = s.batteryState
+    ? s.batteryState.batteryCharge
+    : (s.battery_charge ?? pick(s, 'battery_pct', 'batteryPct'))
+  const mode = s.operatingMode ?? s.mode
+  return {
+    agvId: String(agvId),
+    kind: agvKindOf(agvId, pick(s, 'agv_kind', 'kind')),
+    // 위치가 없으면 null. 스토어가 앞의 값 또는 홈 스테이션으로 채운다(domain/plantItems.js)
+    x: num(pos.x),
+    y: num(pos.y),
+    theta: num(pos.theta, 0),
+    batteryPct: num(battery),
+    driving: Boolean(s.driving),
+    mode: mode === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC',
+    loads: arr(s.loads).map(mapLoad),
+    // VDA 5050은 작업이 없으면 order_id를 빈 글자로 보낸다 → null
+    taskId: pick(s, 'task_id', 'taskId') || s.order_id || s.orderId || null,
+    lastNodeId: pick(s, 'last_node_id', 'lastNodeId') || null,
+    errors: arr(s.errors).map(mapAgvError),
+    // 남은 주문 노드·엣지 수. null = 모름(필드 없음·재시작 뒤 아직 못 받음). VDA 5050 원본이면 nodeStates·edgeStates 개수
+    remainingNodes: num(
+      s.remaining_nodes ?? (Array.isArray(s.nodeStates) ? s.nodeStates.length : undefined),
+    ),
+    remainingEdges: num(
+      s.remaining_edges ?? (Array.isArray(s.edgeStates) ? s.edgeStates.length : undefined),
+    ),
+    comm: commOf(s),
+    updatedAt:
+      toMs(
+        s.last_received_at ??
+          s.last_ts ??
+          pick(s, 'updated_at', 'updatedAt') ??
+          s.timestamp ??
+          s.ts,
+      ) ?? Date.now(),
+  }
+}
+
+/* ───────── 설비 ─────────
+ * fixture equip-status.json: equip_id, state(RUN|IDLE|STOP|FAULT), current_body_no, alarm_code, source
+ * 상세(추정): zone_id, alarm{code,text} 또는 alarm_text, recent_events[{ts, event_type, detail}] */
+const EQUIP_STATES = ['RUN', 'IDLE', 'STOP', 'DOWN', 'STARVED', 'BLOCKED', 'UNKNOWN']
+export function mapEquipState(v) {
+  if (v === 'FAULT') return 'DOWN'
+  return EQUIP_STATES.includes(v) ? v : 'UNKNOWN'
+}
+
+// source: 실물 설비(REAL) / 테스트 데이터·시뮬레이터(VIRTUAL). 서버 값이 정해지지 않아 추정.
+export function mapEquipSource(v) {
+  const s = String(v ?? '').toUpperCase()
+  if (s === 'REAL' || s === '실물') return 'REAL'
+  if (s === 'VIRTUAL' || s === 'SIMULATOR' || s === 'SIM' || s === 'TEST' || s === '테스트 데이터')
+    return 'VIRTUAL'
+  return 'VIRTUAL'
+}
+
+// 서버 state: RUN|IDLE|STOP|FAULT|COMM_LOST|null(받은 적 없음). 끊김·없음은 state UNKNOWN + comm으로 나눈다
+const commOfState = (state) => (state === 'COMM_LOST' ? 'LOST' : state === null ? 'NONE' : 'OK')
+
+// 설비 기록 한 줄. 서버(tracking.md): {from, to, at, alarm_code} / 가짜: {ts, type, detail}
+function mapEquipEvent(e) {
+  if (e && 'to' in e) {
+    return {
+      ts: toMs(e.at),
+      type: e.to ?? '',
+      detail: [e.from ? `${e.from} → ${e.to}` : `처음 ${e.to}`, e.alarm_code]
+        .filter(Boolean)
+        .join(' · '),
+    }
+  }
+  return {
+    ts: toMs(e?.ts),
+    type: e?.type ?? e?.event_type ?? '',
+    detail: e?.detail ?? [e?.result, e?.ng_code].filter(Boolean).join(' '),
+  }
+}
+
+export function mapEquipment(s) {
+  if (!s) return null
+  const alarm =
+    s.alarm ?? (s.alarm_code ? { code: s.alarm_code, text: s.alarm_text ?? s.alarm_code } : null)
+  // 서버는 오래된 것부터 준다 → 카드는 최근 것 위
+  const events = arr(pick(s, 'recent_events', 'recentEvents')).map(mapEquipEvent)
+  if (events.length > 1 && (events[0].ts ?? 0) < (events.at(-1).ts ?? 0)) events.reverse()
+  return {
+    equipId: String(pick(s, 'equip_id', 'equipId')),
+    zoneId: pick(s, 'zone_id', 'zoneId') ?? null,
+    state: mapEquipState(s.state),
+    comm: s.comm ?? commOfState(s.state),
+    alarm: alarm ? { code: alarm.code, text: alarm.text ?? alarm.code } : null,
+    bodyNo: pick(s, 'current_body_no', 'bodyNo') ?? s.body_no ?? null,
+    source: mapEquipSource(s.source),
+    stateSince: toMs(pick(s, 'state_since', 'stateSince')),
+    utilization: num(s.utilization),
+    recentEvents: events,
+    updatedAt:
+      toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
+      Date.now(),
+  }
+}
+
+/* ───────── 구역 ─────────
+ * fixture line-status.json: zone_id, state(RUN|STOP|BLOCKED), occupied, capacity */
+const ZONE_STATES = ['RUN', 'STOP', 'BLOCKED', 'IDLE', 'UNKNOWN']
+export function mapZone(s) {
+  if (!s) return null
+  return {
+    zoneId: String(pick(s, 'zone_id', 'zoneId')),
+    state: ZONE_STATES.includes(s.state) ? s.state : 'UNKNOWN',
+    comm: s.comm ?? commOfState(s.state),
+    // 서버는 메인 라인에 0/0을 보낼 수 있다(재생기). 칸 수 0이면 버퍼 없음으로 본다
+    bufferUsed:
+      num(s.capacity) === 0 ? null : num(s.occupied ?? pick(s, 'buffer_used', 'bufferUsed')),
+    bufferCapacity:
+      num(s.capacity) === 0
+        ? null
+        : num(s.capacity ?? pick(s, 'buffer_capacity', 'bufferCapacity')),
+    stopReason: pick(s, 'stop_reason', 'stopReason') ?? null,
+    updatedAt:
+      toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
+      Date.now(),
+  }
+}
+
+/* ───────── 차량(작업지시서) ─────────
+ * 서버(tracking.md): body_no, spec, plan_id, plan_seq, status, registered_at, completed_at, current_step, current_phase,
+ *   reworked, rework_count, out_of_order, steps[{step_id, round, arrived_at, started_at, ended_at, result, ng_code, out_of_order}]
+ *   steps는 평평한 목록(기록된 공정만) → 같은 step_id끼리 묶어 회차(attempts)로 만든다.
+ *   12단계 틀·단계 이름은 스토어가 기준정보 라우팅으로 채운다(domain/plantItems.js withRouteSteps).
+ * 가짜 모드: steps[{seq, step_id, label, has_result, attempts[...]}] (이미 묶인 모양) */
+function mapAttempt(a, i) {
+  return {
+    round: num(a.round, i + 1),
+    arrivedAt: toMs(pick(a, 'arrived_at', 'arrivedAt')),
+    startedAt: toMs(pick(a, 'started_at', 'startedAt')),
+    endedAt: toMs(pick(a, 'ended_at', 'endedAt')),
+    result: a.result === 'OK' || a.result === 'NG' ? a.result : null,
+    ngCode: pick(a, 'ng_code', 'ngCode') ?? null,
+  }
+}
+
+// 평평한 공정 기록 → [{seq, stepId, label, hasResult, attempts}] (처음 나온 순서)
+function groupFlatSteps(list) {
+  const byId = new Map()
+  for (const st of list) {
+    const stepId = String(pick(st, 'step_id', 'stepId'))
+    if (!byId.has(stepId))
+      byId.set(stepId, { seq: byId.size + 1, stepId, label: '', hasResult: false, attempts: [] })
+    const g = byId.get(stepId)
+    const a = mapAttempt(st, g.attempts.length)
+    if (a.result) g.hasResult = true
+    g.attempts.push(a)
+  }
+  for (const g of byId.values()) g.attempts.sort((a, b) => a.round - b.round)
+  return [...byId.values()]
+}
+
+export function mapVehicle(s) {
+  if (!s) return null
+  const raw = arr(s.steps)
+  const grouped = raw.some((st) => Array.isArray(st.attempts))
+  const steps = grouped
+    ? raw.map((st, i) => ({
+        seq: num(st.seq, i + 1),
+        stepId: String(pick(st, 'step_id', 'stepId')),
+        label: st.label ?? st.task_name ?? '',
+        hasResult: Boolean(pick(st, 'has_result', 'hasResult')),
+        attempts: arr(st.attempts).map(mapAttempt),
+      }))
+    : groupFlatSteps(raw)
+  const reworkFromSteps = steps.some((st) => st.attempts.length > 1)
+  const status = s.status === 'DONE' ? 'DONE' : 'IN_PROGRESS'
+  return {
+    bodyNo: String(pick(s, 'body_no', 'bodyNo')),
+    spec: s.spec ?? null,
+    planId: pick(s, 'plan_id', 'planId') ?? null,
+    planSeq: num(pick(s, 'plan_seq', 'planSeq')),
+    status,
+    // 서버는 current_step(가장 최근 공정). 다 끝난 차량은 위치 없음
+    currentZone:
+      status === 'DONE' ? null : (pick(s, 'current_zone', 'currentZone') ?? s.current_step ?? null),
+    currentPhase: s.current_phase ?? null,
+    rework: Boolean(s.rework ?? s.reworked) || reworkFromSteps,
+    reworkCount: num(s.rework_count),
+    outOfOrder: Boolean(pick(s, 'out_of_order', 'outOfOrder')),
+    createdAt: toMs(s.registered_at ?? pick(s, 'created_at', 'createdAt')),
+    finishedAt: toMs(s.completed_at ?? pick(s, 'finished_at', 'finishedAt')),
+    steps,
+  }
+}
+
+/* ───────── 운송 작업(task) ─────────
+ * fms/task 메시지(계약 3.7)와 같은 이름: task_id, type, status, body_no, from_station, to_station, agv_id, eta_s */
+export function mapTask(s) {
+  if (!s) return null
+  return {
+    taskId: String(pick(s, 'task_id', 'taskId')),
+    type: s.type,
+    status: s.status,
+    bodyNo: pick(s, 'body_no', 'bodyNo') ?? null,
+    fromStation: pick(s, 'from_station', 'fromStation') ?? null,
+    toStation: pick(s, 'to_station', 'toStation') ?? null,
+    agvId: pick(s, 'agv_id', 'agvId') ?? null,
+    etaS: num(pick(s, 'eta_s', 'etaS')),
+    updatedAt: toMs(pick(s, 'updated_at', 'updatedAt') ?? s.ts) ?? Date.now(),
+  }
+}
+
+/* ───────── 경보·권고 ─────────
+ * 서버(docs/api/alerts.md, M9): id, type, level(WARNING|CRITICAL), status(OPEN|ACKED|CLEARED), target, target_kind,
+ *   margin_s(정지 권고만, null = 무한대로 계산됨), margin_state(NUMBER|CANNOT_CLEAR|NO_RISK, 정지 권고만), calc{bf_occupied, bf_capacity, takt_s, t_next_s, t_full_s, t_clear_s, eta_agv_s, eta_cell_s},
+ *   causes[{code, message}], actions[{code, message}], opened_at, updated_at, acked_by(사번), acked_at, cleared_at
+ *   목록 = 상세 = 확인 응답 = /topic/alerts 본문. 정지 권고와 기본 경보(LINE_BLOCKED·EQUIP_FAULT·INV_TRIP·COMM_LOST)가 한 목록
+ * 가짜 모드: kind, state, title, margin_sec, causes[문자열], suggestions[문자열], advice, next_arrival_sec … (camelCase도 읽음) */
+const ALERT_STATES = ['OPEN', 'ACKED', 'CLEARED']
+const LEVELS = ['INFO', 'WARNING', 'CRITICAL']
+const TARGET_KINDS = ['ZONE', 'EQUIPMENT', 'AGV']
+// 여유 상태: NUMBER 값 있음 / CANNOT_CLEAR BF를 비울 수 없음(위험) / NO_RISK 라인에 차가 없어 BF가 차지 않음(안전)
+const MARGIN_STATES = ['NUMBER', 'CANNOT_CLEAR', 'NO_RISK']
+
+// 원인·조치 한 줄: 서버 {code, message} 또는 문자열 → 화면 글자
+const textOf = (c) => (c && typeof c === 'object' ? String(c.message ?? c.code ?? '') : String(c))
+const codeOf = (c) => (c && typeof c === 'object' ? (c.code ?? null) : null)
+
+function mapCalc(c) {
+  if (!c || typeof c !== 'object') return null
+  return {
+    bfOccupied: num(c.bf_occupied),
+    bfCapacity: num(c.bf_capacity),
+    taktS: num(c.takt_s),
+    tNextS: num(c.t_next_s),
+    tFullS: num(c.t_full_s),
+    tClearS: num(c.t_clear_s),
+    etaAgvS: num(c.eta_agv_s),
+    etaCellS: num(c.eta_cell_s),
+  }
+}
+
+export function mapAlert(s) {
+  if (!s) return null
+  const rawState = s.status ?? s.state
+  const state = ALERT_STATES.includes(rawState) ? rawState : 'OPEN'
+  const ackedBy = pick(s, 'acked_by', 'ackedBy')
+  const calc = mapCalc(s.calc)
+  const causes = arr(s.causes)
+  const actions = arr(s.actions ?? s.suggestions)
+  const targetKind = pick(s, 'target_kind', 'targetKind')
+  return {
+    id: String(s.id ?? pick(s, 'alert_id', 'alertId')),
+    kind: s.type ?? s.kind ?? s.alert_type,
+    level: LEVELS.includes(s.level) ? s.level : 'WARNING',
+    state,
+    title: s.title ?? '',
+    target: s.target ?? null,
+    targetKind: TARGET_KINDS.includes(targetKind) ? targetKind : null,
+    openedAt: toMs(pick(s, 'opened_at', 'openedAt')),
+    updatedAt: toMs(pick(s, 'updated_at', 'updatedAt') ?? s.ts) ?? Date.now(),
+    clearedAt: toMs(pick(s, 'cleared_at', 'clearedAt')),
+    marginSec: num(s.margin_s ?? pick(s, 'margin_sec', 'marginSec')),
+    marginState: MARGIN_STATES.includes(pick(s, 'margin_state', 'marginState'))
+      ? pick(s, 'margin_state', 'marginState')
+      : null,
+    calc,
+    causes: causes.map(textOf),
+    causeCodes: causes.map(codeOf).filter(Boolean),
+    suggestions: actions.map(textOf),
+    actionCodes: actions.map(codeOf).filter(Boolean),
+    advice: s.advice === 'STOP' || s.advice === 'RESTART' ? s.advice : null,
+    nextArrivalSec: num(pick(s, 'next_arrival_sec', 'nextArrivalSec') ?? calc?.tNextS),
+    nextBodyNo: pick(s, 'next_body_no', 'nextBodyNo') ?? null,
+    fromCell: pick(s, 'from_cell', 'fromCell') ?? null,
+    qcvState: pick(s, 'qcv_state', 'qcvState') ?? null,
+    ackedBy:
+      ackedBy && typeof ackedBy === 'object'
+        ? (ackedBy.name ?? ackedBy.employee_no ?? null)
+        : (ackedBy ?? null),
+    ackedAt: toMs(pick(s, 'acked_at', 'ackedAt')),
+  }
+}
+
+/* ───────── 투입 계획 ─────────
+ * docs/api/plans.md: POST /api/plans 새 계획 201·같은 파일 200 → {plan_id, version, status, row_count, total, created_at, released_at, duplicate}.
+ * 검증 실패 400 PLAN_INVALID + errors[{row, field, reason}] (헤더 = 1행, 파일 전체 오류는 row null·field "file").
+ * 같은 plan_id에 다른 파일은 409 CONFLICT (던짐) */
+export function mapPlanCheck(body) {
+  const errors = arr(body?.errors).map((e) => ({
+    row: e.row ?? null,
+    field: e.field ?? '',
+    reason: e.reason ?? e.message ?? '',
+  }))
+  return {
+    ok: body?.ok ?? errors.length === 0,
+    planId: pick(body, 'plan_id', 'planId') ?? null,
+    rowCount: num(pick(body, 'row_count', 'rowCount'), 0),
+    errors,
+    duplicate: Boolean(body?.duplicate),
+  }
+}
+
+// docs/api/plans.md 3: plan_id, version, status(VALIDATED|RELEASED), row_count, total, created_at, released_at.
+// 진행률 released·done은 이번 통합에서 안 보낸다(PM) → null이면 화면이 진행률 칸을 숨긴다
+export function mapPlanItem(s) {
+  if (!s) return null
+  return {
+    planId: String(pick(s, 'plan_id', 'planId')),
+    version: num(s.version, 1),
+    status: s.status,
+    rowCount: num(pick(s, 'row_count', 'rowCount')),
+    total: num(s.total, 0),
+    released: num(s.released),
+    done: num(s.done),
+    createdAt: toMs(pick(s, 'created_at', 'createdAt')),
+    releasedAt: toMs(pick(s, 'released_at', 'releasedAt')),
+  }
+}

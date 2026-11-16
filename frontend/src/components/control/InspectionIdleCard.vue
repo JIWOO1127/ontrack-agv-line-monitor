@@ -1,0 +1,110 @@
+<script setup>
+// 검사 라인 대기 정지·재가동 권고 카드 (INSPECTION_IDLE, 화면 설계서 §3.4 · interface.md "검사 라인 대기 정지 권고")
+// 다음 차가 Q1에 오기까지 오래 걸리면 Q-CV1 정지 권고(STOP), 곧 오면 재가동 권고(RESTART).
+// Q-CV1을 멈추고 켜는 것은 사람이 작업자 HMI에서 한다. 이 카드는 권고와 [확인]만.
+import { computed } from 'vue'
+import { EQUIP_STATE_LABEL, hms, label, mss, stateClass } from './format'
+import { needsAck, recommendationStage } from './summary'
+import AckRow from './AckRow.vue'
+import './recommendation.css'
+
+const props = defineProps({
+  alert: { type: Object, required: true },
+  canAck: { type: Boolean, default: false },
+  busy: { type: Boolean, default: false },
+})
+const emit = defineEmits(['ack', 'select-vehicle'])
+
+const stage = computed(() => recommendationStage(props.alert))
+</script>
+
+<template>
+  <article
+    class="rc"
+    :class="[`st-${stage.stage}`]"
+    :data-stage="stage.stage"
+    aria-label="검사 라인 대기 권고"
+  >
+    <header class="rc-head">
+      <span class="ov-tag stage" :class="stage.cls">{{ stage.text }}</span>
+      <span class="rc-title">{{ alert.title || '검사 라인 대기 권고' }}</span>
+      <span class="mono ov-muted rc-ts">{{ hms(alert.updatedAt ?? alert.openedAt) }}</span>
+    </header>
+    <div v-if="alert.target" class="rc-target ov-muted">{{ alert.target }}</div>
+
+    <dl class="rc-list facts">
+      <dt>다음 차 도착</dt>
+      <dd>
+        <b class="mono big" data-test="next-arrival">{{ mss(alert.nextArrivalSec) }}</b>
+        <span class="ov-muted"> 뒤 Q1 도착 예상</span>
+      </dd>
+      <dt>어느 차</dt>
+      <dd data-test="next-body">
+        <template v-if="alert.nextBodyNo">
+          <span>{{ alert.fromCell ? `${alert.fromCell} 셀` : 'BF (셀 없는 차)' }}</span>
+          ·
+          <button
+            type="button"
+            class="ov-link mono"
+            @click="emit('select-vehicle', alert.nextBodyNo)"
+          >
+            {{ alert.nextBodyNo }}
+          </button>
+        </template>
+        <span v-else class="ov-muted">들어올 차 없음</span>
+      </dd>
+      <dt>Q-CV1</dt>
+      <dd>
+        <b :class="stateClass(alert.qcvState)" data-test="qcv">{{
+          label(EQUIP_STATE_LABEL, alert.qcvState)
+        }}</b>
+        <span class="ov-muted"> · 검사 라인 컨베이어</span>
+      </dd>
+      <template v-if="alert.causes?.length">
+        <dt>원인 후보</dt>
+        <dd>
+          <ul>
+            <li v-for="(c, i) in alert.causes" :key="i">{{ c }}</li>
+          </ul>
+        </dd>
+      </template>
+      <template v-if="alert.suggestions?.length">
+        <dt>조치 제안</dt>
+        <dd>
+          <ul>
+            <li v-for="(s, i) in alert.suggestions" :key="i">{{ s }}</li>
+          </ul>
+        </dd>
+      </template>
+    </dl>
+
+    <p v-if="stage.stage === 'stop'" class="guide is-crit" data-test="guide">
+      확인 후 <b>작업자 HMI</b>에서 Q-CV1(검사 라인)을 정지하세요. 차가 오래 오지 않습니다.
+    </p>
+    <p v-else-if="stage.stage === 'restart'" class="guide is-warn" data-test="guide">
+      곧 차가 도착합니다. <b>작업자 HMI</b>에서 Q-CV1을 다시 가동하세요 (가속 시간 포함).
+    </p>
+    <p v-else-if="stage.stage === 'cleared'" class="guide" data-test="guide">
+      권고가 해제되었습니다.
+    </p>
+
+    <AckRow
+      :alert="alert"
+      :can-ack="canAck"
+      :busy="busy"
+      :need="needsAck(alert)"
+      @ack="emit('ack', alert.id)"
+    />
+  </article>
+</template>
+
+<style scoped>
+.facts {
+  margin-top: 6px;
+  grid-template-columns: 72px 1fr;
+}
+.big {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+</style>

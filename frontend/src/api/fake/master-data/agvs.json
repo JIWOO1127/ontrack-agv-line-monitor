@@ -1,0 +1,103 @@
+{
+  "sheet": "AGV",
+  "columns": [
+    "agv_id",
+    "agv_kind",
+    "job",
+    "home_station",
+    "charge_zone",
+    "battery_low_pct",
+    "battery_full_pct",
+    "speed_empty_mps",
+    "speed_loaded_mps",
+    "max_load_kg",
+    "comm",
+    "note"
+  ],
+  "rows": [
+    {
+      "agv_id": "AGV-B01",
+      "agv_kind": "차체",
+      "job": "BF → 셀 → 검사 차체 이송",
+      "home_station": "ST-WAIT-B",
+      "charge_zone": "CH-B",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 2000,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": "11/16 결정: 차체 AGV 대수는 이 시트의 행으로 자유롭게 조정(코드 수정 없음). 기본 4대 = 정격 124초에 필요한 3.2대 + 여유. 최대 적재량은 가정"
+    },
+    {
+      "agv_id": "AGV-B02",
+      "agv_kind": "차체",
+      "job": "BF → 셀 → 검사 차체 이송",
+      "home_station": "ST-WAIT-B",
+      "charge_zone": "CH-B",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 2000,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": null
+    },
+    {
+      "agv_id": "AGV-B03",
+      "agv_kind": "차체",
+      "job": "BF → 셀 → 검사 차체 이송",
+      "home_station": "ST-WAIT-B",
+      "charge_zone": "CH-B",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 2000,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": "11/16 추가. '예비' 표시 없이 모두 같은 조건으로 배정"
+    },
+    {
+      "agv_id": "AGV-B04",
+      "agv_kind": "차체",
+      "job": "BF → 셀 → 검사 차체 이송",
+      "home_station": "ST-WAIT-B",
+      "charge_zone": "CH-B",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 2000,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": "11/16 추가"
+    },
+    {
+      "agv_id": "AGV-P01",
+      "agv_kind": "부품",
+      "job": "키팅대 → 셀 키트 공급",
+      "home_station": "ST-WAIT-P",
+      "charge_zone": "CH-A",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 250,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": "11/15 결정: 부품 AGV 2대"
+    },
+    {
+      "agv_id": "AGV-P02",
+      "agv_kind": "부품",
+      "job": "키팅대 → 셀 키트 공급",
+      "home_station": "ST-WAIT-P",
+      "charge_zone": "CH-A",
+      "battery_low_pct": 20,
+      "battery_full_pct": 80,
+      "speed_empty_mps": 1.2,
+      "speed_loaded_mps": 1,
+      "max_load_kg": 250,
+      "comm": "Wi-Fi, MQTT, VDA 5050",
+      "note": null
+    }
+  ]
+}

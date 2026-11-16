@@ -1,0 +1,68 @@
+// 서버에서 받은 값을 기준정보 배치(layout)로 채운다. 순수 함수 (스토어가 넣기 전에 부른다).
+// - 차량: 서버는 기록된 공정만 준다(docs/api/tracking.md). 카드가 12단계(샤시캡 11)를 다 보이도록
+//   라우팅 틀에 받은 회차를 끼워 넣는다.
+// - AGV: 한 번도 받지 못한 AGV(위치 null)는 기준정보의 홈 스테이션에 둔다.
+
+// 사양별 작업지시서 단계 틀: [{ seq, stepId, label, hasResult }]
+export function routeStepsFor(layout, spec) {
+  const steps = []
+  for (const r of layout?.ROUTE_STEPS || []) {
+    let stepId = r.zoneId
+    if (stepId === 'CELL') {
+      stepId = layout.SPEC_CELL?.[spec] || null
+      if (!stepId) continue // 샤시캡은 셀 단계 없음
+    }
+    steps.push({
+      seq: steps.length + 1,
+      stepId,
+      label: r.label || stepId,
+      hasResult: Boolean(r.result),
+    })
+  }
+  return steps
+}
+
+// 차량 → 라우팅 틀에 회차를 채운 차량. 틀에 없는 공정 기록은 뒤에 붙인다
+export function withRouteSteps(vehicle, layout) {
+  if (!vehicle || !layout?.ROUTE_STEPS?.length) return vehicle
+  const got = new Map()
+  for (const s of vehicle.steps || []) {
+    if (!got.has(s.stepId)) got.set(s.stepId, s)
+    else
+      got.set(s.stepId, {
+        ...got.get(s.stepId),
+        attempts: [...got.get(s.stepId).attempts, ...s.attempts],
+      })
+  }
+  const steps = routeStepsFor(layout, vehicle.spec).map((t) => {
+    const s = got.get(t.stepId)
+    got.delete(t.stepId)
+    return {
+      ...t,
+      label: t.label || s?.label || t.stepId,
+      hasResult: t.hasResult || Boolean(s?.hasResult),
+      attempts: s?.attempts || [],
+    }
+  })
+  for (const s of got.values()) steps.push({ ...s, seq: steps.length + 1 })
+  return { ...vehicle, steps }
+}
+
+// AGV 위치가 없으면(받은 적 없음) 앞의 값 → 홈 스테이션 → 원점
+export function withAgvPosition(agv, layout, prev) {
+  if (!agv || (Number.isFinite(agv.x) && Number.isFinite(agv.y))) return agv
+  if (prev && Number.isFinite(prev.x) && Number.isFinite(prev.y))
+    return { ...agv, x: prev.x, y: prev.y, theta: agv.theta ?? prev.theta ?? 0 }
+  const home = (layout?.AGV_FLEET || []).find((a) => a.id === agv.agvId)?.homeNode
+  const node = home ? layout.nodeById?.[home] : null
+  return { ...agv, x: node?.x ?? 0, y: node?.y ?? 0, theta: agv.theta ?? 0 }
+}
+
+// AGV가 작업 중인지 (docs/api/tracking.md remaining_nodes·remaining_edges, VDA 5050은 일을 끝내도 order_id를 남김).
+// 남은 노드·엣지가 있으면 작업 중, 0이면 대기. 모르면(null: 필드 없음·서버 재시작 직후, 가짜 모드) 작업 번호나 주행 여부로 본다
+export function agvBusy(a) {
+  if (!a || a.comm === 'LOST' || a.comm === 'NONE') return false
+  if (a.remainingNodes != null || a.remainingEdges != null)
+    return (a.remainingNodes ?? 0) > 0 || (a.remainingEdges ?? 0) > 0
+  return Boolean(a.taskId || a.driving)
+}

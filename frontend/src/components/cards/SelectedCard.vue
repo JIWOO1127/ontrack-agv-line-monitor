@@ -1,0 +1,100 @@
+<script setup>
+// 선택 카드 자리: plant.selected({ kind, id }) 하나만 보인다. AGV | 설비 | 구역 | 차량
+// 찾는 대상이 아직 없으면(수신 전·보관 기간 지남) 빈 카드에 안내를 보인다.
+import { computed } from 'vue'
+import { toList } from '../control/summary'
+import AgvCard from './AgvCard.vue'
+import EquipmentCard from './EquipmentCard.vue'
+import VehicleCard from './VehicleCard.vue'
+import ZoneCard from './ZoneCard.vue'
+import OvIcon from '../control/OvIcon.vue'
+import '../control/overlay.css'
+
+const props = defineProps({
+  selected: { type: Object, default: null }, // { kind, id } | null
+  agvs: { type: Object, default: () => ({}) },
+  equipments: { type: Object, default: () => ({}) },
+  zones: { type: Object, default: () => ({}) },
+  vehicles: { type: Object, default: () => ({}) },
+  tasks: { type: Object, default: () => ({}) },
+  extraVehicle: { type: Object, default: null }, // 목록에 없어 따로 조회한 차량
+  loading: { type: Boolean, default: false },
+})
+const emit = defineEmits(['close', 'select'])
+
+const kind = computed(() => props.selected?.kind || null)
+const id = computed(() => props.selected?.id ?? null)
+const agv = computed(() => (kind.value === 'agv' ? props.agvs?.[id.value] || null : null))
+const agvTask = computed(() => (agv.value?.taskId ? props.tasks?.[agv.value.taskId] || null : null))
+const equipment = computed(() =>
+  kind.value === 'equipment' ? props.equipments?.[id.value] || null : null,
+)
+const vehicle = computed(() => {
+  if (kind.value !== 'vehicle') return null
+  const v = props.vehicles?.[id.value]
+  if (v) return v
+  return props.extraVehicle?.bodyNo === id.value ? props.extraVehicle : null
+})
+const zoneEquip = computed(() =>
+  kind.value === 'zone'
+    ? toList(props.equipments)
+        .filter((e) => e.zoneId === id.value)
+        .sort((a, b) => (a.equipId < b.equipId ? -1 : 1))
+    : [],
+)
+const KIND_LABEL = { agv: 'AGV', equipment: '설비', vehicle: '차량', zone: '구역' }
+const missing = computed(() => {
+  if (!kind.value || kind.value === 'zone') return false
+  return !(agv.value || equipment.value || vehicle.value)
+})
+const relay = (k, v) => emit('select', k, v)
+</script>
+
+<template>
+  <AgvCard
+    v-if="agv"
+    :key="`a-${id}`"
+    :agv="agv"
+    :task="agvTask"
+    @close="emit('close')"
+    @select="relay"
+  />
+  <EquipmentCard
+    v-else-if="equipment"
+    :key="`e-${id}`"
+    :equipment="equipment"
+    @close="emit('close')"
+    @select="relay"
+  />
+  <VehicleCard
+    v-else-if="vehicle"
+    :key="`v-${id}`"
+    :vehicle="vehicle"
+    @close="emit('close')"
+    @select="relay"
+  />
+  <ZoneCard
+    v-else-if="kind === 'zone'"
+    :key="`z-${id}`"
+    :zone-id="String(id)"
+    :zone="zones?.[id] || null"
+    :equipments="zoneEquip"
+    @close="emit('close')"
+    @select="relay"
+  />
+  <aside v-else-if="missing" class="ov-card ov-panel" data-test="missing">
+    <div class="ov-card-head">
+      <span class="mono ov-card-id">{{ id }}</span>
+      <button type="button" class="ov-btn icon ov-close" aria-label="닫기" @click="emit('close')">
+        <OvIcon name="close" :size="14" />
+      </button>
+    </div>
+    <div class="ov-empty">
+      {{
+        loading
+          ? `${KIND_LABEL[kind] || ''} 정보를 불러오는 중`
+          : `${KIND_LABEL[kind] || ''} 정보 없음 (아직 수신 전이거나 보관 기간이 지남)`
+      }}
+    </div>
+  </aside>
+</template>

@@ -1,0 +1,306 @@
+/* 오버레이 공용 스타일 (접두어 ov- 로 다른 화면과 충돌 방지). 목업 overlay.css 이식
+   원칙: 불투명 흰 패널, 1px 선, 4px 모서리. 색은 AGV·부품 식별색과 경보에만 */
+
+.ov-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+
+.ov-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* 패널 제목 줄 */
+.ov-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.ov-title {
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.ov-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* 부품·AGV 식별색 작은 사각 칩 */
+.ov-chip {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+  vertical-align: middle;
+}
+
+/* 버튼: 테두리형 작은 버튼, 주 버튼만 어두운 채움 */
+.ov-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ov-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.ov-btn:disabled {
+  color: var(--text-3);
+  border-color: var(--line);
+  cursor: default;
+}
+.ov-btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--text-inverse);
+}
+.ov-btn.primary:hover:not(:disabled) {
+  background: var(--text-2);
+}
+.ov-btn.primary:disabled {
+  background: var(--surface-3);
+  border-color: var(--line);
+  color: var(--text-3);
+}
+.ov-btn.icon {
+  width: 28px;
+  padding: 0;
+}
+
+/* 세그먼트 탭 (작업 | Fleet, 진행 중 | 대기 | 최근 완료) */
+.ov-seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.ov-seg button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ov-seg button:first-child {
+  border-left: 0;
+}
+.ov-seg button.on {
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 경보 색 (글자) */
+.is-critical {
+  color: var(--critical);
+}
+.is-warning {
+  color: var(--warning);
+}
+.ov-muted {
+  color: var(--text-2);
+}
+.ov-faint {
+  color: var(--text-3);
+}
+
+/* 가로 막대 (잔량, 배터리) */
+.ov-bar {
+  position: relative;
+  height: 6px;
+  background: var(--surface-3);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.ov-bar > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--text-2);
+}
+.ov-bar.is-warning > i {
+  background: var(--warning);
+}
+.ov-bar.is-critical > i {
+  background: var(--critical);
+}
+
+.ov-empty {
+  padding: 20px 12px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.ov-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.ov-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.ov-scroll::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+
+/* 상세 카드 공용 (차량 카드·설비 카드) */
+.ov-card {
+  width: var(--card-w);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+}
+.ov-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.ov-card-id {
+  font-size: 17px;
+  font-weight: 600;
+}
+.ov-card-head .ov-close {
+  margin-left: auto;
+  border-color: transparent;
+  flex: none;
+}
+.ov-card-foot {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  flex: none;
+}
+.ov-card-foot .ov-btn {
+  flex: 1;
+  height: 30px;
+}
+/* 정의 목록 (라벨 | 값) */
+.ov-props {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  margin: 0;
+}
+.ov-props dt,
+.ov-props dd {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.4;
+}
+.ov-props dt {
+  padding-left: 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.ov-props dd {
+  margin: 0;
+  padding-right: 12px;
+  min-width: 0;
+}
+.ov-hint {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+/* 글자 링크처럼 보이는 버튼 (바디번호 등) */
+.ov-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.ov-link:hover {
+  color: var(--text-2);
+}
+/* 작은 상태 꼬리표 (진행·완료·수정 필요, OK/NG) */
+.ov-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ov-tag.is-critical {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+.ov-tag.is-warning {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+.ov-tag.dark {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--text-inverse);
+}
+
+/* 통신 끊김·알 수 없음 (회색) */
+.is-unknown {
+  color: var(--unknown);
+}
+.ov-tag.is-unknown {
+  border-color: var(--unknown);
+  color: var(--unknown);
+}
+/* 글자를 화면에서 숨기고 스크린리더에는 읽힘 */
+.ov-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.mono,
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

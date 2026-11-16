@@ -1,0 +1,68 @@
+{
+  "sheet": "재고 기준",
+  "columns": [
+    "zone_id",
+    "kit_code",
+    "init_stock",
+    "max_stock",
+    "reorder_point",
+    "supply_qty",
+    "reference"
+  ],
+  "rows": [
+    {
+      "zone_id": "S1",
+      "kit_code": "KIT-S1",
+      "init_stock": 6,
+      "max_stock": 8,
+      "reorder_point": 3,
+      "supply_qty": 3,
+      "reference": "가정 (11/15). 소비 약 4.4개/h"
+    },
+    {
+      "zone_id": "S2",
+      "kit_code": "KIT-S2",
+      "init_stock": 6,
+      "max_stock": 8,
+      "reorder_point": 3,
+      "supply_qty": 5,
+      "reference": "가정 (11/15). 소비 약 16.4개/h로 가장 빠름. 재주문점 3개 = 약 11분 여유 → 부품 AGV 지연 시 결품 시나리오 가능"
+    },
+    {
+      "zone_id": "S3",
+      "kit_code": "KIT-S3",
+      "init_stock": 3,
+      "max_stock": 4,
+      "reorder_point": 1,
+      "supply_qty": 2,
+      "reference": "가정 (11/15). 소비 약 1.5개/h"
+    },
+    {
+      "zone_id": "S4",
+      "kit_code": "KIT-S1",
+      "init_stock": 0,
+      "max_stock": 1,
+      "reorder_point": 0,
+      "supply_qty": 1,
+      "reference": "가정: 패신저가 S4로 배차될 때 1개 요청 (상시 보유 안 함)"
+    },
+    {
+      "zone_id": "S4",
+      "kit_code": "KIT-S2",
+      "init_stock": 4,
+      "max_stock": 6,
+      "reorder_point": 2,
+      "supply_qty": 3,
+      "reference": "가정: 카고 초과 물량(약 5.4대/h) 때문에 상시 보유"
+    },
+    {
+      "zone_id": "S4",
+      "kit_code": "KIT-S3",
+      "init_stock": 0,
+      "max_stock": 1,
+      "reorder_point": 0,
+      "supply_qty": 1,
+      "reference": "가정: WAV가 S4로 배차될 때 1개 요청"
+    }
+  ]
+}

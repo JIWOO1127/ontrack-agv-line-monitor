@@ -1,0 +1,85 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { setActivePinia, createPinia } from 'pinia'
+import ControlView from '../ControlView.vue'
+import { usePlantStore } from '@/stores/plant'
+import { useSessionStore } from '@/stores/session'
+
+// 3D(WebGL)·서랍 층은 여기서 보지 않는다
+const stubs = {
+  FactoryScene: { template: '<div class="stub-scene" />' },
+  ControlOverlay: { template: '<div class="stub-overlay" />' },
+}
+
+let pinia
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+})
+
+function setup({ role = 'OPERATOR', masterError = null } = {}) {
+  const plant = usePlantStore()
+  plant.start = vi.fn(async () => {
+    plant.masterError = masterError
+  })
+  plant.stop = vi.fn()
+  const session = useSessionStore()
+  session.user = { employeeNo: '20261116', name: '관제', role }
+  const w = mount(ControlView, { global: { plugins: [pinia], stubs } })
+  return { w, plant }
+}
+
+const ERR = {
+  message: '기준정보에 틀린 곳이 2개 있습니다',
+  errors: [
+    { sheet: 'edges', row: 2, field: 'to_node', message: '없는 노드: N_NOPE' },
+    { sheet: 'zones', row: null, field: null, message: '셀 구역이 없습니다' },
+  ],
+}
+
+describe('ControlView', () => {
+  it('들어오면 start, 나가면 stop', async () => {
+    const { w, plant } = setup()
+    await flushPromises()
+    expect(plant.start).toHaveBeenCalledTimes(1)
+    expect(w.find('.stub-scene').exists()).toBe(true)
+    expect(w.find('.stub-overlay').exists()).toBe(true)
+    w.unmount()
+    expect(plant.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('기준정보가 맞으면 안내 없음', async () => {
+    const { w } = setup()
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('기준정보가 틀리면 관제 요원에게는 짧은 안내', async () => {
+    const { w } = setup({ masterError: ERR })
+    await flushPromises()
+    const t = w.find('[role="alert"]').text()
+    expect(t).toContain('기준정보를 확인해 주세요')
+    expect(t).toContain('관리자에게 알려 주세요')
+    expect(t).not.toContain('N_NOPE')
+  })
+
+  it('관리자에게는 틀린 곳 목록', async () => {
+    const { w } = setup({ role: 'ADMIN', masterError: ERR })
+    await flushPromises()
+    const t = w.find('[role="alert"]').text()
+    expect(t).toContain('틀린 곳이 2개')
+    expect(t).toContain('간선 · 2행 · to_node')
+    expect(t).toContain('없는 노드: N_NOPE')
+  })
+
+  it('start가 실패하면 알림', async () => {
+    const plant = usePlantStore()
+    plant.start = vi.fn(async () => {
+      throw new Error('연결 실패')
+    })
+    plant.stop = vi.fn()
+    const w = mount(ControlView, { global: { plugins: [pinia], stubs } })
+    await flushPromises()
+    expect(w.text()).toContain('연결 실패')
+  })
+})

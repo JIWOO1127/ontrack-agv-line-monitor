@@ -1,0 +1,465 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import process from 'node:process'
+import {
+  mapAgv,
+  mapAlert,
+  mapEquipment,
+  mapPlanCheck,
+  mapSession,
+  mapTask,
+  mapVehicle,
+  mapZone,
+  toMs,
+} from '../mappers'
+
+// 공유 fixture (docs/design/fixtures) 를 그대로 읽는다
+const FIX = resolve(process.cwd(), '../docs/design/fixtures')
+const fixture = (name) => JSON.parse(readFileSync(resolve(FIX, name), 'utf8'))
+
+describe('mappers', () => {
+  it('toMs: ISO(+09:00)·ms·빈 값', () => {
+    expect(toMs('2026-11-16T10:15:30.120+09:00')).toBe(Date.parse('2026-11-16T01:15:30.120Z'))
+    expect(toMs(1234)).toBe(1234)
+    expect(toMs(null)).toBeNull()
+    expect(toMs('')).toBeNull()
+    expect(toMs('날짜 아님')).toBeNull()
+  })
+
+  it('AGV: VDA 5050 state fixture → 정규화', () => {
+    const a = mapAgv(fixture('agv-state.json'))
+    expect(a).toMatchObject({
+      agvId: 'AGV-B01',
+      kind: 'BODY',
+      x: 30,
+      y: 38.8,
+      theta: 1.5708,
+      batteryPct: 64.5,
+      driving: false,
+      mode: 'AUTOMATIC',
+      loads: [{ loadId: 'PV5-261116-0003', loadType: 'BODY' }],
+      taskId: 'T-000123',
+      lastNodeId: 'D_S2',
+      errors: [],
+      comm: 'OK',
+    })
+    expect(a.updatedAt).toBe(Date.parse('2026-11-16T01:15:30.12Z'))
+  })
+
+  it('AGV: 서버가 펼친 모양(추정)도 읽는다', () => {
+    const a = mapAgv({
+      agv_id: 'AGV-P01',
+      x: 1,
+      y: 2,
+      theta: 0,
+      battery_pct: 50,
+      comm: 'LOST',
+      errors: [{ code: 'CHARGING', text: '충전 중' }],
+    })
+    expect(a).toMatchObject({
+      agvId: 'AGV-P01',
+      kind: 'PART',
+      batteryPct: 50,
+      comm: 'LOST',
+      errors: [{ code: 'CHARGING', text: '충전 중' }],
+    })
+  })
+
+  it('설비: fixture, FAULT → DOWN', () => {
+    const e = mapEquipment(fixture('equip-status.json'))
+    expect(e).toMatchObject({
+      equipId: 'S2-EQ1',
+      state: 'RUN',
+      bodyNo: 'PV5-261116-0003',
+      alarm: null,
+    })
+    expect(mapEquipment({ equip_id: 'X', state: 'FAULT', alarm_code: 'INV_TRIP' })).toMatchObject({
+      state: 'DOWN',
+      alarm: { code: 'INV_TRIP' },
+    })
+    expect(mapEquipment({ equip_id: 'X', state: '이상한값' }).state).toBe('UNKNOWN')
+  })
+
+  it('구역: fixture line-status → 버퍼 점유', () => {
+    expect(mapZone(fixture('line-status.json'))).toMatchObject({
+      zoneId: 'BF',
+      state: 'RUN',
+      bufferUsed: 1,
+      bufferCapacity: 2,
+    })
+  })
+
+  it('task: fms/task 이름 그대로', () => {
+    const t = mapTask({
+      task_id: 'T-1',
+      type: 'BODY_TRANSFER',
+      status: 'ASSIGNED',
+      body_no: 'B',
+      from_station: 'ST-BF-OUT',
+      to_station: 'ST-S2-N',
+      agv_id: 'AGV-B01',
+      eta_s: 48,
+    })
+    expect(t).toMatchObject({
+      taskId: 'T-1',
+      fromStation: 'ST-BF-OUT',
+      toStation: 'ST-S2-N',
+      agvId: 'AGV-B01',
+      etaS: 48,
+    })
+  })
+
+  it('차량: 회차가 2개 이상이면 rework=true', () => {
+    const v = mapVehicle({
+      body_no: 'PV5-1',
+      spec: 'CARGO',
+      status: 'IN_PROGRESS',
+      steps: [
+        {
+          seq: 8,
+          step_id: 'S2',
+          has_result: true,
+          attempts: [
+            { round: 1, result: 'NG', ng_code: 'NG01' },
+            { round: 2, result: 'OK' },
+          ],
+        },
+      ],
+    })
+    expect(v.rework).toBe(true)
+    expect(v.steps[0].attempts[0]).toMatchObject({
+      round: 1,
+      result: 'NG',
+      ngCode: 'NG01',
+      arrivedAt: null,
+    })
+  })
+
+  it('경보: 모르는 값은 안전한 기본값', () => {
+    const a = mapAlert({
+      id: 7,
+      kind: 'LINE_STOP_RISK',
+      level: '??',
+      state: '??',
+      margin_sec: -3,
+      causes: ['셀 고장'],
+    })
+    expect(a).toMatchObject({
+      id: '7',
+      level: 'WARNING',
+      state: 'OPEN',
+      marginSec: -3,
+      causes: ['셀 고장'],
+      advice: null,
+    })
+  })
+
+  it('세션·계획 검증 결과', () => {
+    expect(mapSession({ employee_no: '00000001', name: '관리자', role: 'ADMIN' })).toEqual({
+      employeeNo: '00000001',
+      name: '관리자',
+      role: 'ADMIN',
+    })
+    expect(mapSession(null)).toBeNull()
+    expect(mapPlanCheck({ plan_id: 'P', row_count: 3 })).toEqual({
+      ok: true,
+      planId: 'P',
+      rowCount: 3,
+      errors: [],
+      duplicate: false,
+    })
+  })
+})
+
+// docs/api/tracking.md (T3-8, PR #19) 예시 그대로
+describe('mappers: tracking.md 응답 모양', () => {
+  it('AGV: snake_case 펼친 모양', () => {
+    const a = mapAgv({
+      agv_id: 'AGV-B01',
+      x: 12.5,
+      y: 30.0,
+      theta: 1.57,
+      last_node_id: 'N-BF-OUT',
+      driving: true,
+      battery_charge: 82.5,
+      order_id: 'T-000123',
+      loads: [{ load_id: 'PV5-261116-0003', load_type: 'BODY' }],
+      errors: [],
+      comm_lost: false,
+      last_ts: '2026-11-16T10:15:30.1+09:00',
+      last_received_at: '2026-11-16T10:15:30.2+09:00',
+    })
+    expect(a).toMatchObject({
+      agvId: 'AGV-B01',
+      kind: 'BODY',
+      x: 12.5,
+      y: 30,
+      theta: 1.57,
+      batteryPct: 82.5,
+      taskId: 'T-000123',
+      lastNodeId: 'N-BF-OUT',
+      comm: 'OK',
+      loads: [{ loadId: 'PV5-261116-0003', loadType: 'BODY' }],
+      updatedAt: Date.parse('2026-11-16T01:15:30.200Z'),
+    })
+    expect(mapAgv({ agv_id: 'AGV-B02', comm_lost: true, x: 1, y: 2 }).comm).toBe('LOST')
+    expect(mapAgv({ agv_id: 'AGV-B02', order_id: '', comm_lost: false }).taskId).toBeNull()
+    expect(
+      mapAgv({ agv_id: 'AGV-B02', remaining_nodes: 0, remaining_edges: 0, order_id: 'T-1' }),
+    ).toMatchObject({ remainingNodes: 0, remainingEdges: 0, taskId: 'T-1' })
+    expect(mapAgv({ agv_id: 'AGV-B02', remaining_nodes: null }).remainingNodes).toBeNull()
+    expect(
+      mapAgv({
+        agv_id: 'AGV-B02',
+        errors: [{ error_type: 'E1', error_level: 'WARNING', error_description: '장애물' }],
+      }).errors,
+    ).toEqual([{ code: 'E1', text: '장애물' }])
+  })
+
+  it('AGV: 받은 적 없으면 comm NONE, 위치 null', () => {
+    const a = mapAgv({
+      agv_id: 'AGV-P02',
+      x: null,
+      y: null,
+      theta: null,
+      last_node_id: null,
+      driving: null,
+      battery_charge: null,
+      order_id: null,
+      loads: [],
+      errors: [],
+      comm_lost: null,
+      last_ts: null,
+      last_received_at: null,
+    })
+    expect(a).toMatchObject({
+      agvId: 'AGV-P02',
+      comm: 'NONE',
+      x: null,
+      y: null,
+      batteryPct: null,
+      taskId: null,
+    })
+  })
+
+  it('설비: 상태·가동률·기록(최근 것 위), 끊김·받은 적 없음', () => {
+    const e = mapEquipment({
+      equip_id: 'S2-EQ1',
+      state: 'FAULT',
+      current_body_no: 'PV5-261116-0002',
+      alarm_code: 'E-102',
+      state_since: '2026-11-16T10:15:31.2+09:00',
+      last_ts: '2026-11-16T10:15:31.12+09:00',
+      last_received_at: '2026-11-16T10:15:31.2+09:00',
+      utilization: 0.75,
+      recent_events: [
+        { from: null, to: 'RUN', at: '2026-11-16T10:00:00+09:00', alarm_code: null },
+        { from: 'RUN', to: 'FAULT', at: '2026-11-16T10:15:31.12+09:00', alarm_code: 'E-102' },
+      ],
+    })
+    expect(e).toMatchObject({
+      equipId: 'S2-EQ1',
+      state: 'DOWN',
+      comm: 'OK',
+      bodyNo: 'PV5-261116-0002',
+      alarm: { code: 'E-102' },
+      utilization: 0.75,
+    })
+    expect(e.recentEvents.map((x) => x.type)).toEqual(['FAULT', 'RUN'])
+    expect(e.recentEvents[0].detail).toBe('RUN → FAULT · E-102')
+    expect(mapEquipment({ equip_id: 'X', state: 'COMM_LOST' })).toMatchObject({
+      state: 'UNKNOWN',
+      comm: 'LOST',
+    })
+    expect(mapEquipment({ equip_id: 'CHA-EQ1', state: null, recent_events: [] })).toMatchObject({
+      state: 'UNKNOWN',
+      comm: 'NONE',
+      recentEvents: [],
+    })
+  })
+
+  it('구역: 버퍼 칸 수, 메인 라인 0/0은 버퍼 없음', () => {
+    expect(
+      mapZone({ zone_id: 'BF', state: 'RUN', occupied: 1, capacity: 2, stop_reason: null }),
+    ).toMatchObject({
+      zoneId: 'BF',
+      bufferUsed: 1,
+      bufferCapacity: 2,
+      comm: 'OK',
+      stopReason: null,
+    })
+    expect(
+      mapZone({ zone_id: 'M1', state: 'STOP', occupied: 0, capacity: 0, stop_reason: '설비 고장' }),
+    ).toMatchObject({
+      bufferUsed: null,
+      bufferCapacity: null,
+      stopReason: '설비 고장',
+    })
+    expect(mapZone({ zone_id: 'M2', state: null })).toMatchObject({
+      state: 'UNKNOWN',
+      comm: 'NONE',
+    })
+  })
+
+  it('차량: 평평한 steps[]를 공정별 회차로 묶는다', () => {
+    const v = mapVehicle({
+      body_no: 'PV5-261116-0003',
+      spec: 'CARGO',
+      plan_id: 'PLAN-261116-01',
+      plan_seq: 3,
+      status: 'IN_PROGRESS',
+      registered_at: '2026-11-16T10:10:00+09:00',
+      completed_at: null,
+      current_step: 'S4',
+      current_phase: 'END',
+      reworked: true,
+      rework_count: 1,
+      out_of_order: false,
+      steps: [
+        {
+          step_id: 'IN',
+          round: 1,
+          arrived_at: '2026-11-16T10:10:00+09:00',
+          started_at: null,
+          ended_at: '2026-11-16T10:10:05+09:00',
+          result: null,
+          ng_code: null,
+          out_of_order: false,
+        },
+        {
+          step_id: 'S4',
+          round: 1,
+          arrived_at: '2026-11-16T10:20:00+09:00',
+          started_at: '2026-11-16T10:20:10+09:00',
+          ended_at: '2026-11-16T10:22:10+09:00',
+          result: 'NG',
+          ng_code: 'NG01',
+          out_of_order: false,
+        },
+        {
+          step_id: 'S4',
+          round: 2,
+          arrived_at: null,
+          started_at: '2026-11-16T10:22:30+09:00',
+          ended_at: '2026-11-16T10:24:30+09:00',
+          result: 'OK',
+          ng_code: null,
+          out_of_order: false,
+        },
+      ],
+    })
+    expect(v).toMatchObject({
+      bodyNo: 'PV5-261116-0003',
+      planSeq: 3,
+      currentZone: 'S4',
+      currentPhase: 'END',
+      rework: true,
+      reworkCount: 1,
+      outOfOrder: false,
+    })
+    expect(v.createdAt).toBe(Date.parse('2026-11-16T01:10:00Z'))
+    expect(v.steps.map((s) => [s.stepId, s.attempts.length])).toEqual([
+      ['IN', 1],
+      ['S4', 2],
+    ])
+    expect(v.steps[1].hasResult).toBe(true)
+    expect(v.steps[1].attempts.map((a) => [a.round, a.result, a.ngCode])).toEqual([
+      [1, 'NG', 'NG01'],
+      [2, 'OK', null],
+    ])
+    expect(
+      mapVehicle({ body_no: 'B', status: 'DONE', current_step: 'OUT', steps: [] }).currentZone,
+    ).toBeNull()
+  })
+
+  // docs/api/alerts.md (M9) 예시 그대로
+  it('경보: alerts.md 정지 권고', () => {
+    const a = mapAlert({
+      id: 12,
+      type: 'LINE_STOP_RISK',
+      level: 'CRITICAL',
+      status: 'OPEN',
+      target: 'BF',
+      target_kind: 'ZONE',
+      margin_s: -36,
+      margin_state: 'NUMBER',
+      calc: {
+        bf_occupied: 2,
+        bf_capacity: 2,
+        takt_s: 124,
+        t_next_s: 52,
+        t_full_s: 52,
+        t_clear_s: 88,
+        eta_agv_s: 88,
+        eta_cell_s: 0,
+      },
+      causes: [
+        {
+          code: 'BODY_AGV_SHORTAGE',
+          message: '쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)',
+        },
+      ],
+      actions: [{ code: 'PRIORITIZE_IDLE_AGV', message: '유휴 차체 AGV를 BF에 우선 배정' }],
+      opened_at: '2026-11-16T18:02:10+09:00',
+      updated_at: '2026-11-16T18:02:41+09:00',
+      acked_by: null,
+      acked_at: null,
+      cleared_at: null,
+    })
+    expect(a).toMatchObject({
+      id: '12',
+      kind: 'LINE_STOP_RISK',
+      level: 'CRITICAL',
+      state: 'OPEN',
+      target: 'BF',
+      targetKind: 'ZONE',
+      marginSec: -36,
+      marginState: 'NUMBER',
+      causes: ['쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)'],
+      causeCodes: ['BODY_AGV_SHORTAGE'],
+      suggestions: ['유휴 차체 AGV를 BF에 우선 배정'],
+      actionCodes: ['PRIORITIZE_IDLE_AGV'],
+      nextArrivalSec: 52,
+      ackedBy: null,
+      clearedAt: null,
+    })
+    expect(a.calc).toMatchObject({ bfOccupied: 2, taktS: 124, tFullS: 52, tClearS: 88 })
+    expect(a.openedAt).toBe(Date.parse('2026-11-16T09:02:10Z'))
+  })
+
+  it('경보: 기본 경보·확인 응답·여유 무한대(null)', () => {
+    const f = mapAlert({
+      id: 3,
+      type: 'EQUIP_FAULT',
+      level: 'CRITICAL',
+      status: 'ACKED',
+      target: 'S2-EQ1',
+      target_kind: 'EQUIPMENT',
+      margin_s: null,
+      calc: null,
+      causes: [],
+      actions: [],
+      acked_by: '00000002',
+      acked_at: '2026-11-16T18:03:00+09:00',
+    })
+    expect(
+      mapAlert({ id: 9, type: 'LINE_STOP_RISK', margin_s: null, margin_state: 'NO_RISK' })
+        .marginState,
+    ).toBe('NO_RISK')
+    expect(mapAlert({ id: 9, type: 'EQUIP_FAULT', margin_state: null }).marginState).toBeNull()
+    expect(f).toMatchObject({
+      kind: 'EQUIP_FAULT',
+      state: 'ACKED',
+      targetKind: 'EQUIPMENT',
+      marginSec: null,
+      calc: null,
+      ackedBy: '00000002',
+    })
+    // 가짜 모드 모양(문자열 원인)도 그대로
+    expect(
+      mapAlert({ id: 1, kind: 'LINE_STOP_RISK', causes: ['셀 고장'], suggestions: ['S4 투입'] }),
+    ).toMatchObject({ causes: ['셀 고장'], suggestions: ['S4 투입'] })
+  })
+})

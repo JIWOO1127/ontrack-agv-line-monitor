@@ -1,0 +1,56 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createMemoryHistory } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+import AppHeader from '../AppHeader.vue'
+import { createAppRouter } from '@/router'
+import { useSessionStore } from '@/stores/session'
+import { usePlantStore } from '@/stores/plant'
+import * as auth from '@/api/auth'
+
+vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
+vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
+
+async function setup(path = '/') {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  await auth.logout()
+  await useSessionStore().login('20261116', 'pw1')
+  const router = createAppRouter(createMemoryHistory())
+  await router.push(path)
+  const wrapper = mount(AppHeader, { global: { plugins: [pinia, router] } })
+  return { wrapper, router }
+}
+
+describe('AppHeader', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('로고·메뉴·가짜 데이터 표시·사용자 이름과 역할', async () => {
+    const { wrapper } = await setup()
+    const text = wrapper.text()
+    expect(text).toContain('OnTrack')
+    expect(text).toContain('관제')
+    expect(text).toContain('투입 계획')
+    expect(text).toContain('가짜 데이터')
+    expect(text).toContain('관제 요원 1116')
+  })
+
+  it('실시간 연결 상태를 보여 준다', async () => {
+    const { wrapper } = await setup()
+    const plant = usePlantStore()
+    plant.realtimeStatus = 'fake'
+    await flushPromises()
+    expect(wrapper.find('[data-test="conn"]').text()).toBe('가짜 데이터 수신 중')
+    plant.realtimeStatus = 'closed'
+    await flushPromises()
+    expect(wrapper.find('[data-test="conn"]').classes()).toContain('is-critical')
+  })
+
+  it('로그아웃하면 사용자 정보를 비우고 로그인 화면으로', async () => {
+    const { wrapper, router } = await setup('/plans')
+    await wrapper.find('button.logout').trigger('click')
+    await flushPromises()
+    expect(useSessionStore().user).toBeNull()
+    expect(router.currentRoute.value.name).toBe('login')
+  })
+})

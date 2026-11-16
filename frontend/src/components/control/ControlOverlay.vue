@@ -1,0 +1,355 @@
+<script setup>
+// 관제 화면 오버레이: 3D 위에 떠 있는 서랍·배너·선택 카드의 배치와 열림 상태.
+// - 루트는 화면 전체를 덮지만 pointer-events:none → 3D 조작(회전·클릭)을 막지 않는다. 실제 패널·손잡이만 클릭을 받는다.
+// - 서랍은 기본 닫힘(손잡이에 핵심 숫자). 열림 상태는 localStorage에 저장(실패해도 동작).
+// - 데이터: usePlantStore(B), 권한: useSessionStore().can(A), 계획 진행률: api/plans fetchPlans(A).
+// 배치(목업과 같음): 아래 서랍은 전체 폭, 좌우 서랍은 아래 서랍 위까지. 배너는 위 가운데, 선택 카드는 오른쪽 위.
+import './overlay.css'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { usePlantStore } from '@/stores/plant'
+import { useSessionStore } from '@/stores/session'
+import { fetchPlans } from '@/api/plans'
+import { fetchVehicle } from '@/api/plant'
+import { lsGet, lsSet } from './format'
+import {
+  RECOMMENDATION_KINDS,
+  bannerItems,
+  groupTasks,
+  kpis,
+  needsAck,
+  wipVehicles,
+} from './summary'
+import OvDrawer from './OvDrawer.vue'
+import OvIcon from './OvIcon.vue'
+import AlertBanner from './AlertBanner.vue'
+import AlertPanel from './AlertPanel.vue'
+import WorkPanel from './WorkPanel.vue'
+import KpiPanel from './KpiPanel.vue'
+import SelectedCard from '../cards/SelectedCard.vue'
+
+const PLAN_POLL_MS = 30000 // 계획 진행률은 실시간 토픽이 없어 30초마다 다시 읽는다
+
+const plant = usePlantStore()
+const session = useSessionStore()
+
+// 서랍 열림 상태
+const LS_KEY = 'ontrack.control.drawers'
+const ui = reactive(lsGet(LS_KEY, { left: false, right: false, bottom: false }))
+watch(ui, () => lsSet(LS_KEY, { ...ui }), { deep: true })
+
+// ---- 권고·경보 ----
+// 권고 2종은 해제된 것도 보인다(카드에 '해제' 단계). 그 밖의 경보는 해제되지 않은 것만.
+const panelAlerts = computed(() => [
+  ...(plant.recommendations || []),
+  ...(plant.openAlerts || []).filter((a) => !RECOMMENDATION_KINDS.includes(a.kind)),
+])
+const banner = computed(() => bannerItems(plant.alerts))
+const unackCount = computed(() => panelAlerts.value.filter(needsAck).length)
+const activeRecs = computed(
+  () => (plant.recommendations || []).filter((a) => a.state !== 'CLEARED').length,
+)
+const canAck = computed(() => session.can('ack'))
+
+const busyIds = ref([])
+const ackError = ref('')
+async function onAck(id) {
+  if (!canAck.value || busyIds.value.includes(id)) return // 두 번 눌러도 요청은 한 번
+  busyIds.value = [...busyIds.value, id]
+  ackError.value = ''
+  try {
+    await plant.ackAlert(id)
+  } catch (e) {
+    ackError.value = `확인을 보내지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+  } finally {
+    busyIds.value = busyIds.value.filter((x) => x !== id)
+  }
+}
+function onBannerView() {
+  ui.right = true
+}
+
+// ---- 차량·작업·계획 ----
+const plans = ref(null)
+const planError = ref('')
+let planTimer = null
+async function loadPlans() {
+  try {
+    plans.value = await fetchPlans()
+    planError.value = ''
+  } catch {
+    planError.value = '계획 진행률을 불러오지 못함'
+  }
+}
+const wipCount = computed(() => wipVehicles(plant.vehicles).length)
+const taskGroups = computed(() => groupTasks(plant.tasks))
+const kpi = computed(() =>
+  kpis({
+    vehicles: plant.vehicles,
+    equipments: plant.equipments,
+    agvs: plant.agvs,
+    plans: plans.value,
+  }),
+)
+
+// ---- 선택 카드 ----
+// 차량이 목록에 없으면 한 번 따로 조회한다 (출고한 차 등)
+const extraVehicle = ref(null)
+const vehicleLoading = ref(false)
+watch(
+  () => plant.selected,
+  async (sel) => {
+    if (
+      sel?.kind !== 'vehicle' ||
+      plant.vehicles?.[sel.id] ||
+      extraVehicle.value?.bodyNo === sel.id
+    )
+      return
+    vehicleLoading.value = true
+    try {
+      const v = await fetchVehicle(sel.id)
+      if (plant.selected?.id === sel.id) extraVehicle.value = v || null
+    } catch {
+      extraVehicle.value = null
+    } finally {
+      vehicleLoading.value = false
+    }
+  },
+)
+function onSelect(kind, id) {
+  plant.select(kind, id)
+}
+
+// ---- 카메라 (스토어에 camera가 있을 때만 버튼을 보인다) ----
+const hasCamera = computed(() => typeof plant.camera === 'function')
+const cameraBtns = [
+  { name: 'overview', label: '전체' },
+  { name: 'top', label: '위에서' },
+  { name: 'follow', label: '따라가기' },
+]
+// 따라가기는 AGV나 차량을 골랐을 때만 (씬이 그 둘만 따라간다)
+const agvSelected = computed(() => ['agv', 'vehicle'].includes(plant.selected?.kind))
+
+// ---- 위치 계산용 CSS 변수 ----
+const G = 'var(--gap)'
+const layoutVars = computed(() => ({
+  '--ov-top': `calc(var(--header-h) + ${G})`,
+  '--ov-side-bottom': ui.bottom
+    ? `calc(var(--drawer-bottom-h) + var(--handle) + ${G} * 2)`
+    : `calc(var(--handle) + ${G})`,
+  '--ov-left-occ-h': ui.left
+    ? `calc(var(--drawer-left-w) + var(--handle) + ${G} * 2)`
+    : `calc(var(--handle) + ${G})`,
+  '--ov-right-occ-h': ui.right
+    ? `calc(var(--drawer-right-w) + var(--handle) + ${G} * 2)`
+    : `calc(var(--handle) + ${G})`,
+  '--ov-card-top': banner.value.length
+    ? `calc(var(--header-h) + ${G} + var(--banner-h) + 8px)`
+    : `calc(var(--header-h) + ${G})`,
+}))
+
+// Esc → 선택 해제 (입력창에서는 무시)
+function onKey(e) {
+  if (e.key !== 'Escape') return
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  plant.clearSelection()
+}
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  loadPlans()
+  planTimer = setInterval(loadPlans, PLAN_POLL_MS)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  if (planTimer) clearInterval(planTimer)
+})
+</script>
+
+<template>
+  <div class="ov-root" :style="layoutVars">
+    <!-- 경보 배너 (위 가운데): 미확인 CRITICAL만 -->
+    <div v-if="banner.length" class="slot slot-banner">
+      <AlertBanner :items="banner" @view="onBannerView" />
+    </div>
+
+    <!-- 선택 카드 (오른쪽 위): 하나만 -->
+    <div v-if="plant.selected" class="slot slot-card">
+      <SelectedCard
+        :selected="plant.selected"
+        :agvs="plant.agvs"
+        :equipments="plant.equipments"
+        :zones="plant.zones"
+        :vehicles="plant.vehicles"
+        :tasks="plant.tasks"
+        :extra-vehicle="extraVehicle"
+        :loading="vehicleLoading"
+        @close="plant.clearSelection()"
+        @select="onSelect"
+      />
+    </div>
+
+    <!-- 왼쪽 서랍: 차량 · 작업 -->
+    <OvDrawer side="left" :open="ui.left" label="차량 · 작업" @toggle="ui.left = !ui.left">
+      <WorkPanel
+        :vehicles="plant.vehicles"
+        :tasks="plant.tasks"
+        :plans="plans"
+        :plan-error="planError"
+        @select="onSelect"
+      />
+      <template #handle>
+        <b>차량 · 작업</b>
+        <span class="h-num"
+          >재공 <span class="mono">{{ wipCount }}</span></span
+        >
+        <span class="h-num"
+          >대기 <span class="mono">{{ taskGroups.waiting.length }}</span></span
+        >
+      </template>
+    </OvDrawer>
+
+    <!-- 오른쪽 서랍: 권고 · 경보 -->
+    <OvDrawer side="right" :open="ui.right" label="권고 · 경보" @toggle="ui.right = !ui.right">
+      <p v-if="ackError" class="ack-err is-critical" role="status">{{ ackError }}</p>
+      <AlertPanel
+        :alerts="panelAlerts"
+        :can-ack="canAck"
+        :busy-ids="busyIds"
+        @ack="onAck"
+        @select-vehicle="onSelect('vehicle', $event)"
+      />
+      <template #handle>
+        <b>권고 · 경보</b>
+        <span class="h-num" :class="{ 'is-warning': activeRecs }"
+          >권고 <span class="mono">{{ activeRecs }}</span></span
+        >
+        <span v-if="unackCount" class="h-num is-critical"
+          >미확인 <span class="mono">{{ unackCount }}</span></span
+        >
+      </template>
+    </OvDrawer>
+
+    <!-- 아래 서랍: 생산 현황 -->
+    <OvDrawer side="bottom" :open="ui.bottom" label="생산 현황" @toggle="ui.bottom = !ui.bottom">
+      <KpiPanel :kpi="kpi" />
+      <template #handle>
+        <b>생산 현황</b>
+        <span class="h-num"
+          >완료
+          <span class="mono">{{
+            kpi.planTotal ? `${kpi.planDone}/${kpi.planTotal}` : (kpi.done ?? '—')
+          }}</span></span
+        >
+        <span class="h-num"
+          >재공 <span class="mono">{{ kpi.wip ?? '—' }}</span></span
+        >
+      </template>
+    </OvDrawer>
+
+    <!-- 카메라 버튼 (오른쪽 아래) -->
+    <div v-if="hasCamera" class="slot slot-camera ov-panel" role="group" aria-label="카메라">
+      <button
+        v-for="c in cameraBtns"
+        :key="c.name"
+        type="button"
+        class="cam"
+        :disabled="c.name === 'follow' && !agvSelected"
+        :title="c.name === 'follow' && !agvSelected ? 'AGV나 차량을 먼저 선택하세요' : c.label"
+        :aria-label="c.label"
+        @click="plant.camera(c.name)"
+      >
+        <OvIcon :name="c.name" :size="16" />
+        <span class="ov-sr">{{ c.label }}</span>
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.ov-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* 3D 조작을 막지 않음 */
+  overflow: hidden;
+  font-size: var(--fs-md);
+}
+.slot {
+  position: absolute;
+  transition:
+    left 180ms ease-out,
+    right 180ms ease-out,
+    top 180ms ease-out,
+    bottom 180ms ease-out;
+}
+.slot > * {
+  pointer-events: auto;
+}
+.slot-banner {
+  top: var(--ov-top);
+  left: var(--ov-left-occ-h);
+  right: var(--ov-right-occ-h);
+  display: flex;
+  justify-content: center;
+  z-index: 30;
+}
+.slot-card {
+  top: var(--ov-card-top);
+  right: var(--ov-right-occ-h);
+  bottom: calc(var(--ov-side-bottom) + 104px + var(--gap));
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+  z-index: 25;
+}
+.slot-camera {
+  bottom: var(--ov-side-bottom);
+  right: var(--ov-right-occ-h);
+  display: flex;
+  flex-direction: column;
+  width: 32px;
+  pointer-events: auto;
+  z-index: 15;
+  overflow: hidden;
+}
+.cam {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.cam:first-child {
+  border-top: 0;
+}
+.cam:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.cam:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.ack-err {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--critical-bg);
+  font-size: var(--fs-sm);
+}
+.h-num {
+  color: var(--text-2);
+}
+.h-num.is-critical {
+  color: var(--critical);
+  font-weight: 600;
+}
+.h-num.is-warning {
+  color: var(--warning);
+  font-weight: 600;
+}
+</style>

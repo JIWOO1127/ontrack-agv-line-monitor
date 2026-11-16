@@ -1,42 +1,110 @@
-// WebSocket(STOMP) 연결 (interface.md §4, docs/api/tracking.md).
-// 로그인 세션 쿠키가 같은 출처의 /ws 연결에 자동으로 붙는다. 개발 중에는 Vite가 /ws를 백엔드로 넘긴다.
+// 실시간 변화 받기 (interface.md §4 WebSocket)
+// server: STOMP over WebSocket `/ws`(지금 화면 주소 기준 ws/wss), 토픽 6개 구독, 끊기면 다시 연결.
+// fake  : 가짜 발생기를 0.1초마다 진행시켜 같은 모양의 메시지를 낸다.
+// 받은 값은 정규화 모양으로 onMessage(kind, item)에 넘긴다. 화면 갱신 빈도 제한은 받는 쪽(plant 스토어)이 한다.
 import { Client } from '@stomp/stompjs'
+import { apiMode } from './mode'
+import { currentCsrf } from './http'
+import { mapAgv, mapAlert, mapEquipment, mapTask, mapVehicle, mapZone } from './mappers'
+import { getFakeGenerator } from './fake/runtime'
 
-/** 채널 → 그 메시지의 ID 필드. 받은 값을 목록에서 찾아 덮어쓸 때 쓴다 */
-export const CHANNELS = {
-  '/topic/equipments': 'equip_id',
-  '/topic/zones': 'zone_id',
-  '/topic/vehicles': 'body_no',
-  '/topic/agvs': 'agv_id',
-  '/topic/alerts': 'id', // docs/api/alerts.md
+// 토픽 → kind, 매퍼
+export const TOPICS = {
+  '/topic/agvs': ['agv', mapAgv],
+  '/topic/equipments': ['equipment', mapEquipment],
+  '/topic/zones': ['zone', mapZone],
+  '/topic/tasks': ['task', mapTask],
+  '/topic/vehicles': ['vehicle', mapVehicle],
+  '/topic/alerts': ['alert', mapAlert],
+}
+
+export const FAKE_TICK_MS = 100
+const RECONNECT_MS = 3000
+
+export function wsUrl(loc = globalThis.location) {
+  const proto = loc?.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${proto}//${loc?.host ?? 'localhost'}/ws`
+}
+
+// STOMP 본문 하나 → 정규화 항목 배열 (본문이 배열로 와도 받는다)
+export function parseFrame(destination, bodyText) {
+  const entry = TOPICS[destination]
+  if (!entry) return []
+  const [kind, mapper] = entry
+  let data
+  try {
+    data = JSON.parse(bodyText)
+  } catch {
+    return []
+  }
+  const list = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [data]
+  return list
+    .map(mapper)
+    .filter(Boolean)
+    .map((item) => ({ kind, item }))
+}
+
+function connectServer({ onMessage, onStatus }) {
+  const client = new Client({
+    brokerURL: wsUrl(),
+    reconnectDelay: RECONNECT_MS,
+    // 서버가 하트비트를 설정하지 않았다(T3-8). 끊김은 WebSocket 닫힘으로 안다
+    heartbeatIncoming: 0,
+    heartbeatOutgoing: 0,
+    beforeConnect: (c) => {
+      onStatus('connecting')
+      // 문서상 연결 조건은 세션 쿠키뿐(tracking.md). CONNECT에 CSRF가 필요할 수도 있어 붙여 둔다(통합 시험에서 확인)
+      const { headerName, token } = currentCsrf()
+      c.connectHeaders = token ? { [headerName]: token } : {}
+    },
+    onConnect: () => {
+      onStatus('open')
+      for (const destination of Object.keys(TOPICS)) {
+        client.subscribe(destination, (frame) => {
+          for (const { kind, item } of parseFrame(destination, frame.body)) onMessage(kind, item)
+        })
+      }
+    },
+    onWebSocketClose: () => onStatus('closed'),
+    onStompError: () => onStatus('closed'),
+  })
+  client.activate()
+  return () => {
+    client.deactivate()
+    onStatus('closed')
+  }
+}
+
+function connectFake({ onMessage, onStatus }) {
+  let timer = null
+  let stopped = false
+  onStatus('connecting')
+  getFakeGenerator()
+    .then((gen) => {
+      if (stopped) return
+      onStatus('fake')
+      timer = setInterval(() => {
+        for (const { kind, item } of gen.tick(Date.now())) onMessage(kind, item)
+      }, FAKE_TICK_MS)
+    })
+    .catch(() => {
+      if (!stopped) onStatus('closed')
+    })
+  return () => {
+    stopped = true
+    if (timer) clearInterval(timer)
+    timer = null
+    onStatus('closed')
+  }
 }
 
 /**
- * 연결하고 CHANNELS의 채널을 모두 구독한다. 끊기면 5초 뒤 다시 연결한다.
- * @param {object} handlers
- * @param {(channel: string, item: object) => void} handlers.onMessage 메시지 하나(JSON)
- * @param {() => void} handlers.onConnect 연결될 때마다(다시 연결 포함). 끊긴 동안 놓친 값은 REST로 다시 받는다
- * @param {(status: string) => void} handlers.onStatus 'connected' | 'disconnected' | 'error'
- * @param {(url: string) => object} [createClient] 테스트에서 가짜 클라이언트를 넣는다
- * @returns {() => void} 연결 끊기
+ * 실시간 연결을 연다.
+ * @param {{ onMessage: (kind: 'agv'|'equipment'|'zone'|'task'|'vehicle'|'alert', item: object) => void,
+ *           onStatus?: (status: 'connecting'|'open'|'closed'|'fake') => void }} handlers
+ * @returns {() => void} disconnect
  */
-export function connectRealtime({ onMessage, onConnect, onStatus }, createClient = defaultClient) {
-  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  const client = createClient(`${scheme}://${window.location.host}/ws`)
-  client.onConnect = () => {
-    onStatus('connected')
-    for (const channel of Object.keys(CHANNELS)) {
-      client.subscribe(channel, (frame) => onMessage(channel, JSON.parse(frame.body)))
-    }
-    onConnect()
-  }
-  client.onWebSocketClose = () => onStatus('disconnected')
-  client.onStompError = () => onStatus('error')
-  client.activate()
-  return () => client.deactivate()
-}
-
-function defaultClient(brokerURL) {
-  // 서버가 하트비트를 설정하지 않았으므로 끈다. 끊김은 WebSocket 닫힘으로 안다
-  return new Client({ brokerURL, reconnectDelay: 5000, heartbeatIncoming: 0, heartbeatOutgoing: 0 })
+export function connectRealtime({ onMessage, onStatus = () => {} } = {}) {
+  const handlers = { onMessage: onMessage ?? (() => {}), onStatus }
+  return apiMode() === 'server' ? connectServer(handlers) : connectFake(handlers)
 }

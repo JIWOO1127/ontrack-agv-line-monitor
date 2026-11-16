@@ -1,0 +1,146 @@
+<script setup>
+// 설비 카드 (B16): 상태 · 알람 · 지금 처리 중인 차량 · 실물/가상 · 최근 이벤트 20개
+import { computed } from 'vue'
+import { EQUIP_STATE_LABEL, hms, label, stateClass } from '../control/format'
+import OvIcon from '../control/OvIcon.vue'
+import '../control/overlay.css'
+
+const props = defineProps({
+  equipment: { type: Object, required: true },
+})
+const emit = defineEmits(['close', 'select'])
+
+const SOURCE_LABEL = { REAL: '실물', VIRTUAL: '가상' }
+const EVENT_LABEL = {
+  JUDGMENT: '판정',
+  FAULT: '고장',
+  RECOVER: '복구',
+  KIT_CONSUMED: '키트 사용',
+  STATE: '상태',
+}
+// 최근 이벤트: 최신이 위, 20개까지
+const events = computed(() =>
+  (props.equipment.recentEvents || [])
+    .slice()
+    .sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0))
+    .slice(0, 20),
+)
+</script>
+
+<template>
+  <aside class="ov-card ov-panel" :aria-label="`설비 ${equipment.equipId} 상세`">
+    <div class="ov-card-head">
+      <div class="title">
+        <span class="mono ov-card-id">{{ equipment.equipId }}</span>
+        <span class="ov-label"
+          >구역 <span class="mono">{{ equipment.zoneId || '—' }}</span></span
+        >
+      </div>
+      <span class="ov-tag" data-test="source">{{
+        SOURCE_LABEL[equipment.source] || equipment.source || '—'
+      }}</span>
+      <button
+        type="button"
+        class="ov-btn icon ov-close"
+        aria-label="닫기"
+        title="닫기 (Esc)"
+        @click="emit('close')"
+      >
+        <OvIcon name="close" :size="14" />
+      </button>
+    </div>
+
+    <div class="scroll">
+      <dl class="ov-props">
+        <dt>상태</dt>
+        <dd>
+          <b :class="stateClass(equipment.state)" data-test="state">{{
+            label(EQUIP_STATE_LABEL, equipment.state)
+          }}</b>
+          <span class="ov-muted">
+            · <span class="mono">{{ hms(equipment.updatedAt) }}</span> 갱신</span
+          >
+        </dd>
+        <template v-if="equipment.alarm">
+          <dt>알람</dt>
+          <dd class="is-critical">
+            <span class="mono">{{ equipment.alarm.code }}</span> {{ equipment.alarm.text }}
+          </dd>
+        </template>
+        <dt>현재 차량</dt>
+        <dd>
+          <button
+            v-if="equipment.bodyNo"
+            type="button"
+            class="ov-link mono"
+            @click="emit('select', 'vehicle', equipment.bodyNo)"
+          >
+            {{ equipment.bodyNo }}
+          </button>
+          <span v-else class="ov-muted">없음</span>
+        </dd>
+        <dt>신호</dt>
+        <dd>
+          {{
+            equipment.source === 'REAL'
+              ? '실물 설비 (PLC·인버터)'
+              : equipment.source === 'VIRTUAL'
+                ? '가상 설비 (시뮬레이터)'
+                : '—'
+          }}
+        </dd>
+      </dl>
+
+      <div class="ov-sec-title">
+        <span
+          >최근 이벤트 <span class="mono">{{ events.length }}</span></span
+        >
+        <span class="ov-faint" style="font-weight: 400">최근 20개</span>
+      </div>
+      <div v-if="!events.length" class="ov-empty">이벤트 없음</div>
+      <ol v-else class="ev">
+        <li v-for="(e, i) in events" :key="`${e.ts}-${i}`" data-test="event">
+          <span class="mono ov-muted">{{ hms(e.ts) }}</span>
+          <span class="ev-type" :class="{ 'is-critical': e.type === 'FAULT' }">{{
+            EVENT_LABEL[e.type] || e.type
+          }}</span>
+          <span class="ev-detail">{{ e.detail }}</span>
+        </li>
+      </ol>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.scroll {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.ev {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ev li {
+  display: grid;
+  grid-template-columns: 64px 60px 1fr;
+  gap: 6px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.ev-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

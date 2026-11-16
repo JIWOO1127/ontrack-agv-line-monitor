@@ -1,0 +1,322 @@
+<script setup>
+// 차량 카드 (바디번호 = 작업지시서). 일반 사양 12단계, 샤시캡(CHASSIS)은 셀 단계가 없어 11단계.
+// 단계마다 진입·시작·완료 시각과 판정. 같은 단계에 회차가 2개 이상이면 "재작업 N회"를 보이고,
+// 누르면 회차별(1차 NG 사유 → 2차 OK)로 펼친다. (interface.md 3.5: NG 뒤 재작업은 같은 공정 START→END 다시)
+import { computed, reactive } from 'vue'
+import {
+  SPEC_LABEL,
+  VEHICLE_STATUS_LABEL,
+  hms,
+  label,
+  mss,
+  ngText,
+  secBetween,
+} from '../control/format'
+import { reworkCount } from '../control/summary'
+import OvIcon from '../control/OvIcon.vue'
+import '../control/overlay.css'
+
+const props = defineProps({
+  vehicle: { type: Object, required: true },
+})
+const emit = defineEmits(['close', 'select'])
+
+const open = reactive({}) // 펼친 재작업 단계 seq → true
+
+const rows = computed(() =>
+  (props.vehicle.steps || []).map((s) => {
+    const attempts = s.attempts || []
+    const first = attempts[0] || null
+    const last = attempts[attempts.length - 1] || null
+    const arrivedAt = first?.arrivedAt ?? last?.startedAt ?? null
+    const state =
+      last?.endedAt != null ? 'done' : arrivedAt != null || last?.startedAt != null ? 'cur' : 'todo'
+    return {
+      s,
+      attempts,
+      last,
+      arrivedAt,
+      state,
+      rework: Math.max(0, attempts.length - 1),
+      work: secBetween(last?.startedAt, last?.endedAt),
+    }
+  }),
+)
+const total = computed(() => rows.value.length)
+const doneCount = computed(() => rows.value.filter((r) => r.state === 'done').length)
+const reworks = computed(() => reworkCount(props.vehicle))
+const isDone = computed(() => props.vehicle.status === 'DONE')
+const isChassis = computed(() => props.vehicle.spec === 'CHASSIS')
+
+function toggle(seq) {
+  open[seq] = !open[seq]
+}
+</script>
+
+<template>
+  <aside class="ov-card ov-panel" :aria-label="`차량 ${vehicle.bodyNo} 작업지시서`">
+    <div class="ov-card-head">
+      <div class="title">
+        <span class="mono ov-card-id">{{ vehicle.bodyNo }}</span>
+        <div class="tags">
+          <span class="ov-tag">{{ SPEC_LABEL[vehicle.spec] || vehicle.spec }}</span>
+          <span class="ov-tag" :class="{ dark: !isDone }">{{
+            label(VEHICLE_STATUS_LABEL, vehicle.status)
+          }}</span>
+          <span v-if="reworks || vehicle.rework" class="ov-tag is-warning" data-test="rework-tag">
+            {{ reworks ? `재작업 ${reworks}회` : '재작업' }}
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="ov-btn icon ov-close"
+        aria-label="닫기"
+        title="닫기 (Esc)"
+        @click="emit('close')"
+      >
+        <OvIcon name="close" :size="14" />
+      </button>
+    </div>
+
+    <div class="scroll">
+      <dl class="ov-props">
+        <dt>현재 위치</dt>
+        <dd>
+          <template v-if="isDone"
+            >출고 완료 <span class="mono ov-muted">{{ hms(vehicle.finishedAt) }}</span></template
+          >
+          <button
+            v-else-if="vehicle.currentZone"
+            type="button"
+            class="ov-link mono"
+            @click="emit('select', 'zone', vehicle.currentZone)"
+          >
+            {{ vehicle.currentZone }}
+          </button>
+          <span v-else class="ov-muted">—</span>
+        </dd>
+        <dt>진행</dt>
+        <dd>
+          <div class="prog">
+            <span class="ov-bar"
+              ><i :style="{ width: `${total ? (doneCount / total) * 100 : 0}%` }"
+            /></span>
+            <span class="mono" data-test="progress">{{ doneCount }}/{{ total }}</span>
+          </div>
+        </dd>
+        <dt>투입</dt>
+        <dd>
+          <span class="mono">{{ hms(vehicle.createdAt) }}</span>
+        </dd>
+        <dt>투입 계획</dt>
+        <dd>
+          <template v-if="vehicle.planId">
+            <span class="mono">{{ vehicle.planId }}</span>
+            <span class="ov-muted">
+              · 순번 <span class="mono">{{ vehicle.planSeq ?? '—' }}</span></span
+            >
+          </template>
+          <span v-else class="ov-muted">— (계획 없이 투입)</span>
+        </dd>
+      </dl>
+
+      <div class="ov-sec-title">
+        <span data-test="step-count">작업지시서 {{ total }}단계</span>
+        <span class="ov-faint" style="font-weight: 400">{{
+          isChassis ? '샤시캡은 셀 단계 없음' : '진입 → 완료 · 작업 시간'
+        }}</span>
+      </div>
+      <div v-if="!total" class="ov-empty">단계 정보 없음</div>
+      <ol class="tl">
+        <li v-for="r in rows" :key="r.s.seq" :class="['step', r.state]" data-test="step">
+          <span class="mark" aria-hidden="true"
+            ><OvIcon v-if="r.state === 'done'" name="check" :size="12"
+          /></span>
+          <div class="st-main">
+            <div class="l1">
+              <span class="mono zone">{{ r.s.stepId }}</span>
+              <span class="lbl">{{ r.s.label }}</span>
+              <button
+                v-if="r.rework"
+                type="button"
+                class="ov-tag is-warning rw-btn"
+                data-test="rework-toggle"
+                :aria-expanded="!!open[r.s.seq]"
+                @click="toggle(r.s.seq)"
+              >
+                재작업 {{ r.rework }}회
+              </button>
+              <span
+                v-if="r.last?.result"
+                class="ov-tag"
+                :class="{ 'is-critical': r.last.result === 'NG' }"
+                >{{ r.last.result }}</span
+              >
+              <span v-else-if="r.state === 'cur'" class="ov-tag dark">{{
+                r.last?.startedAt != null ? '작업 중' : '대기'
+              }}</span>
+            </div>
+            <div v-if="r.state !== 'todo'" class="l2 mono">
+              <span
+                >{{ hms(r.arrivedAt)
+                }}<template v-if="r.last?.endedAt != null">
+                  → {{ hms(r.last.endedAt) }}</template
+                ></span
+              >
+              <span v-if="r.work != null">작업 {{ mss(r.work) }}</span>
+            </div>
+            <ol v-if="r.rework && open[r.s.seq]" class="rounds" data-test="rounds">
+              <li v-for="a in r.attempts" :key="a.round" data-test="round">
+                <b class="mono">{{ a.round }}차</b>
+                <span
+                  v-if="a.result"
+                  class="ov-tag"
+                  :class="{ 'is-critical': a.result === 'NG' }"
+                  >{{ a.result }}</span
+                >
+                <span v-else class="ov-tag dark">진행</span>
+                <span v-if="a.ngCode" class="is-critical">{{ ngText(a.ngCode) }}</span>
+                <span class="mono ov-muted rd-time">
+                  {{ hms(a.startedAt ?? a.arrivedAt)
+                  }}<template v-if="a.endedAt != null"> → {{ hms(a.endedAt) }}</template>
+                </span>
+              </li>
+            </ol>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.tags {
+  display: flex;
+  gap: 4px;
+}
+.scroll {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.prog {
+  display: grid;
+  grid-template-columns: 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+}
+.tl {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 6px;
+}
+.tl > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  padding: 4px 12px 4px 0;
+}
+.tl > li::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+.mark {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  margin-top: 3px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.step.done .mark {
+  border-color: var(--text-2);
+}
+.step.cur .mark {
+  border-color: var(--text);
+  background: var(--text);
+}
+.st-main {
+  padding-left: 10px;
+  min-width: 0;
+}
+.step.cur .st-main {
+  background: var(--surface-3);
+  margin-left: 4px;
+  padding: 3px 6px 4px;
+  border-radius: 2px;
+}
+.l1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.zone {
+  flex: none;
+  width: 30px;
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.lbl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.step.todo .zone,
+.step.todo .lbl {
+  color: var(--text-3);
+}
+.l2 {
+  display: flex;
+  gap: 10px;
+  margin-top: 1px;
+  padding-left: 36px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.rw-btn {
+  background: var(--surface);
+  cursor: pointer;
+  font-family: inherit;
+}
+.rounds {
+  list-style: none;
+  margin: 4px 0 2px 36px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--warning);
+  background: var(--warning-bg);
+  font-size: var(--fs-xs);
+}
+.rounds li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 2px 0;
+}
+.rd-time {
+  margin-left: auto;
+}
+</style>

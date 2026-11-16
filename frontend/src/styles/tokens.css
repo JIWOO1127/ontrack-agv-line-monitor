@@ -1,0 +1,93 @@
+/* OnTrack 디자인 토큰 (목업 ontrack-scada/src/styles/tokens.css 에서 옮김)
+   원칙
+   - 3D 화면이 주인공. UI는 조용하고 단단하게: 불투명 흰 패널, 얇은 테두리, 작은 모서리(4px), 그림자 최소
+   - 색은 의미가 있을 때만: AGV·부품 식별색, 경보(빨강/주황). 정상 상태는 색을 쓰지 않음 (ISA-101)
+   - 그라데이션·글로우·유리(blur) 효과·이모지·과한 둥근 카드 금지
+   - 숫자·ID는 고정폭(IBM Plex Mono), 본문은 IBM Plex Sans KR */
+
+:root {
+  --font-sans: 'IBM Plex Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Consolas', monospace;
+
+  /* 바탕·면 */
+  --bg-scene: #d9d9d4;
+  --surface: #ffffff;
+  --surface-2: #f4f4f1; /* 표 줄무늬, 입력창 */
+  --surface-3: #ebebe7; /* 눌림, 선택 */
+  --line: #d3d3cd;
+  --line-strong: #a9a9a2;
+
+  /* 글자 */
+  --text: #1c1c1a;
+  --text-2: #5f5f5a;
+  --text-3: #8b8b85;
+  --text-inverse: #ffffff;
+
+  /* 식별색 (3D 씬의 AGV·운송물 색과 같은 값) */
+  --agv-part: #2d6bb5;
+  --agv-body: #6a4fa3;
+  --part-seat: #13a08b; /* S1 시트 세트 */
+  --part-cargo: #c8357e; /* S2·S4 내장재·파티션 세트 */
+  --part-wav: #8c9b1c; /* S3 램프·고정장치 세트 */
+  --part-body: #a08ed0; /* 도장 차체 */
+  --select: #1c1c1a; /* 선택 강조 (진한 외곽선) */
+
+  /* 경보 */
+  --critical: #d23c3c;
+  --critical-bg: #fbeaea;
+  --warning: #e39b2d;
+  --warning-bg: #fcf3e3;
+  --unknown: #8b8b85;
+
+  /* 크기 */
+  --header-h: 48px;
+  --radius: 4px;
+  --gap: 12px;
+  --drawer-left-w: 360px;
+  --drawer-right-w: 400px;
+  --drawer-bottom-h: 232px;
+  --card-w: 340px; /* 우상단 상세 카드 (AGV·차량·설비) */
+  --banner-h: 64px; /* 경보 배너 (크게) */
+  --handle: 30px;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.06);
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+  --fs-num: 26px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-md);
+  color: var(--text);
+  background: var(--bg-scene);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono,
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}

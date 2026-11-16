@@ -1,0 +1,104 @@
+<script setup>
+// 경보 배너: 미확인 CRITICAL 경보가 있을 때만 헤더 아래 가운데에 크게 뜬다.
+// 가장 최근 1건 + "외 N건". [자세히]를 누르면 오른쪽 서랍(권고·경보)을 연다.
+import { hms } from './format'
+
+defineProps({
+  // [{ id, kindLabel, title, target, ts }] — 첫 항목을 크게 보인다 (summary.bannerItems)
+  items: { type: Array, required: true },
+})
+const emit = defineEmits(['view'])
+</script>
+
+<template>
+  <div v-if="items.length" class="banner ov-panel" role="alert">
+    <div class="lv">
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        aria-hidden="true"
+      >
+        <path d="M8 2 14.5 13.5h-13z" stroke-linejoin="round" />
+        <path d="M8 6.5v3.5M8 11.6v.4" stroke-linecap="round" />
+      </svg>
+      <span class="kind">{{ items[0].kindLabel }}</span>
+    </div>
+    <div class="body">
+      <div class="title">{{ items[0].title }}</div>
+      <div class="meta">
+        <span v-if="items[0].target">{{ items[0].target }}</span>
+        <span v-if="items[0].ts" class="mono">{{ hms(items[0].ts) }}</span>
+        <span v-if="items.length > 1" class="more"
+          >외 <span class="mono">{{ items.length - 1 }}</span
+          >건</span
+        >
+      </div>
+    </div>
+    <button type="button" class="ov-btn view" @click="emit('view', items[0])">자세히</button>
+  </div>
+</template>
+
+<style scoped>
+.banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 960px;
+  height: var(--banner-h);
+  padding: 0 14px 0 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  border-color: var(--critical);
+  background: var(--critical-bg);
+}
+/* 왼쪽 6px 빨간 띠 */
+.banner::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--critical);
+}
+.lv {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--critical);
+  font-weight: 700;
+  font-size: 16px;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+}
+.title {
+  font-size: 18px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta {
+  display: flex;
+  gap: 14px;
+  margin-top: 3px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  overflow: hidden;
+}
+.view {
+  flex: none;
+  height: 34px;
+  padding: 0 16px;
+  font-size: var(--fs-md);
+  border-color: var(--critical);
+}
+</style>
