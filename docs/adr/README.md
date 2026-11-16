@@ -22,6 +22,8 @@
 | [0015](0015-toxiproxy.md) | 장애 시험: Toxiproxy | 제안 |
 | [0016](0016-k6.md) | 부하 시험: k6 | 제안 |
 | [0017](0017-field-interface.md) | 현장 인터페이스: RS-485 vs 이더넷 | 채택 |
-| [0018](0018-messaging-protocol.md) | 메시지 프로토콜: MQTT vs OPC UA vs Kafka | 채택 |
+| [0018](0018-messaging-protocol.md) | 메시지 프로토콜: MQTT vs OPC UA vs Kafka | 채택 (0022가 보완) |
 | [0019](0019-vda5050.md) | AGV 데이터 표준: VDA 5050 | 채택 |
 | [0020](0020-data-flow-fanout.md) | 수집 데이터 경로: 일직선 vs 세 갈래 | 채택 |
+| [0021](0021-current-state-store.md) | 현재 상태 저장소: 서버 메모리 vs Redis | 채택 (측정으로 확정) |
+| [0022](0022-server-messaging.md) | 서버단 메시징: MQTT vs Kafka | 채택 (목표 Kafka, 시연 MQTT) |
