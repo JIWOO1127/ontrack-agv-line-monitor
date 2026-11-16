@@ -184,12 +184,12 @@ MasterDataTrackingProvider  (tracking.service.MasterDataProvider) ┘      (1장
 | --- | --- |
 | 허용 시트, 기준정보 적재됨 | `200 {"sheet","sheet_name","rows":[…]}`. 행은 시트 순서, 열 이름은 시트 그대로, 빈 칸은 `null` |
 | 허용 시트, 적재 안 됨(`enabled=false`, DB 표가 빔) | `200`, `rows: []` (화면 설계서 3.1 "빈 상태") |
-| 모르는 시트, 허용 목록 밖 시트(`settings` 등), `zones.json`·`ZONES` | `404 NOT_FOUND` "지원하지 않는 기준정보 시트입니다." (입력값은 응답에 넣지 않음) |
+| 모르는 시트, 허용 목록 밖 시트(`kits` 등), `zones.json`·`ZONES` | `404 NOT_FOUND` "지원하지 않는 기준정보 시트입니다." (입력값은 응답에 넣지 않음) |
 | 로그인 안 함 | `401 UNAUTHENTICATED` |
 | OPERATOR·ADMIN | 둘 다 조회 가능 (§5: OPERATOR 이상) |
 | `POST /api/master-data/imports` | OPERATOR `403 FORBIDDEN`, ADMIN은 권한을 통과해 `405 METHOD_NOT_ALLOWED`(업로드 미구현, GET 전용 경로와 겹침) |
 
-허용 시트(9개): `zones`, `stations`, `nodes`, `edges`, `routes`, `equipment`, `agvs`, `specs`, `codes`.
+허용 시트(11개)는 `zones`, `stations`, `nodes`, `edges`, `routes`, `equipment`, `agvs`, `specs`, `codes`, `routing`, `settings`다. 프론트는 공정 순서와 운영 기준에 `routing`과 `settings`를 사용한다.
 
 3D 대표 요청·응답 (실제 앱, `load-to-db=true`, 일회용 PostgreSQL 17, 2026-11-16):
 
@@ -235,7 +235,7 @@ TrackingService trackingService(MasterDataProvider masterDataProvider, /* … */
 
 | # | 항목 | 지금 | 영향 | 정할 사람·근거 |
 | --- | --- | --- | --- | --- |
-| Q1 | 허용 시트 목록 | 9개(9.2) | 계약 §4는 "`stations`, `nodes`, `edges`, `routes` 등"만 적음. 3D·C05·C06 기준으로 넓힘 | 계약(interface.md §4) |
+| Q1 | 허용 시트 목록 | 11개(9.2) | 3D 차량 카드와 운영 기준을 위해 `routing`, `settings` 추가 | 계약(interface.md §4) |
 | Q2 | 응답 모양 | `{sheet, sheet_name, rows}`. `columns`·버전 없음 | 3D가 열 순서를 쓰면 `columns` 필요. DB 모드는 열 순서가 바뀜 | 계약, T3-12 |
 | Q3 | 모르는 시트 = `404 NOT_FOUND` | 계약의 NOT_FOUND 설명은 "없는 설비·AGV·task·계획"이라 시트가 없다 | 오류 코드 표(§6) | 계약 |
 | Q4 | 적재 전 = `200` + 빈 `rows` | 화면 설계서 3.1 "빈 상태"에 맞춤. 계약에는 없다 | 3D 빈 바닥 표시 | 계약, 화면 설계서 |

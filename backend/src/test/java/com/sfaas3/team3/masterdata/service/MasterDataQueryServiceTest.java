@@ -32,9 +32,10 @@ class MasterDataQueryServiceTest {
     }
 
     @Test
-    void 허용_목록은_3D와_C05_C06이_쓰는_9개_시트다() {
+    void 허용_목록은_라우팅과_운영_기준을_포함한_11개_시트다() {
         assertThat(MasterDataQueryService.API_SHEETS).containsExactly(
-                "zones", "stations", "nodes", "edges", "routes", "equipment", "agvs", "specs", "codes");
+                "zones", "stations", "nodes", "edges", "routes", "equipment", "agvs", "specs", "codes",
+                "routing", "settings");
         for (String sheet : MasterDataQueryService.API_SHEETS) {
             assertThat(service.findApiSheet(sheet)).as(sheet).isPresent();
         }
@@ -54,7 +55,7 @@ class MasterDataQueryServiceTest {
     @Test
     void 모르는_시트와_허용하지_않은_시트는_없음으로_구분한다() {
         assertThat(service.findApiSheet("no-such-sheet")).isEmpty();
-        assertThat(service.findApiSheet("settings")).isEmpty();    // 있는 시트지만 API 허용 목록 밖
+        assertThat(service.findApiSheet("kits")).isEmpty();        // 있는 시트지만 API 허용 목록 밖
         assertThat(service.findApiSheet("zones.json")).isEmpty();  // 파일 이름이 아니라 시트 키로 찾는다
         assertThat(service.findApiSheet("ZONES")).isEmpty();
         assertThat(service.findApiSheet("")).isEmpty();

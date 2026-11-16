@@ -171,7 +171,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
 | POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
-| GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | OPERATOR |
+| GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes`, `routing`, `settings` 등) | OPERATOR |
 | GET | `/api/master-data/export` | 활성 기준정보 XLSX 다운로드 (**T3-11 제안**, 범위·경로 프론트 합의 필요) | ADMIN |
 | GET, POST, PATCH | `/api/users`, `/api/users/{employee_no}` | 관제 요원 목록(`?page=&size=`)·생성·활성 상태 변경(역할 변경 없음: ADMIN 1명). 상세 `docs/api/auth.md` | ADMIN |
 | GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
@@ -182,12 +182,12 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 미인증은 `401 UNAUTHENTICATED`, OPERATOR는 `403 FORBIDDEN`, 생성 실패는 기존 공통 JSON 오류 형식을 쓴다.
 클라이언트는 성공 시 Blob으로 저장하고 오류 시 JSON을 읽는다. 현재 같은 출처 배포를 기준으로 한다.
 
-공개 JSON 조회 9개와 달리 내보내기는 원본 16개 전체를 **임시 범위**로 구현한다.
+공개 JSON 조회 11개와 달리 내보내기는 원본 16개 전체를 **임시 범위**로 구현한다.
 시트 순서: 구역, 노드, 간선, 스테이션, 설비, 태그, AGV, 사양, 라우팅, 키트, 재고 기준,
 공통 코드, 운영 기준, 투입 계획, 운반 구간, 구간 거리표(`MasterDataSheets.ALL` 순서).
 열 순서는 기준정보 JSON의 `columns` 메타데이터를 기준으로 고정하며, 행은 활성 조회 서비스 순서(DB에서는 `row_no`)다.
 DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴다. 문자열은 식별자의 앞자리 0과 `=`를 그대로 보존하고,
-숫자는 숫자 셀, null은 빈 셀로 쓴다. 기존 9개 JSON 조회 및 POST 업로드 계약은 바꾸지 않는다.
+숫자는 숫자 셀, null은 빈 셀로 쓴다. 기존 JSON 조회 및 POST 업로드 계약은 바꾸지 않는다.
 화면 설계서와 Jira에는 내보내기 범위·수정 후 재업로드 요구가 없으므로 확정 전 프론트 합의가 필요하다.
 현재 서버 업로드 파서는 미구현이다. 기존 Python 변환기와의 호환성 검증은 서버 업로드 보장을 대신하지 않는다.
 
@@ -291,7 +291,7 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 - [x] T3-6 `Role`의 `USER`를 `OPERATOR`로 바꿨다(코드·DB 값·문서). 기존 DB 변환은 `docs/design/users-schema.md`.
 - [x] 사용자 관리 URL을 `/api/users`로 맞췄다(`/api/admin/users`·`PATCH .../active` 없앰). `{id}`는 사번, PATCH 본문은 `{"active":bool}`.
 - [x] 401 코드 이름을 `UNAUTHENTICATED`로 맞췄다.
-- [ ] `GET /api/master-data/{sheet}` 구현(T3-11)의 확정 대기: 허용 시트 9개(`zones`, `stations`, `nodes`, `edges`, `routes`, `equipment`, `agvs`, `specs`, `codes`), 응답 `{sheet, sheet_name, rows}`, 모르는 시트 `404 NOT_FOUND`, 적재 전 `200` + 빈 `rows`. 근거와 나머지 항목은 `docs/design/master-data-load.md` 9.4.
+- [ ] `GET /api/master-data/{sheet}` 구현(T3-11)의 확정 대기: 허용 시트 11개(`zones`, `stations`, `nodes`, `edges`, `routes`, `equipment`, `agvs`, `specs`, `codes`, `routing`, `settings`), 응답 `{sheet, sheet_name, rows}`, 모르는 시트 `404 NOT_FOUND`, 적재 전 `200` + 빈 `rows`. 근거와 나머지 항목은 `docs/design/master-data-load.md` 9.4.
 - [ ] 로그아웃 최소 권한: 표는 OPERATOR인데 지금은 로그인하지 않은 요청도 `204`다(세션이 이미 끝난 화면이 로그아웃을 눌러도 오류가 나지 않게). 401로 바꿀지 정한다 (T3-11, 조성원).
 - [ ] REST JSON도 snake_case(§1)로 맞췄다(T3-6). 화면(mockup)의 로그인·사용자 관리 호출은 아직 camelCase·옛 경로라 프론트 작업에서 바꿔야 한다.
 - [ ] AGV 게이트웨이(Node-RED)가 VDA 5050 메시지를 그대로 중계만 할지, OnTrack용으로 바꿔 다시 보낼지 정해야 한다. 이 문서는 중계만 한다고 보고 OnTrack이 `uagv/.../state`를 직접 구독한다.

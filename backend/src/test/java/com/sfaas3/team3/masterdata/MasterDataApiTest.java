@@ -91,7 +91,22 @@ class MasterDataApiTest {
     }
 
     @Test
-    void ADMIN도_조회할_수_있고_허용한_9개_시트가_모두_200이다() throws Exception {
+    void ADMIN과_OPERATOR는_추가된_라우팅과_운영_기준을_조회한다() throws Exception {
+        for (Client client : List.of(loggedIn(ADMIN_NO, "admin1234"), loggedIn(OPERATOR_NO, "user1234"))) {
+            MockHttpServletResponse routing = client.perform(get("/api/master-data/routing")).getResponse();
+            assertThat(routing.getStatus()).isEqualTo(200);
+            assertThat(JsonPath.<List<Integer>>read(routing.getContentAsString(), "$.rows[*].seq"))
+                    .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+
+            MockHttpServletResponse settings = client.perform(get("/api/master-data/settings")).getResponse();
+            assertThat(settings.getStatus()).isEqualTo(200);
+            assertThat(JsonPath.<List<String>>read(settings.getContentAsString(), "$.rows[*].item"))
+                    .contains("정격 택트", "현재 택트 (약)", "통신 끊김 판정 시간");
+        }
+    }
+
+    @Test
+    void ADMIN도_기존_허용_시트를_조회할_수_있다() throws Exception {
         Client admin = loggedIn(ADMIN_NO, "admin1234");
         Map<String, Integer> rowCounts = Map.of("zones", 19, "stations", 18, "nodes", 38, "edges", 36,
                 "routes", 15, "equipment", 23, "agvs", 6, "specs", 4, "codes", 50);
@@ -120,7 +135,7 @@ class MasterDataApiTest {
     void 모르는_시트와_허용하지_않은_시트는_404_NOT_FOUND이고_입력값을_돌려주지_않는다() throws Exception {
         Client operator = loggedIn(OPERATOR_NO, "user1234");
 
-        for (String sheet : List.of("no-such-sheet", "settings", "routing", "zones.json", "ZONES", "imports")) {
+        for (String sheet : List.of("no-such-sheet", "kits", "tags", "zones.json", "ZONES", "imports")) {
             MockHttpServletResponse res = operator.perform(get("/api/master-data/" + sheet)).getResponse();
             assertError(res, 404, "NOT_FOUND");
             assertThat(res.getContentAsString()).as(sheet).doesNotContain(sheet);
