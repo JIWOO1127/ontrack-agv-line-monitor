@@ -144,6 +144,10 @@ class Factory:
     def supply_kit(self, zone, kit_code, qty):
         """부품 AGV 가 키트를 가져왔다(FMS 에는 아직 공급 작업이 없어 시험에서 직접 넣는다)."""
         self.stock[(zone, kit_code)] = self.stock.get((zone, kit_code), 0) + int(qty)
+        equip = next((e for e, mat in self.m.equipment_by_zone.get(zone, []) if mat), None)
+        if equip:  # 재고가 늘어나는 쪽도 알린다(KIT_CONSUMED 만 있으면 화면 재고가 줄기만 한다)
+            self.events.append(EquipEvent(self.now, equip, "KIT_SUPPLIED", kit_code=kit_code, qty=int(qty),
+                                          stock=self.stock[(zone, kit_code)]))
 
     def _halted(self, zone):
         return any(self._zone_of.get(e) == zone for e in self.faults)

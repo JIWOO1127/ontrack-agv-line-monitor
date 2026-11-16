@@ -47,6 +47,8 @@ def to_message(event, start, msg_id=None, ts=None):
             body.update(body_no=event.body_no, result=event.result, ng_code=event.ng_code)
         elif event.event_type == "KIT_CONSUMED":  # 계약에 필드가 정해져 있지 않다 → 추가 필드(허용). 확정 필요
             body.update(body_no=event.body_no, kit_code=event.kit_code, stock=event.stock)
+        elif event.event_type == "KIT_SUPPLIED":  # 보충. 확정 필요
+            body.update(kit_code=event.kit_code, qty=event.qty, stock=event.stock)
         else:  # FAULT(alarm_code) | RECOVER — 계약에 필드가 정해져 있지 않다. 확정 필요
             body["alarm_code"] = event.alarm_code
         return PREFIX + f"equip/{event.equip_id}/event", body

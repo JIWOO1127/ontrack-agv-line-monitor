@@ -48,6 +48,14 @@ class ContractTest(unittest.TestCase):
         _, body = to_message(EquipEvent(0, "S2-EQ2", "JUDGMENT", "PV5-261116-0003", "NG", "NG03"), START)
         self.assertEqual({"msg_id", "ts", "equip_id", "event_type", "body_no", "result", "ng_code"}, set(body))
 
+    def test_kit_events_carry_msg_id_ts_and_an_integer_stock_per_cell(self):
+        _, used = to_message(EquipEvent(0, "S2-EQ1", "KIT_CONSUMED", "PV5-261116-0003", kit_code="KIT-S2", stock=5), START)
+        _, supplied = to_message(EquipEvent(0, "S2-EQ1", "KIT_SUPPLIED", kit_code="KIT-S2", qty=3, stock=8), START)
+        self.assertEqual({"msg_id", "ts", "equip_id", "event_type", "body_no", "kit_code", "stock"}, set(used))
+        self.assertEqual({"msg_id", "ts", "equip_id", "event_type", "kit_code", "qty", "stock"}, set(supplied))
+        self.assertIsInstance(used["stock"], int)
+        self.assertIsInstance(supplied["stock"], int)
+
     def test_step_end_without_judgment_has_null_result(self):
         _, body = to_message(Step(0, "b", "M1", "END"), START)
         self.assertIsNone(body["result"])

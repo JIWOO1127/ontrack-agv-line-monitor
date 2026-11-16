@@ -181,6 +181,25 @@ class ShortageTest(unittest.TestCase):
         self.assertEqual(2, starts, "NG 재작업은 START 를 다시 하지만 키트는 한 번만 쓴다")
         self.assertEqual(0, f.stock[("S2", "KIT-S2")])
 
+    def test_supply_emits_a_kit_supplied_event_with_the_stock_after_it(self):
+        f = Factory(M, START)
+        f.stock[("S2", "KIT-S2")] = 2
+        f.supply_kit("S2", "KIT-S2", 3)
+        ev = [e for e in f.drain() if isinstance(e, EquipEvent)]
+        self.assertEqual(1, len(ev))
+        self.assertEqual(("S2-EQ1", "KIT_SUPPLIED", "KIT-S2", 3, 5),
+                         (ev[0].equip_id, ev[0].event_type, ev[0].kit_code, ev[0].qty, ev[0].stock))
+
+    def test_consume_then_supply_keeps_the_stock_in_step(self):
+        f = Factory(M, START)
+        f.apply_plan("P", 1, plan())
+        run_until(f, lambda f, o: any(isinstance(e, Step) and e.step_id == "BF" for e in o))
+        f.agv_picked_up("PV5-261116-0001", 1)
+        f.agv_delivered("PV5-261116-0001", "S2")
+        f.supply_kit("S2", "KIT-S2", 4)
+        kinds = [(e.event_type, e.stock) for e in f.drain() if isinstance(e, EquipEvent)]
+        self.assertEqual([("KIT_CONSUMED", 5), ("KIT_SUPPLIED", 9)], kinds, "6개에서 1개 사용 → 5, 4개 보충 → 9")
+
     def test_scheduled_supply(self):
         f = Factory(M, START, enforce_stock=True)
         f.stock[("S2", "KIT-S2")] = 0

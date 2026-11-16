@@ -48,10 +48,11 @@ class EquipStatus:          # equip/{equip_id}/status
 class EquipEvent:           # equip/{equip_id}/event
     t: float
     equip_id: str
-    event_type: str         # JUDGMENT | KIT_CONSUMED | FAULT | RECOVER
+    event_type: str         # JUDGMENT | KIT_CONSUMED | KIT_SUPPLIED | FAULT | RECOVER
     body_no: str | None = None
     result: str | None = None
     ng_code: str | None = None
     kit_code: str | None = None
-    stock: int | None = None
+    stock: int | None = None        # KIT_CONSUMED·KIT_SUPPLIED: 그 셀·그 키트의 남은 수량(정수)
+    qty: int | None = None          # KIT_SUPPLIED: 이번에 보충한 수량
     alarm_code: str | None = None   # FAULT
