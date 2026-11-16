@@ -1,9 +1,11 @@
-# 투입 계획 API — 프론트 전달 사항 (T3-11, S01·M10)
+# 투입 계획·발행 이력 프론트 구현 요청서 (T3-11, S01·M10)
 
 - 대상: 투입 계획 화면(`/plans`) 프론트 작업자. 프론트 PR #20 `frontend/src/api/plans.js`·`mappers.js` 기준으로 쓴다.
 - 작성: 2026-11-16, `feat/T3-11-plan-upload-release` 작업 트리 기준.
 - 상세 근거: `docs/api/plans.md`(API 초안), `docs/design/plan-store.md`(저장·목록), `docs/design/plan-release.md`(발행), `docs/design/interface.md` §3.6·§4~§6(계약).
 - 표시: **[계약]** interface.md에 있음, **[PM]** PM 결정, **[제안]** 팀 확인 전(바뀔 수 있음).
+
+2026-11-16에 `feat/T3-24-master-data-admin` HEAD `206a82d`의 `PlanController`·DTO·저장소와 현재 프론트를 다시 대조했다. 아래 제안 표시는 현재 구현에서 채택한 동작이다. `PlansView.vue`, `api/plans.js`, `PlanList.vue`에 업로드·검증·발행·목록 연동이 있으므로 기존 화면을 활용해 아래 완료 항목을 확인하도록 요청한다. 차량별 실제 투입·공정 이력은 [투입 이력 요청서](input-history-frontend.md), 전체 문서 경로는 [프론트 구현 요청 안내](frontend-requests.md)에 있다.
 
 ## 0. 서버 모드 사용 조건
 
@@ -78,11 +80,11 @@
 
 - 빈 줄은 건너뛰지만 번호는 센다. `note` 안의 줄바꿈(따옴표 안)은 한 행으로 센다.
 - 오류 순서: 행 오름차순, 같은 행이면 열 순서.
-- `reason`은 사람이 읽을 문장이다. 화면은 그대로 보여 주고, 문구로 분기하지 않는다(검증기 머지 전이라 문구가 바뀔 수 있다).
+- `reason`은 사람이 읽을 문장이다. 화면은 그대로 보여 주고, 오류 코드와 `field`로 분기한다.
 - 오류 설명 필드 이름은 **`reason`**이다(`message`가 아님). `mapPlanCheck`는 둘 다 받으므로 그대로 둬도 된다.
 - `file` 필드가 아예 없으면 `400 VALIDATION_ERROR`, `errors: [{"field":"file","reason":"..."}]` **[제안]**. `uploadPlan`이 이미 `VALIDATION_ERROR`도 결과로 바꾼다.
 
-**가짜 구현과 다른 점:** 헤더만 있고 데이터가 없는 파일을 가짜는 `row: 2`로 내지만, 서버는 `row: null, field: "file"`이다.
+현재 가짜·서버 구현 모두 헤더만 있는 파일을 `row: null, field: "file"`로 표시한다. 파일 전체 오류를 데이터 행 오류와 함께 처리한다.
 
 ### 2.4 같은 `plan_id`, 다른 파일 `409 CONFLICT` [제안]
 
@@ -91,7 +93,7 @@
 ```
 
 - **발행 여부와 상관없이 409**다. 현재는 계획 ID당 한 버전을 저장하므로 `version`은 `1`이다.
-- 가짜 구현은 이 경우를 400 검증 오류(`row: 2`, `field: plan_id`)로 낸다. 서버 모드에서는 `uploadPlan`이 409를 그대로 던진다 → 화면에서 `message`를 오류 문구로 보여 주면 된다.
+- 현재 가짜·서버 구현 모두 이 경우 `409 CONFLICT`를 던진다. 화면에서 `message`를 오류 문구로 보여 주면 된다.
 
 ## 3. 목록 `GET /api/plans`
 
@@ -106,8 +108,11 @@
 
 - 바깥 `total` = 계획 건수, 항목 `total` = 그 계획의 `qty` 합계. 이름이 같으니 섞지 않는다.
 - 순서: `created_at` 최근 것이 위 **[제안]**. 페이지 나누기 없음.
-- `status`는 **`VALIDATED`, `RELEASED` 두 가지만** 나온다 **[제안]**. 가짜 구현의 `DONE`은 서버에서 나오지 않는다.
-- **진행률(`released`, `done`)은 보내지 않는다 [PM].** `mapPlanItem`은 없으면 `0`으로 채우므로 그대로 두면 `0/total`로 보인다 → 서버 모드에서는 진행률 칸을 숨긴다.
+- 현재 가짜·서버 계획의 `status`는 **`VALIDATED`, `RELEASED` 두 가지**다 **[제안]**.
+- **진행률(`released`, `done`)은 보내지 않는다 [PM].** 현재 `mapPlanItem`은 누락된 값을 `null`로 보존하며 `PlanList.vue`는 값이 있는 경우에만 진행률 열을 표시한다. 이 처리를 유지한다.
+- 올린 시각(`created_at`), 발행 시각(`released_at`), 상태로 계획 업로드·발행 기록을 표시한다. `released_at: null`은 발행 전으로 표시한다.
+- 목록에는 CSV 행별 `planned_start`, `priority`, `note`가 없다. 현재 계획 상세·행 조회 API도 없으므로 행별 내용을 다시 보여 주는 화면은 백엔드 계약이 추가된 뒤 연결한다.
+- 목록 API는 서버 검색·기간 필터·페이지 파라미터를 제공하지 않는다. 받은 목록의 화면 검색·필터를 추가할 경우 해당 범위에서 처리한다.
 
 ## 4. 발행 `POST /api/plans/{plan_id}/releases`
 
@@ -122,6 +127,8 @@
 
 - 서버는 자동으로 다시 보내지 않는다. 다시 시도는 사용자가 버튼으로 한다.
 - 지금 화면의 "발행하지 못했습니다: …" 처리로 503을 보여도 된다. 버튼을 다시 누를 수 있게만 둔다.
+- 발행 `409`를 받으면 목록을 다시 조회해 최신 상태를 표시한다. 이미 발행된 계획은 목록에서 발행 버튼을 숨기거나 비활성화한다.
+- MQTT 메시지 생성과 전송은 백엔드가 수행한다. CSV `planned_start`에는 최초 업로드 KST 날짜를 붙이고, 빈 값은 `null`, `priority`는 보통 `0`·긴급 `1`로 변환해 retained·QoS 1로 발행한다. 프론트는 발행 REST 요청의 결과를 표시한다.
 
 ## 5. 프론트 확인 목록
 
@@ -137,6 +144,14 @@
 - 정상: `docs/design/fixtures/plan/plan-it-ok.csv` (3행, `qty` 합계 4)
 - 실패: `docs/design/fixtures/plan/plan-it-invalid.csv` (오류 7건, 틀린 행 6개, `docs/plan/T3-11-plan-it.md` 1장에 기대 오류 표)
 
-## 7. 미확정 — 바뀌면 이 문서를 고친다
+## 7. 이력 화면 연동과 완료 확인
 
-- **[제안]** 전부: 성공 상태 코드(201/200), 같은 `plan_id` 409 규칙, 행 번호 규칙, `status` 값, `503 MQTT_UNAVAILABLE`, `file` 필드 없음 400.
+- [ ] 정상 CSV 업로드, 빈 파일·헤더·행 검증 오류를 현재 API 응답으로 표시한다.
+- [ ] 같은 파일 재업로드 `200 duplicate:true` 후 기존 계획과 시각을 표시한다.
+- [ ] 같은 계획 ID의 다른 파일 `409`를 화면에 표시한다.
+- [ ] 발행 확인 취소 시 요청을 보내지 않고, 처리 중 중복 클릭을 막는다.
+- [ ] 발행 성공·409 뒤 목록을 재조회한다. 503·501은 성공으로 표시하지 않고 서버 `message`를 안내한다.
+- [ ] 업로드·발행 시각과 상태를 표시하며, 누락된 진행률을 `null`로 유지한다.
+- [ ] 실제 투입된 차량은 차량 조회 응답의 `registered_at`, `plan_id`, `plan_seq`로 표시한다. [투입 이력 요청서](input-history-frontend.md)
+
+이번 문서 정리에서는 백엔드 API를 실행하지 못함. API 동작은 현재 컨트롤러·DTO·서비스·기존 테스트 코드를 대조했다.
