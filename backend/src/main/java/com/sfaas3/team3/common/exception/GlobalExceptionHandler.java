@@ -1,6 +1,11 @@
 package com.sfaas3.team3.common.exception;
 
+import com.sfaas3.team3.common.exception.ErrorResponse.Detail;
 import com.sfaas3.team3.common.exception.ErrorResponse.ErrorDetail;
+import com.sfaas3.team3.plan.service.PlanAlreadyReleasedException;
+import com.sfaas3.team3.plan.service.PlanConflictException;
+import com.sfaas3.team3.plan.service.PlanInvalidException;
+import com.sfaas3.team3.plan.service.PlanPublishFailedException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +37,26 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
         return respond(e.errorCode(), e.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(RequestValidationException.class)
+    public ResponseEntity<ErrorResponse> handleRequestValidation(RequestValidationException e) {
+        return respond(ErrorCode.VALIDATION_ERROR, null, List.of(e.detail()));
+    }
+
+    @ExceptionHandler(PlanInvalidException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidPlan(PlanInvalidException e) {
+        return respond(ErrorCode.PLAN_INVALID, e.getMessage(), e.errors());
+    }
+
+    @ExceptionHandler({PlanAlreadyReleasedException.class, PlanConflictException.class})
+    public ResponseEntity<ErrorResponse> handlePlanConflict(RuntimeException e) {
+        return respond(ErrorCode.CONFLICT, e.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(PlanPublishFailedException.class)
+    public ResponseEntity<ErrorResponse> handlePlanPublishFailure(PlanPublishFailedException e) {
+        return respond(ErrorCode.MQTT_UNAVAILABLE, e.getMessage(), List.of());
     }
 
     /** 요청 본문(@Valid) 검증 실패. 필드마다 첫 번째 이유 하나, 필드 이름은 요청 JSON 이름(snake_case). */
@@ -101,12 +126,14 @@ public class GlobalExceptionHandler {
 
     static HttpStatus statusOf(ErrorCode code) {
         return switch (code) {
-            case VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
+            case VALIDATION_ERROR, PLAN_INVALID -> HttpStatus.BAD_REQUEST;
             case INVALID_CREDENTIALS, ACCOUNT_DEACTIVATED, UNAUTHENTICATED -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN, ADMIN_OPERATION_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
-            case USER_ALREADY_EXISTS, ADMIN_ALREADY_LOGGED_IN -> HttpStatus.CONFLICT;
+            case USER_ALREADY_EXISTS, ADMIN_ALREADY_LOGGED_IN, CONFLICT -> HttpStatus.CONFLICT;
             case USER_NOT_FOUND, NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
+            case NOT_IMPLEMENTED -> HttpStatus.NOT_IMPLEMENTED;
+            case MQTT_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }
@@ -116,7 +143,7 @@ public class GlobalExceptionHandler {
         return name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT);
     }
 
-    private static ResponseEntity<ErrorResponse> respond(ErrorCode code, String message, List<ErrorDetail> errors) {
+    private static ResponseEntity<ErrorResponse> respond(ErrorCode code, String message, List<? extends Detail> errors) {
         HttpStatus status = statusOf(code);
         return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), code, message, errors));
     }

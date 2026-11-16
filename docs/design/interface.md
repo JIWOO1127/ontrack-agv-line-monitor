@@ -177,6 +177,12 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 
 **투입 계획 검증 규칙 (POST /api/plans)**
 
+- 입력은 multipart `file`의 CSV다. Excel 파일 업로드는 이번 범위에서 제외한다.
+- CSV `planned_start`는 실제로 존재하는 `HH:mm:ss` 시각(예: `09:00:00`) 또는 빈 값만 허용한다. 날짜·시간대가 포함된 값, 초가 없는 값, `24:00:00` 같은 잘못된 시각은 행 오류다.
+- CSV `priority`는 `보통`, `긴급`만 허용한다. 빈 값과 다른 값은 행 오류다.
+- MQTT 변환: 저장된 최초 업로드 시각을 KST로 변환한 날짜에 `planned_start` 시각을 붙여 `2026-11-16T09:00:00+09:00`처럼 보낸다. 빈 값은 JSON `null`이다. 발행일이 다음 날이거나 같은 파일을 중복 업로드해도 최초 업로드 날짜를 유지한다.
+- MQTT `priority`는 `보통` → `0`, `긴급` → `1`로 변환한 JSON 숫자다. §3.6 본문 형식으로 `ontrack/v1/plan/released`에 retained, QoS 1로 발행한다.
+- 읽을 수 있는 모든 행을 끝까지 검사한다. 오류는 `400 PLAN_INVALID`의 `errors[{row, field, reason}]`에 모두 담고, 하나라도 있으면 계획을 저장하지 않는다(§6).
 - CSV 열: `plan_id, seq, spec, qty, planned_start, priority, note` (기준정보 투입 계획 시트와 같음).
 - `spec`은 기준정보 사양 시트에 있어야 한다.
 - `qty`는 1 이상 정수, `seq`는 겹치지 않아야 한다.

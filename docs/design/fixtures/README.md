@@ -9,6 +9,8 @@
 | `vehicle-event-body-registered.json` | `ontrack/v1/vehicle/event` | 3.5 |
 | `vehicle-event-step.json` | `ontrack/v1/vehicle/event` | 3.5 |
 | `agv-state.json` | `uagv/v2/ontrack/{agv_id}/state` | 3.9 (VDA 5050 2.1.0) |
+| `plan/plan-it-ok.csv`, `plan/plan-it-invalid.csv` | `POST /api/plans` 입력 (T3-11 통합 시험) | 4 |
+| `plan/plan-released-it.example.json` | `ontrack/v1/plan/released` (정상 CSV를 발행한 실제 메시지) | 3.6 |
 
 ## 누가 쓰나
 - 재생기(`tools/replay/`): 이 파일을 바탕으로 값을 바꿔 MQTT로 보낸다.
