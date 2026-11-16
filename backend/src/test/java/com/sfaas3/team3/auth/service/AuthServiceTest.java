@@ -43,8 +43,8 @@ class AuthServiceTest {
     void setUp() {
         repository = new InMemoryUserRepository();
         admin = repository.seed("00000001", encoder.encode("admin1234"), "관리자", Role.ADMIN, true);
-        user = repository.seed("12345678", encoder.encode("user1234"), "홍길동", Role.USER, true);
-        inactive = repository.seed("22222222", encoder.encode("user1234"), "퇴사자", Role.USER, false);
+        user = repository.seed("12345678", encoder.encode("user1234"), "홍길동", Role.OPERATOR, true);
+        inactive = repository.seed("22222222", encoder.encode("user1234"), "퇴사자", Role.OPERATOR, false);
         service = new AuthService(repository, encoder);
         matchesCalls.set(0);
     }
@@ -66,7 +66,7 @@ class AuthServiceTest {
         LoginUser result = service.authenticate("12345678", "user1234");
         service.recordLogin(result.id());
 
-        assertThat(result.role()).isEqualTo(Role.USER);
+        assertThat(result.role()).isEqualTo(Role.OPERATOR);
         assertThat(repository.findByEmployeeNo("12345678").orElseThrow().lastLoginAt()).isNotNull();
     }
 

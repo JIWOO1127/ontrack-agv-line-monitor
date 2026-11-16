@@ -40,9 +40,9 @@ class ApiRoutesTest {
                 "POST /api/auth/login",
                 "GET /api/auth/me",
                 "GET /api/auth/events",
-                "GET /api/admin/users",
-                "POST /api/admin/users",
-                "PATCH /api/admin/users/{employeeNo}/active");
+                "GET /api/users",
+                "POST /api/users",
+                "PATCH /api/users/{employeeNo}");
     }
 
     @Test

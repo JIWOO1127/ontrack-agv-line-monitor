@@ -150,13 +150,13 @@ class UserPostgresIntegrationTest {
     }
 
     MockHttpServletResponse createUser(Client admin, String employeeNo, String name, String password) throws Exception {
-        return admin.perform(post("/api/admin/users").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"employeeNo\":\"" + employeeNo + "\",\"name\":\"" + name + "\",\"password\":\"" + password + "\"}"))
+        return admin.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"employee_no\":\"" + employeeNo + "\",\"name\":\"" + name + "\",\"password\":\"" + password + "\"}"))
                 .getResponse();
     }
 
     MockHttpServletResponse setActive(Client admin, String employeeNo, boolean active) throws Exception {
-        return admin.perform(patch("/api/admin/users/" + employeeNo + "/active").contentType(MediaType.APPLICATION_JSON)
+        return admin.perform(patch("/api/users/" + employeeNo).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"active\":" + active + "}")).getResponse();
     }
 
@@ -198,7 +198,10 @@ class UserPostgresIntegrationTest {
         MockHttpServletResponse unknown = client().login("99999999", "wrong1234").getResponse();
         assertThat(wrong.getStatus()).isEqualTo(401);
         assertThat(unknown.getStatus()).isEqualTo(401);
-        assertThat(wrong.getContentAsString()).isEqualTo(unknown.getContentAsString()).contains("INVALID_CREDENTIALS");
+        // 응답 시각(ts)만 다르고 나머지는 같다.
+        assertThat(wrong.getContentAsString().replaceAll("\"ts\":\"[^\"]*\"", ""))
+                .isEqualTo(unknown.getContentAsString().replaceAll("\"ts\":\"[^\"]*\"", ""))
+                .contains("INVALID_CREDENTIALS");
     }
 
     @Test
@@ -209,7 +212,7 @@ class UserPostgresIntegrationTest {
 
         Map<String, Object> user = row("00012345");
         long adminId = (Long) row(ADMIN_NO).get("id");
-        assertThat(user.get("role")).isEqualTo("USER");
+        assertThat(user.get("role")).isEqualTo("OPERATOR");
         assertThat(user.get("active")).isEqualTo(true);
         assertThat(user.get("name")).isEqualTo("홍길동");
         assertThat(user.get("created_by")).isEqualTo(adminId);
@@ -276,7 +279,7 @@ class UserPostgresIntegrationTest {
 
         // 커밋: 두 세션 모두 401, 재활성화해도 기존 세션은 돌아오지 않고 새 로그인만 된다.
         assertThat(setActive(admin, "00050001", false).getStatus()).isEqualTo(200);
-        assertThat(first.perform(get("/api/auth/me")).getResponse().getContentAsString()).contains("UNAUTHORIZED");
+        assertThat(first.perform(get("/api/auth/me")).getResponse().getContentAsString()).contains("UNAUTHENTICATED");
         assertThat(setActive(admin, "00050001", true).getStatus()).isEqualTo(200);
         assertThat(second.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(401);
         assertThat(client().login("00050001", "user1234").getResponse().getStatus()).isEqualTo(200);
@@ -293,24 +296,24 @@ class UserPostgresIntegrationTest {
         assertThat(setActive(admin, "00090002", false).getStatus()).isEqualTo(200);
         assertThat(client().login("00090003", "user1234").getResponse().getStatus()).isEqualTo(200);
 
-        MockHttpServletResponse response = admin.perform(get("/api/admin/users").param("size", "100")).getResponse();
+        MockHttpServletResponse response = admin.perform(get("/api/users").param("size", "100")).getResponse();
 
         assertThat(response.getStatus()).isEqualTo(200);
         String body = response.getContentAsString();
-        List<String> all = JsonPath.read(body, "$.items[*].employeeNo");
+        List<String> all = JsonPath.read(body, "$.items[*].employee_no");
         assertThat(all).doesNotContain(ADMIN_NO).isSorted();
         assertThat(all.stream().filter(no -> no.startsWith("0009")).toList())
                 .containsExactly("00090001", "00090002", "00090003");
-        long userCount = jdbc.queryForObject("SELECT count(*) FROM users WHERE role = 'USER'", Long.class);
-        assertThat(JsonPath.<Integer>read(body, "$.totalElements").longValue()).isEqualTo(userCount);
+        long userCount = jdbc.queryForObject("SELECT count(*) FROM users WHERE role = 'OPERATOR'", Long.class);
+        assertThat(JsonPath.<Integer>read(body, "$.total").longValue()).isEqualTo(userCount);
 
-        List<Map<String, Object>> mine = JsonPath.read(body, "$.items[?(@.employeeNo =~ /0009.*/)]");
+        List<Map<String, Object>> mine = JsonPath.read(body, "$.items[?(@.employee_no =~ /0009.*/)]");
         assertThat(mine).extracting(m -> m.get("active")).containsExactly(true, false, true);
-        assertThat(mine.get(0).get("lastLoginAt")).isNull();
-        assertThat(OffsetDateTime.parse((String) mine.get(2).get("lastLoginAt"))).isNotNull();
-        assertThat(OffsetDateTime.parse((String) mine.get(0).get("createdAt"))).isNotNull();
+        assertThat(mine.get(0).get("last_login_at")).isNull();
+        assertThat(OffsetDateTime.parse((String) mine.get(2).get("last_login_at"))).isNotNull();
+        assertThat(OffsetDateTime.parse((String) mine.get(0).get("created_at"))).isNotNull();
 
-        MockHttpServletResponse invalid = admin.perform(get("/api/admin/users").param("page", "-1")).getResponse();
+        MockHttpServletResponse invalid = admin.perform(get("/api/users").param("page", "-1")).getResponse();
         assertThat(invalid.getStatus()).isEqualTo(400);
         assertThat(invalid.getContentAsString()).contains("VALIDATION_ERROR");
     }
@@ -332,12 +335,12 @@ class UserPostgresIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("UPDATE users SET active = false WHERE employee_no = ?", ADMIN_NO))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_users_admin_active");
         // 사번 형식, 역할 값
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) VALUES ('1234', ?, 'x', 'USER')", hash))
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) VALUES ('1234', ?, 'x', 'OPERATOR')", hash))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_users_employee_no");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) VALUES ('00040001', ?, 'x', 'MANAGER')", hash))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_users_role");
         // 앞자리 0 보존
-        jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) VALUES ('00040002', ?, 'x', 'USER')", hash);
+        jdbc.update("INSERT INTO users (employee_no, password_hash, name, role) VALUES ('00040002', ?, 'x', 'OPERATOR')", hash);
         assertThat(row("00040002").get("employee_no")).isEqualTo("00040002");
     }
 }

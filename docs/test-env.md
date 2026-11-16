@@ -19,7 +19,7 @@
 # 1) PostgreSQL 통합 테스트 — 명령 하나
 docker compose -f compose.test.yml run --rm it
 
-# 2) 실제 로그인·USER 발급 확인
+# 2) 실제 로그인·OPERATOR 발급 확인
 #    .env에 TEST_ADMIN_EMPLOYEE_NO / TEST_ADMIN_NAME / TEST_ADMIN_PASSWORD 를 쓴다(세 값 모두, 기본 비밀번호 없음)
 docker compose -f compose.test.yml up -d --build test-backend    # http://localhost:18080
 
@@ -40,9 +40,9 @@ B=http://localhost:18080; J=$(mktemp)
 curl -s -c $J $B/api/auth/csrf > /dev/null
 T() { awk '$6=="XSRF-TOKEN"{v=$7} END{print v}' $J; }
 curl -s -b $J -c $J -H "X-XSRF-TOKEN: $(T)" -H 'Content-Type: application/json' \
-  -d '{"employeeNo":"<TEST_ADMIN_EMPLOYEE_NO>","password":"<TEST_ADMIN_PASSWORD>"}' $B/api/auth/login
+  -d '{"employee_no":"<TEST_ADMIN_EMPLOYEE_NO>","password":"<TEST_ADMIN_PASSWORD>"}' $B/api/auth/login
 curl -s -b $J -c $J -H "X-XSRF-TOKEN: $(T)" -H 'Content-Type: application/json' \
-  -d '{"employeeNo":"00012345","name":"Hong","password":"user1234"}' $B/api/admin/users     # 201
+  -d '{"employee_no":"00012345","name":"Hong","password":"user1234"}' $B/api/users     # 201
 ```
 
 화면으로 보려면 목업 프론트를 이 백엔드에 붙인다: `cd mockup && API_PROXY_TARGET=http://localhost:18080 npm run dev`
@@ -57,7 +57,7 @@ curl -s -b $J -c $J -H "X-XSRF-TOKEN: $(T)" -H 'Content-Type: application/json' 
 
 - `run --rm it`: `UserPostgresIntegrationTest` 9개 통과(BUILD SUCCESSFUL, 약 1분 25초).
 - `test-db` 시작 시 `public.users`와 `uq_users_single_admin` 자동 생성 확인.
-- `test-backend` + `TEST_ADMIN_*`: 최초 ADMIN 생성(로그에 사번 끝 2자리만), curl 21단계 흐름(로그인·CSRF·세션 ID 변경·USER 발급·중복 409·
+- `test-backend` + `TEST_ADMIN_*`: 최초 ADMIN 생성(로그에 사번 끝 2자리만), curl 21단계 흐름(로그인·CSRF·세션 ID 변경·OPERATOR 발급·중복 409·
   비활성 로그인 차단·로그아웃) 기대대로. DB에는 BCrypt 해시만 저장, 로그에 비밀번호·사번 전체 없음.
 - `down -v` 후 다시 시작: users 0행.
 - 전후 비교: 개발 DB 컨테이너는 재시작되지 않았고, 볼륨 목록은 실행 전과 같다. 개발 DB에는 여전히 users 테이블이 없다(DDL 미적용).

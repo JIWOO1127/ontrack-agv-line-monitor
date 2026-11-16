@@ -105,7 +105,7 @@ class AdminBootstrapServiceTest {
 
     @Test
     void bootstrap_사번이_이미_USER로_있으면_시작을_거부() {
-        repository.seed(EMPLOYEE_NO, encoder.encode("user1234"), "직원", Role.USER, true);
+        repository.seed(EMPLOYEE_NO, encoder.encode("user1234"), "직원", Role.OPERATOR, true);
 
         assertThatThrownBy(() -> service.bootstrap(EMPLOYEE_NO, "관리자", PASSWORD))
                 .isInstanceOf(IllegalStateException.class);

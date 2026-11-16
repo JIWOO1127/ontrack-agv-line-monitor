@@ -1,6 +1,9 @@
 package com.sfaas3.team3.common.exception;
 
-import java.util.stream.Collectors;
+import com.sfaas3.team3.common.exception.ErrorResponse.ErrorDetail;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
@@ -17,9 +20,9 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Controller·Service 예외를 하나의 ErrorResponse 형식으로 바꾼다 (AGENTS.md §5).
+ * Controller·Service 예외를 하나의 ErrorResponse 형식으로 바꾼다 (interface.md §6, AGENTS.md §5).
  * 응답에는 입력값(rejected value), SQL, 스택 트레이스를 넣지 않는다.
- * Security 필터의 401·403은 SecurityConfig가 같은 형식으로 쓴다.
+ * Security 필터의 401·403은 SecurityConfig가 같은 형식(ErrorResponse.of)으로 쓴다.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -28,39 +31,46 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        return respond(e.errorCode(), e.getMessage());
+        return respond(e.errorCode(), e.getMessage(), List.of());
     }
 
+    /** 요청 본문(@Valid) 검증 실패. 필드마다 첫 번째 이유 하나, 필드 이름은 요청 JSON 이름(snake_case). */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleBodyValidation(MethodArgumentNotValidException e) {
-        String message = e.getBindingResult().getFieldErrors().stream()
+        List<ErrorDetail> errors = new ArrayList<>();
+        e.getBindingResult().getFieldErrors().stream()
                 .map(FieldError::getField)
                 .distinct()
                 .sorted()
-                .map(field -> field + ": " + e.getBindingResult().getFieldErrors(field).getFirst().getDefaultMessage())
-                .collect(Collectors.joining(", "));
-        return respond(ErrorCode.VALIDATION_ERROR, message.isEmpty() ? null : message);
+                .forEach(field -> errors.add(new ErrorDetail(snakeCase(field),
+                        e.getBindingResult().getFieldErrors(field).getFirst().getDefaultMessage())));
+        return respond(ErrorCode.VALIDATION_ERROR, null, errors);
     }
 
+    /** 경로 변수·쿼리 파라미터(@Pattern, @Min 등) 검증 실패. */
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleParameterValidation(HandlerMethodValidationException e) {
-        String message = e.getAllErrors().stream()
-                .map(MessageSourceResolvable::getDefaultMessage)
-                .distinct()
-                .sorted()
-                .collect(Collectors.joining(", "));
-        return respond(ErrorCode.VALIDATION_ERROR, message.isEmpty() ? null : message);
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
-        return respond(ErrorCode.VALIDATION_ERROR, "요청 본문(JSON)을 읽을 수 없습니다.");
+        List<ErrorDetail> errors = new ArrayList<>();
+        e.getParameterValidationResults().stream()
+                .sorted(Comparator.comparing(r -> String.valueOf(r.getMethodParameter().getParameterName())))
+                .forEach(result -> result.getResolvableErrors().stream()
+                        .map(MessageSourceResolvable::getDefaultMessage)
+                        .findFirst()
+                        .ifPresent(reason -> errors.add(new ErrorDetail(
+                                snakeCase(String.valueOf(result.getMethodParameter().getParameterName())), reason))));
+        return respond(ErrorCode.VALIDATION_ERROR, null, errors);
     }
 
     /** 쿼리 파라미터 타입 오류(예: page=abc, int 범위를 넘는 값). 입력값은 응답에 넣지 않는다. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
-        return respond(ErrorCode.VALIDATION_ERROR, e.getName() + ": 형식이 올바르지 않습니다.");
+        return respond(ErrorCode.VALIDATION_ERROR, null,
+                List.of(new ErrorDetail(snakeCase(e.getName()), "형식이 올바르지 않습니다.")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
+        return respond(ErrorCode.VALIDATION_ERROR, "요청 본문(JSON)을 읽을 수 없습니다.", List.of());
     }
 
     /**
@@ -82,17 +92,17 @@ public class GlobalExceptionHandler {
                 case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
                 default -> status.is4xxClientError() ? ErrorCode.VALIDATION_ERROR : ErrorCode.INTERNAL_ERROR;
             };
-            return ResponseEntity.status(status).body(new ErrorResponse(code.name(), code.defaultMessage()));
+            return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), code));
         }
         // 예상하지 못한 오류: 서버 로그에만 남기고 응답은 일반 문구.
         log.error("처리하지 못한 오류", e);
-        return respond(ErrorCode.INTERNAL_ERROR, null);
+        return respond(ErrorCode.INTERNAL_ERROR, null, List.of());
     }
 
     static HttpStatus statusOf(ErrorCode code) {
         return switch (code) {
             case VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
-            case INVALID_CREDENTIALS, ACCOUNT_DEACTIVATED, UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
+            case INVALID_CREDENTIALS, ACCOUNT_DEACTIVATED, UNAUTHENTICATED -> HttpStatus.UNAUTHORIZED;
             case FORBIDDEN, ADMIN_OPERATION_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
             case USER_ALREADY_EXISTS, ADMIN_ALREADY_LOGGED_IN -> HttpStatus.CONFLICT;
             case USER_NOT_FOUND, NOT_FOUND -> HttpStatus.NOT_FOUND;
@@ -101,8 +111,13 @@ public class GlobalExceptionHandler {
         };
     }
 
-    private static ResponseEntity<ErrorResponse> respond(ErrorCode code, String message) {
-        return ResponseEntity.status(statusOf(code))
-                .body(new ErrorResponse(code.name(), message == null ? code.defaultMessage() : message));
+    /** employeeNo → employee_no. 요청 DTO는 snake_case JSON(@JsonNaming)이라 오류 필드 이름도 맞춘다. */
+    static String snakeCase(String name) {
+        return name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static ResponseEntity<ErrorResponse> respond(ErrorCode code, String message, List<ErrorDetail> errors) {
+        HttpStatus status = statusOf(code);
+        return ResponseEntity.status(status).body(ErrorResponse.of(status.value(), code, message, errors));
     }
 }

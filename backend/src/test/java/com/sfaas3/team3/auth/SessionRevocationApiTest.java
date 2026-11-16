@@ -80,8 +80,8 @@ class SessionRevocationApiTest {
         mvc = ApiTestSupport.mockMvc(context);
         repository.clear();
         admin = repository.seed(ADMIN_NO, passwordEncoder.encode("admin1234"), "관리자", Role.ADMIN, true);
-        userA = repository.seed(A_NO, passwordEncoder.encode(PASSWORD), "사용자A", Role.USER, true);
-        repository.seed(B_NO, passwordEncoder.encode(PASSWORD), "사용자B", Role.USER, true);
+        userA = repository.seed(A_NO, passwordEncoder.encode(PASSWORD), "사용자A", Role.OPERATOR, true);
+        repository.seed(B_NO, passwordEncoder.encode(PASSWORD), "사용자B", Role.OPERATOR, true);
         adminClient = loggedIn(ADMIN_NO, "admin1234");
         executor = Executors.newFixedThreadPool(4);
     }
@@ -95,7 +95,7 @@ class SessionRevocationApiTest {
     // ---- 기존 세션 회수 ----
 
     @Test
-    void 비활성화하면_A의_두_세션_모두_me가_401_UNAUTHORIZED() throws Exception {
+    void 비활성화하면_A의_두_세션_모두_me가_401_UNAUTHENTICATED() throws Exception {
         Client a1 = loggedIn(A_NO, PASSWORD);
         Client a2 = loggedIn(A_NO, PASSWORD);
         assertThat(me(a1).getStatus()).isEqualTo(200);
@@ -126,7 +126,7 @@ class SessionRevocationApiTest {
 
         assertUnauthorized(me(a));
         assertThat(me(b).getStatus()).isEqualTo(200);
-        assertThat(JsonPath.<String>read(me(b).getContentAsString(), "$.employeeNo")).isEqualTo(B_NO);
+        assertThat(JsonPath.<String>read(me(b).getContentAsString(), "$.employee_no")).isEqualTo(B_NO);
         assertThat(me(adminClient).getStatus()).isEqualTo(200);
         // 관리자는 다른 작업을 계속할 수 있다(CSRF 토큰도 그대로 유효).
         assertThat(changeActive(B_NO, true).getStatus()).isEqualTo(200);
@@ -312,7 +312,7 @@ class SessionRevocationApiTest {
 
     MockHttpServletResponse changeActive(String employeeNo, boolean active) throws Exception {
         synchronized (adminClient) {
-            return adminClient.perform(patch("/api/admin/users/" + employeeNo + "/active")
+            return adminClient.perform(patch("/api/users/" + employeeNo)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"active\":" + active + "}")).getResponse();
         }
     }
@@ -327,7 +327,7 @@ class SessionRevocationApiTest {
 
     static void assertUnauthorized(MockHttpServletResponse response) throws Exception {
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(code(response)).isEqualTo("UNAUTHORIZED");
+        assertThat(code(response)).isEqualTo("UNAUTHENTICATED");
     }
 
     static String code(MockHttpServletResponse response) throws Exception {

@@ -23,6 +23,6 @@ public interface UserRepository {
 
     void updateLastLoginAt(long id);
 
-    /** role이 USER인 행만 바꾼다. 대상이 없거나 ADMIN이면 빈 값. */
-    Optional<User> updateActiveOfUserRole(long id, boolean active, long updatedBy);
+    /** role이 OPERATOR인 행만 바꾼다. 대상이 없거나 ADMIN이면 빈 값. */
+    Optional<User> updateActiveOfOperator(long id, boolean active, long updatedBy);
 }

@@ -169,7 +169,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
 | POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
 | GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes` 등) | OPERATOR |
-| GET, POST, PATCH | `/api/users`, `/api/users/{id}` | 사용자 목록·생성·역할 변경 | ADMIN |
+| GET, POST, PATCH | `/api/users`, `/api/users/{employee_no}` | 관제 요원 목록(`?page=&size=`)·생성·활성 상태 변경(역할 변경 없음: ADMIN 1명). 상세 `docs/api/auth.md` | ADMIN |
 | GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
 
 **투입 계획 검증 규칙 (POST /api/plans)**
@@ -245,7 +245,7 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 
 ## 6. 오류 응답과 미정 사항
 
-REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보낸다 (AGENTS.md §5). `errors`는 입력 검증에서만 채운다. 로그인 작업(`{code, message}`)과 이 형식을 하나로 맞춘다: 로그인 오류도 이 형식으로 보내고, 로그인 쪽 코드를 아래 표에 더했다(11/16, 조성원 확인 필요).
+REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보낸다 (AGENTS.md §5). Spring Security가 직접 보내는 401·403도 같은 형식이다. `errors`는 입력 검증에서만 채우고 그 밖에는 `[]`다. 입력 검증 항목은 `{"field","reason"}`, 파일 행 검증(투입 계획 등)은 `row`를 더한다. 로그인 오류도 이 형식으로 보낸다(T3-6에서 맞춤).
 
 ```json
 {"status":400,"code":"PLAN_INVALID","message":"투입 계획에 틀린 행이 2개 있습니다","errors":[{"row":3,"field":"spec","reason":"없는 사양 S9"}],"ts":"2026-11-16T10:15:30+09:00"}
@@ -260,15 +260,19 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 | `MASTER_DATA_INVALID` | 400 | 기준정보 검증 실패 (없는 노드를 가리키는 간선 등) |
 | `CONFLICT` | 409 | 이미 발행된 계획 재발행, 완료된 task 재배정 |
 | `VALIDATION_ERROR` | 400 | 요청 값 형식 오류 (사번 형식, 비밀번호 규칙 등) |
-| `INVALID_CREDENTIALS` | 401 | 로그인 실패. 없는 사번·틀린 비밀번호·비활성 사용자를 구분하지 않는다 |
+| `INVALID_CREDENTIALS` | 401 | 로그인 실패. 없는 사번·틀린 비밀번호를 구분하지 않는다(비활성 계정이어도 비밀번호가 틀리면 이것) |
+| `ACCOUNT_DEACTIVATED` | 401 | 사번·비밀번호는 맞지만 비활성 계정. 비밀번호를 통과한 요청에만 알려 준다 (T3-6 추가, 팀 확인 필요) |
+| `ADMIN_ALREADY_LOGGED_IN` | 409 | ADMIN이 다른 브라우저에서 이미 로그인 중(ADMIN 활성 세션 1개) (T3-6 추가, 팀 확인 필요) |
+| `USER_NOT_FOUND` | 404 | 없는 사번으로 사용자 변경 |
 | `USER_ALREADY_EXISTS` | 409 | 이미 있는 사번으로 계정 생성 |
 | `ADMIN_OPERATION_NOT_ALLOWED` | 403 | 관리자 계정 비활성화 등 허용하지 않는 관리 작업 |
 
 **미정·확인 필요**
 
-- [ ] T3-6 브랜치의 `Role`은 `ADMIN`/`USER`다. 11/16 결정으로 역할은 2개이므로 `USER`를 `OPERATOR`로 이름만 바꾼다 (조성원).
-- [ ] 사용자 관리 URL이 다르다: 이 문서는 `/api/users`, 로그인 작업은 `/api/admin/users`와 `PATCH .../active`. 하나로 맞춘다 (조성원).
-- [ ] 401 코드 이름: 이 문서 `UNAUTHENTICATED`, 로그인 작업 `UNAUTHORIZED`. 하나로 맞춘다 (조성원).
+- [x] T3-6 `Role`의 `USER`를 `OPERATOR`로 바꿨다(코드·DB 값·문서). 기존 DB 변환은 `docs/design/users-schema.md`.
+- [x] 사용자 관리 URL을 `/api/users`로 맞췄다(`/api/admin/users`·`PATCH .../active` 없앰). `{id}`는 사번, PATCH 본문은 `{"active":bool}`.
+- [x] 401 코드 이름을 `UNAUTHENTICATED`로 맞췄다.
+- [ ] REST JSON도 snake_case(§1)로 맞췄다(T3-6). 화면(mockup)의 로그인·사용자 관리 호출은 아직 camelCase·옛 경로라 프론트 작업에서 바꿔야 한다.
 - [ ] AGV 게이트웨이(Node-RED)가 VDA 5050 메시지를 그대로 중계만 할지, OnTrack용으로 바꿔 다시 보낼지 정해야 한다. 이 문서는 중계만 한다고 보고 OnTrack이 `uagv/.../state`를 직접 구독한다.
 - [ ] OPC UA 노드 이름은 기준정보 태그 시트(`OnTrackFactory/...`)를 따른다. 시뮬레이터와 설비 DAS 담당자가 같은 시트를 보는지 확인한다.
 - [ ] `line/{zone_id}/status` 토픽은 이 문서에서 새로 넣었다. 테스트 데이터 문서의 토픽 표에도 더한다.

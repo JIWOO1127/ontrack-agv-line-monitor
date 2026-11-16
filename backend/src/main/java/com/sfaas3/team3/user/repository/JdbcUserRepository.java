@@ -72,10 +72,10 @@ public class JdbcUserRepository implements UserRepository {
     }
 
     @Override
-    public Optional<User> updateActiveOfUserRole(long id, boolean active, long updatedBy) {
+    public Optional<User> updateActiveOfOperator(long id, boolean active, long updatedBy) {
         return jdbcTemplate.query("UPDATE users SET active = ?, updated_by = ?, updated_at = now() "
-                        + "WHERE id = ? AND role = 'USER' RETURNING " + COLUMNS,
-                USER_ROW_MAPPER, active, updatedBy, id).stream().findFirst();
+                        + "WHERE id = ? AND role = ? RETURNING " + COLUMNS,
+                USER_ROW_MAPPER, active, updatedBy, id, Role.OPERATOR.name()).stream().findFirst();
     }
 
     private static User mapRow(ResultSet rs, int rowNum) throws SQLException {

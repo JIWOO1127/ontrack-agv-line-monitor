@@ -107,7 +107,7 @@ public class AuthController {
     @GetMapping("/me")
     public LoginUserResponse me(@AuthenticationPrincipal LoginUser loginUser) {
         if (loginUser == null) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
         return LoginUserResponse.from(loginUser);
     }
@@ -120,7 +120,7 @@ public class AuthController {
     public SseEmitter events(@AuthenticationPrincipal LoginUser loginUser, HttpServletRequest httpRequest) {
         HttpSession session = httpRequest.getSession(false);
         if (loginUser == null || session == null) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
         return sessionEventService.subscribe(loginUser.id(), session.getId());
     }

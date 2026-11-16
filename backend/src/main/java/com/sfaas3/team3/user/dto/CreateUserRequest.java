@@ -1,5 +1,7 @@
 package com.sfaas3.team3.user.dto;
 
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.annotation.JsonNaming;
 import com.sfaas3.team3.user.domain.EmployeeNumber;
 import com.sfaas3.team3.user.domain.PasswordPolicy;
 import jakarta.validation.constraints.NotBlank;
@@ -7,9 +9,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * POST /api/admin/users 요청. role은 받지 않는다(항상 USER).
+ * POST /api/users 요청(JSON은 snake_case: employee_no). role은 받지 않는다(항상 OPERATOR).
  * 요청에 role 같은 다른 필드가 와도 무시된다.
  */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record CreateUserRequest(
         @NotBlank(message = "사번을 입력하세요.")
         @Pattern(regexp = EmployeeNumber.REGEX, message = "사번은 8자리 숫자여야 합니다.")

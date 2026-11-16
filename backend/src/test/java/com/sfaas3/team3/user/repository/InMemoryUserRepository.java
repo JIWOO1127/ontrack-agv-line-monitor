@@ -64,8 +64,8 @@ public class InMemoryUserRepository implements UserRepository {
     }
 
     @Override
-    public Optional<User> updateActiveOfUserRole(long id, boolean active, long updatedBy) {
-        Optional<User> found = findById(id).filter(u -> u.role() == Role.USER);
+    public Optional<User> updateActiveOfOperator(long id, boolean active, long updatedBy) {
+        Optional<User> found = findById(id).filter(u -> u.role() == Role.OPERATOR);
         found.ifPresent(u -> byEmployeeNo.put(u.employeeNo(), new User(u.id(), u.employeeNo(), u.passwordHash(),
                 u.name(), u.role(), active, u.createdBy(), u.createdAt(), updatedBy, OffsetDateTime.now(),
                 u.lastLoginAt())));

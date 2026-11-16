@@ -69,7 +69,7 @@ class AdminSingleSessionApiTest {
         repository.clear();
         // 시퀀스가 계속 증가하므로 테스트마다 ADMIN id가 달라 다른 테스트의 세션과 섞이지 않는다.
         admin = repository.seed(ADMIN_NO, passwordEncoder.encode(ADMIN_PASSWORD), "관리자", Role.ADMIN, true);
-        repository.seed(USER_NO, passwordEncoder.encode(USER_PASSWORD), "홍길동", Role.USER, true);
+        repository.seed(USER_NO, passwordEncoder.encode(USER_PASSWORD), "홍길동", Role.OPERATOR, true);
         executor = Executors.newFixedThreadPool(2);
     }
 
@@ -216,8 +216,8 @@ class AdminSingleSessionApiTest {
     }
 
     MockHttpServletResponse createUser(Client client, String employeeNo) throws Exception {
-        return client.perform(post("/api/admin/users").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"employeeNo\":\"" + employeeNo + "\",\"name\":\"신규\",\"password\":\"user5678\"}"))
+        return client.perform(post("/api/users").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"employee_no\":\"" + employeeNo + "\",\"name\":\"신규\",\"password\":\"user5678\"}"))
                 .getResponse();
     }
 

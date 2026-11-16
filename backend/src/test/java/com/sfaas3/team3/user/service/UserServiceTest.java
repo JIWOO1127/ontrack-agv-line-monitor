@@ -37,7 +37,7 @@ class UserServiceTest {
     @Test
     void 목록은_USER만_사번_순서로_나누고_전체_건수와_페이지_수를_계산한다() {
         for (String no : List.of("00000004", "00000002", "00000003")) {
-            repository.seed(no, encoder.encode("user1234"), "사용자", Role.USER, no.equals("00000003"));
+            repository.seed(no, encoder.encode("user1234"), "사용자", Role.OPERATOR, no.equals("00000003"));
         }
 
         UserService.UserSummaryPage first = service.listUsers(0, 2);
@@ -68,7 +68,7 @@ class UserServiceTest {
     void 일반_사용자_생성_성공_역할은_USER_비밀번호는_BCrypt_createdBy는_ADMIN_id() {
         User created = service.createUser(admin.id(), "12345678", "홍길동", "user1234");
 
-        assertThat(created.role()).isEqualTo(Role.USER);
+        assertThat(created.role()).isEqualTo(Role.OPERATOR);
         assertThat(created.active()).isTrue();
         assertThat(created.createdBy()).isEqualTo(admin.id());
         assertThat(created.passwordHash()).isNotEqualTo("user1234").startsWith("$2");

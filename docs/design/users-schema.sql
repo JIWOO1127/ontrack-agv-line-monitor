@@ -20,7 +20,8 @@ CREATE TABLE users (
     CONSTRAINT uq_users_employee_no UNIQUE (employee_no),
     -- 사번: 정확히 8자리 숫자 문자열(앞자리 0 보존).
     CONSTRAINT ck_users_employee_no CHECK (employee_no ~ '^[0-9]{8}$'),
-    CONSTRAINT ck_users_role CHECK (role IN ('ADMIN', 'USER')),
+    -- 역할 2개(interface.md §5). 예전 값 'USER'는 'OPERATOR'로 바뀌었다(기존 DB 변환: users-schema.md).
+    CONSTRAINT ck_users_role CHECK (role IN ('ADMIN', 'OPERATOR')),
     -- ADMIN은 비활성화할 수 없다(앱 규칙을 DB에서도 한 번 더).
     CONSTRAINT ck_users_admin_active CHECK (role <> 'ADMIN' OR active)
 );

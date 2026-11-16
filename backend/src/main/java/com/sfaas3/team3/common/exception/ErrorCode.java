@@ -8,7 +8,7 @@ public enum ErrorCode {
     VALIDATION_ERROR("요청 값이 올바르지 않습니다."),
     INVALID_CREDENTIALS("사번 또는 비밀번호가 올바르지 않습니다."),
     ACCOUNT_DEACTIVATED("비활성화 된 계정입니다."),
-    UNAUTHORIZED("인증이 필요합니다."),
+    UNAUTHENTICATED("인증이 필요합니다."),
     FORBIDDEN("권한이 없습니다."),
     USER_ALREADY_EXISTS("이미 등록된 사번입니다."),
     ADMIN_ALREADY_LOGGED_IN("이미 다른 브라우저에서 로그인 중입니다. 기존 브라우저에서 로그아웃한 뒤 다시 시도해 주세요."),

@@ -63,7 +63,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/login", "/api/auth/csrf").permitAll()
                         // 오류 응답(/error)이 인증 때문에 401로 바뀌지 않게 한다.
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // 사용자 관리(interface.md §4·§5): ADMIN만. 그 밖의 API는 로그인(OPERATOR 이상)이면 된다.
+                        .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 // Vue는 XSRF-TOKEN 쿠키(또는 /api/auth/csrf 응답 token) 값을 X-XSRF-TOKEN 헤더로 보낸다.
                 // 평문 처리기를 쓰는 이유: spa()의 처리기는 요청 속성 토큰을 XOR로 감싸서,
@@ -76,12 +77,12 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionFixation(fixation -> fixation.changeSessionId())
                         // 여기서는 세션 수를 제한하지 않는다(-1). 목적은 ConcurrentSessionFilter: 관리자가 회수(만료 표시)한
-                        // 세션으로 온 요청은 세션을 없애고(로그아웃 처리) 401 UNAUTHORIZED로 끝낸다.
+                        // 세션으로 온 요청은 세션을 없애고(로그아웃 처리) 401 UNAUTHENTICATED로 끝낸다.
                         // 로그인은 AuthController가 직접 처리하므로 ADMIN 1세션 제한은 AdminSessionGuard가 한다.
                         .maximumSessions(-1)
                         .sessionRegistry(sessionRegistry)
                         .expiredSessionStrategy(event ->
-                                writeError(event.getResponse(), HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED)))
+                                writeError(event.getResponse(), HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED)))
                 // API 서버라 "로그인 후 원래 페이지로 이동"이 필요 없다. 익명 요청마다 세션이 생기는 것도 막는다.
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .formLogin(form -> form.disable())
@@ -103,7 +104,7 @@ public class SecurityConfig {
                         .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, e) ->
-                                writeError(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED))
+                                writeError(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED))
                         .accessDeniedHandler((request, response, e) ->
                                 writeError(response, HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN)));
         return http.build();
@@ -160,6 +161,6 @@ public class SecurityConfig {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        jsonMapper.writeValue(response.getOutputStream(), new ErrorResponse(code.name(), code.defaultMessage()));
+        jsonMapper.writeValue(response.getOutputStream(), ErrorResponse.of(status.value(), code));
     }
 }

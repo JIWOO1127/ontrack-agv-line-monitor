@@ -44,8 +44,8 @@ class AuthApiTest {
         mvc = ApiTestSupport.mockMvc(context);
         repository.clear();
         repository.seed("00000001", passwordEncoder.encode("admin1234"), "관리자", Role.ADMIN, true);
-        repository.seed("12345678", passwordEncoder.encode("user1234"), "홍길동", Role.USER, true);
-        repository.seed("22222222", passwordEncoder.encode("user1234"), "퇴사자", Role.USER, false);
+        repository.seed("12345678", passwordEncoder.encode("user1234"), "홍길동", Role.OPERATOR, true);
+        repository.seed("22222222", passwordEncoder.encode("user1234"), "퇴사자", Role.OPERATOR, false);
     }
 
     // ---- CSRF ----
@@ -56,9 +56,9 @@ class AuthApiTest {
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         Map<String, Object> body = json(result);
-        assertThat(body).containsOnlyKeys("headerName", "parameterName", "token");
-        assertThat(body.get("headerName")).isEqualTo("X-XSRF-TOKEN");
-        assertThat(body.get("parameterName")).isEqualTo("_csrf");
+        assertThat(body).containsOnlyKeys("header_name", "parameter_name", "token");
+        assertThat(body.get("header_name")).isEqualTo("X-XSRF-TOKEN");
+        assertThat(body.get("parameter_name")).isEqualTo("_csrf");
         assertThat(ApiTestSupport.lastCookie(result, "XSRF-TOKEN").getValue()).isEqualTo(body.get("token"));
     }
 
@@ -67,7 +67,7 @@ class AuthApiTest {
         Client client = new Client(mvc);
         MockHttpServletResponse login = client.performWithoutCsrf(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"employeeNo\":\"00000001\",\"password\":\"admin1234\"}")).getResponse();
+                .content("{\"employee_no\":\"00000001\",\"password\":\"admin1234\"}")).getResponse();
         assertThat(login.getStatus()).isEqualTo(403);
         assertThat(json(login).get("code")).isEqualTo("FORBIDDEN");
 
@@ -86,7 +86,7 @@ class AuthApiTest {
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         assertThat(json(result)).containsExactlyInAnyOrderEntriesOf(
-                Map.of("employeeNo", "00000001", "name", "관리자", "role", "ADMIN"));
+                Map.of("employee_no", "00000001", "name", "관리자", "role", "ADMIN"));
         assertNoPasswordFields(result);
         assertThat(repository.findByEmployeeNo("00000001").orElseThrow().lastLoginAt()).isNotNull();
     }
@@ -97,7 +97,7 @@ class AuthApiTest {
 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         assertThat(json(result)).containsExactlyInAnyOrderEntriesOf(
-                Map.of("employeeNo", "12345678", "name", "홍길동", "role", "USER"));
+                Map.of("employee_no", "12345678", "name", "홍길동", "role", "OPERATOR"));
         assertNoPasswordFields(result);
     }
 
@@ -110,7 +110,7 @@ class AuthApiTest {
 
         assertThat(me.getResponse().getStatus()).isEqualTo(200);
         assertThat(json(me)).containsExactlyInAnyOrderEntriesOf(
-                Map.of("employeeNo", "12345678", "name", "홍길동", "role", "USER"));
+                Map.of("employee_no", "12345678", "name", "홍길동", "role", "OPERATOR"));
         assertNoPasswordFields(me);
     }
 
@@ -148,11 +148,11 @@ class AuthApiTest {
 
         for (MockHttpServletResponse response : new MockHttpServletResponse[] {unknown, wrongPassword, disabled}) {
             assertThat(response.getStatus()).isEqualTo(401);
-            assertThat(json(response)).containsExactlyInAnyOrderEntriesOf(Map.of(
+            assertThat(json(response)).containsAllEntriesOf(Map.of("status", 401,
                     "code", "INVALID_CREDENTIALS", "message", "사번 또는 비밀번호가 올바르지 않습니다."));
         }
-        assertThat(wrongPassword.getContentAsString()).isEqualTo(unknown.getContentAsString())
-                .isEqualTo(disabled.getContentAsString());
+        // 응답 시각(ts)만 다르고 나머지는 같아야 밖에서 구별할 수 없다.
+        assertThat(withoutTs(wrongPassword)).isEqualTo(withoutTs(unknown)).isEqualTo(withoutTs(disabled));
     }
 
     @Test
@@ -164,7 +164,7 @@ class AuthApiTest {
         MockHttpServletResponse response = client.login("22222222", "user1234").getResponse();
 
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(json(response)).containsExactlyInAnyOrderEntriesOf(Map.of(
+        assertThat(json(response)).containsAllEntriesOf(Map.of("status", 401,
                 "code", "ACCOUNT_DEACTIVATED", "message", "비활성화 된 계정입니다."));
         assertThat(client.session().getId()).isEqualTo(sessionBefore);
         assertThat(client.perform(get("/api/auth/me")).getResponse().getStatus()).isEqualTo(401);
@@ -207,7 +207,7 @@ class AuthApiTest {
         MockHttpServletResponse response = mvc.perform(get("/api/auth/me")).andReturn().getResponse();
 
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(json(response).get("code")).isEqualTo("UNAUTHORIZED");
+        assertThat(json(response).get("code")).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
@@ -226,6 +226,12 @@ class AuthApiTest {
 
     private static Map<String, Object> json(MvcResult result) throws Exception {
         return json(result.getResponse());
+    }
+
+    private static Map<String, Object> withoutTs(MockHttpServletResponse response) throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>(json(response));
+        body.remove("ts");
+        return body;
     }
 
     private static Map<String, Object> json(MockHttpServletResponse response) throws Exception {

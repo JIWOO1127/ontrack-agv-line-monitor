@@ -55,7 +55,7 @@ public final class ApiTestSupport {
                 fetchCsrf();
             }
             return perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"employeeNo\":\"" + employeeNo + "\",\"password\":\"" + password + "\"}"));
+                    .content("{\"employee_no\":\"" + employeeNo + "\",\"password\":\"" + password + "\"}"));
         }
 
         /** 세션 + CSRF 쿠키·헤더를 붙여 보낸다. 응답에 새 CSRF 쿠키나 새 세션이 오면 갈아 끼운다. */

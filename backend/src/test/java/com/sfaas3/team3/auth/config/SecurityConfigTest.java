@@ -72,19 +72,19 @@ class SecurityConfigTest {
         mvc.perform(get("/api/test-probe"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
                 .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
     }
 
     @Test
     void 보호된_API를_USER로_호출하면_200() throws Exception {
-        mvc.perform(get("/api/test-probe").session(sessionWithRole("USER")))
+        mvc.perform(get("/api/test-probe").session(sessionWithRole("OPERATOR")))
                 .andExpect(status().isOk());
     }
 
     @Test
     void admin_API를_USER로_호출하면_403_JSON() throws Exception {
-        mvc.perform(get("/api/admin/test-probe").session(sessionWithRole("USER")))
+        mvc.perform(get("/api/users/test-probe").session(sessionWithRole("OPERATOR")))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
@@ -93,14 +93,14 @@ class SecurityConfigTest {
 
     @Test
     void admin_API를_인증_없이_호출하면_401() throws Exception {
-        mvc.perform(get("/api/admin/test-probe"))
+        mvc.perform(get("/api/users/test-probe"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
     @Test
     void admin_API를_ADMIN으로_호출하면_200() throws Exception {
-        mvc.perform(get("/api/admin/test-probe").session(sessionWithRole("ADMIN")))
+        mvc.perform(get("/api/users/test-probe").session(sessionWithRole("ADMIN")))
                 .andExpect(status().isOk());
     }
 
@@ -113,14 +113,14 @@ class SecurityConfigTest {
                         .cookie(new Cookie("XSRF-TOKEN", token))
                         .header("X-XSRF-TOKEN", token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"employeeNo\":\"99999999\",\"password\":\"none1234\"}"))
+                        .content("{\"employee_no\":\"99999999\",\"password\":\"none1234\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     }
 
     @Test
     void CSRF_토큰_없는_POST는_로그인했어도_403() throws Exception {
-        mvc.perform(post("/api/test-probe").session(sessionWithRole("USER")))
+        mvc.perform(post("/api/test-probe").session(sessionWithRole("OPERATOR")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -137,7 +137,7 @@ class SecurityConfigTest {
         // CookieCsrfTokenRepository: XSRF-TOKEN 쿠키 값과 X-XSRF-TOKEN 헤더 값이 같아야 한다.
         String token = "test-csrf-token";
         mvc.perform(post("/api/test-probe")
-                        .session(sessionWithRole("USER"))
+                        .session(sessionWithRole("OPERATOR"))
                         .cookie(new Cookie("XSRF-TOKEN", token))
                         .header("X-XSRF-TOKEN", token))
                 .andExpect(status().isOk());
@@ -148,7 +148,7 @@ class SecurityConfigTest {
         // formLogin을 쓰지 않으므로 /login 페이지가 생성되지 않고 401 JSON이 나온다.
         mvc.perform(get("/login"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
     @Test
@@ -197,7 +197,7 @@ class SecurityConfigTest {
             return "ok";
         }
 
-        @GetMapping("/api/admin/test-probe")
+        @GetMapping("/api/users/test-probe")
         String adminProbe() {
             return "ok";
         }

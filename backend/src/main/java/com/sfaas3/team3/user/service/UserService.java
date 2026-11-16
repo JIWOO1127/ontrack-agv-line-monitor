@@ -47,8 +47,8 @@ public class UserService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "page는 0 이상, size는 1~" + MAX_PAGE_SIZE + "이어야 합니다.");
         }
-        long total = userRepository.countByRole(Role.USER);
-        List<UserSummary> items = userRepository.findSummariesByRole(Role.USER, size, (long) page * size);
+        long total = userRepository.countByRole(Role.OPERATOR);
+        List<UserSummary> items = userRepository.findSummariesByRole(Role.OPERATOR, size, (long) page * size);
         return new UserSummaryPage(items, page, size, total);
     }
 
@@ -70,7 +70,7 @@ public class UserService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "비밀번호는 영문과 숫자를 각각 하나 이상 포함하고 72바이트 이하여야 합니다.");
         }
-        NewUser newUser = new NewUser(employeeNo, passwordEncoder.encode(rawPassword), name, Role.USER, adminId);
+        NewUser newUser = new NewUser(employeeNo, passwordEncoder.encode(rawPassword), name, Role.OPERATOR, adminId);
         return userRepository.insertIfAbsent(newUser)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_ALREADY_EXISTS));
     }
@@ -84,11 +84,11 @@ public class UserService {
     public User changeActive(long adminId, String employeeNo, boolean active) {
         User target = userRepository.findByEmployeeNo(employeeNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-        if (target.role() != Role.USER) {
+        if (target.role() != Role.OPERATOR) {
             throw new BusinessException(ErrorCode.ADMIN_OPERATION_NOT_ALLOWED);
         }
-        // SQL에서도 role = 'USER' 조건을 한 번 더 건다(동시 변경 대비).
-        User updated = userRepository.updateActiveOfUserRole(target.id(), active, adminId)
+        // SQL에서도 role = 'OPERATOR' 조건을 한 번 더 건다(동시 변경 대비).
+        User updated = userRepository.updateActiveOfOperator(target.id(), active, adminId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         if (!updated.active()) {
             events.publishEvent(new UserDeactivatedEvent(updated.id()));

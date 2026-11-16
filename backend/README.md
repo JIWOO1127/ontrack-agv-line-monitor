@@ -8,7 +8,7 @@ OnTrack 백엔드는 Spring Boot 기반 API 서버다. 현재 구현 범위는 �
 | --- | --- |
 | `health` | 애플리케이션·PostgreSQL 상태 확인 |
 | `auth` | CSRF 발급, 로그인, 현재 사용자 조회, 로그아웃 |
-| `user` | 최초 ADMIN bootstrap, USER 계정 발급, 활성화·비활성화 |
+| `user` | 최초 ADMIN bootstrap, OPERATOR 계정 발급, 활성화·비활성화 |
 | `common` | 공통 오류 코드와 JSON 예외 응답 |
 
 AGV·생산·설비·알림 데이터 API는 아직 구현 범위가 아니다.
@@ -88,9 +88,9 @@ Controller → Service → Repository
 - 비밀번호는 영문과 숫자를 각각 하나 이상 포함해야 한다.
 - BCrypt 제한에 맞춰 비밀번호는 UTF-8 기준 72바이트 이하여야 한다.
 - DB에는 평문 비밀번호가 아닌 BCrypt 해시만 저장한다.
-- 역할은 `ADMIN`, `USER` 두 개뿐이다.
+- 역할은 `ADMIN`, `OPERATOR`(관제 요원) 두 개뿐이다(interface.md §5, 11/16 결정. 예전 이름 `USER`).
 - 시스템의 `ADMIN`은 한 명만 존재한다.
-- `ADMIN`만 일반 `USER` 계정을 발급하고 활성화 상태를 바꿀 수 있다.
+- `ADMIN`만 `OPERATOR`(관제 요원) 계정을 발급하고 활성화 상태를 바꿀 수 있다.
 - 회원가입, 비밀번호 재설정, 추가 ADMIN 생성, 역할 변경 API는 제공하지 않는다.
 - 없는 사번, 잘못된 비밀번호, 비활성 사용자는 모두 동일한 `401 INVALID_CREDENTIALS`로 응답한다.
 
@@ -136,8 +136,8 @@ Vue에서 API 서버가 다른 origin에 있다면 쿠키 전송을 위해 `with
 | `GET` | `/api/auth/me` | 로그인 사용자 | 현재 사용자 조회 |
 | `GET` | `/api/auth/events` | 로그인 사용자 | 세션 상태 실시간 통지(SSE: 권한 회수·세션 종료) |
 | `POST` | `/api/auth/logout` | CSRF | 세션 로그아웃 |
-| `POST` | `/api/admin/users` | ADMIN + CSRF | USER 계정 발급 |
-| `PATCH` | `/api/admin/users/{employeeNo}/active` | ADMIN + CSRF | USER 활성화 상태 변경 |
+| `POST` | `/api/users` | ADMIN + CSRF | OPERATOR 계정 발급 |
+| `PATCH` | `/api/users/{employee_no}` | ADMIN + CSRF | OPERATOR 활성화 상태 변경 |
 
 ### 로그인 요청
 
@@ -149,7 +149,7 @@ X-XSRF-TOKEN: <csrf-token>
 
 ```json
 {
-  "employeeNo": "00000001",
+  "employee_no": "00000001",
   "password": "example1234"
 }
 ```
@@ -158,7 +158,7 @@ X-XSRF-TOKEN: <csrf-token>
 
 ```json
 {
-  "employeeNo": "00000001",
+  "employee_no": "00000001",
   "name": "관리자",
   "role": "ADMIN"
 }
@@ -167,25 +167,25 @@ X-XSRF-TOKEN: <csrf-token>
 ### 일반 사용자 발급
 
 ```http
-POST /api/admin/users
+POST /api/users
 Content-Type: application/json
 X-XSRF-TOKEN: <csrf-token>
 ```
 
 ```json
 {
-  "employeeNo": "12345678",
+  "employee_no": "12345678",
   "name": "홍길동",
   "password": "example1234"
 }
 ```
 
-요청에서 역할을 받지 않으며 생성되는 계정의 역할은 항상 `USER`다.
+요청에서 역할을 받지 않으며 생성되는 계정의 역할은 항상 `OPERATOR`다.
 
 ### 사용자 활성화 상태 변경
 
 ```http
-PATCH /api/admin/users/12345678/active
+PATCH /api/users/12345678
 Content-Type: application/json
 X-XSRF-TOKEN: <csrf-token>
 ```
@@ -196,9 +196,9 @@ X-XSRF-TOKEN: <csrf-token>
 }
 ```
 
-ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화가 커밋되면 그 USER의 기존 세션(모든 브라우저·탭)을 응답 전에 모두 회수한다.
-회수된 세션의 요청은 `401 UNAUTHORIZED`이고, 열려 있는 화면은 `GET /api/auth/events`(SSE) 통지를 받아 로그인 화면으로 이동한다.
-비활성 USER는 새로 로그인할 수 없고, 다시 활성화해도 회수된 세션은 돌아오지 않는다(새로 로그인해야 한다).
+ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화가 커밋되면 그 OPERATOR의 기존 세션(모든 브라우저·탭)을 응답 전에 모두 회수한다.
+회수된 세션의 요청은 `401 UNAUTHENTICATED`이고, 열려 있는 화면은 `GET /api/auth/events`(SSE) 통지를 받아 로그인 화면으로 이동한다.
+비활성 OPERATOR는 새로 로그인할 수 없고, 다시 활성화해도 회수된 세션은 돌아오지 않는다(새로 로그인해야 한다).
 
 자세한 요청·응답과 오류 코드는 [인증 API 문서](../docs/api/auth.md)를 참고한다.
 
@@ -223,14 +223,14 @@ ADMIN 계정에는 이 API를 적용할 수 없다. 비활성화가 커밋되면
 
 인증·사용자 테스트는 다음 동작을 포함한다.
 
-- ADMIN/USER 로그인과 세션 유지
+- ADMIN/OPERATOR 로그인과 세션 유지
 - 세션 고정 공격 방지를 위한 세션 ID 변경
 - CSRF 토큰 발급·검증·재발급
 - 동일한 로그인 실패 응답
 - 로그아웃 후 보호 API 접근 차단
-- ADMIN/USER 권한 구분
-- USER 계정 발급, 중복 사번 방지
-- USER 활성화·비활성화
+- ADMIN/OPERATOR 권한 구분
+- OPERATOR 계정 발급, 중복 사번 방지
+- OPERATOR 활성화·비활성화
 - 최초 ADMIN의 멱등성 및 단일 관리자 규칙
 - API 응답의 비밀번호·내부 필드 비노출
 
@@ -260,9 +260,9 @@ docker compose -f compose.test.yml run --rm it
 - 환경변수 기반 최초 ADMIN 등록
 - BCrypt 해시 저장
 - 세션 로그인과 `last_login_at`
-- ADMIN의 USER 계정 발급과 중복 방지
-- USER 활성화·비활성화
-- ADMIN/USER 접근 권한
+- ADMIN의 OPERATOR 계정 발급과 중복 방지
+- OPERATOR 활성화·비활성화
+- ADMIN/OPERATOR 접근 권한
 - 로그아웃
 
 테스트용 Backend를 직접 실행하려면 다음 환경변수를 현재 셸에 설정한다.
@@ -299,4 +299,3 @@ docker compose -f compose.test.yml --profile it down --remove-orphans
 - Spring Security·Validation 의존성이 추가된 `build.gradle`
 - 테스트 환경 `compose.test.yml`
 - 일반 실행 환경에서 bootstrap 환경변수를 전달하기 위한 `compose.yml` 변경
-
