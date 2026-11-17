@@ -89,6 +89,46 @@ describe('WorkPanel', () => {
   })
 })
 
+describe('WorkPanel AGV·설비 탭', () => {
+  const layout = {
+    AGV_FLEET: [{ id: 'AGV-B01', kind: 'BODY', batteryLow: 25 }],
+    ZONES: [{ id: 'S2', name: '카고 셀', zoneType: '셀' }],
+    EQUIPMENT_UNITS: [{ id: 'S2-EQ1', zoneId: 'S2', name: '체결 로봇' }],
+  }
+  const props = {
+    plans: [],
+    layout,
+    agvs: { 'AGV-B01': { agvId: 'AGV-B01', kind: 'BODY', comm: 'OK', batteryPct: 18, errors: [] } },
+    equipments: { 'S2-EQ1': { equipId: 'S2-EQ1', state: 'DOWN', comm: 'OK' } },
+    vehicles: {
+      a: { bodyNo: 'PV5-261116-0003', status: 'IN_PROGRESS', currentZone: 'S2', steps: [] },
+    },
+  }
+  it('AGV 탭: 가용 대수, 배터리 주의, 줄을 누르면 AGV 선택', async () => {
+    const w = mount(WorkPanel, { props })
+    expect(w.get('[data-test="tab-agvs"]').text()).toContain('1/1')
+    await w.get('[data-test="tab-agvs"]').trigger('click')
+    expect(w.get('[data-test="fleet-summary"]').text()).toContain('기준정보 1대')
+    expect(w.get('[data-test="fleet-battery"]').classes()).toContain('is-warning')
+    await w.get('[data-test="fleet-row"]').trigger('click')
+    expect(w.emitted('select')).toEqual([['agv', 'AGV-B01']])
+  })
+  it('설비 탭: 구역별 설비 상태·차량, 설비·구역 선택', async () => {
+    const w = mount(WorkPanel, { props })
+    await w.get('[data-test="tab-equipments"]').trigger('click')
+    const zone = w.get('[data-test="equip-zone"]')
+    expect(zone.text()).toContain('카고 셀')
+    expect(zone.text()).toContain('0003')
+    expect(w.get('[data-test="equip-state"]').text()).toBe('고장')
+    await w.get('[data-test="equip-unit"]').trigger('click')
+    await w.get('.zone-head').trigger('click')
+    expect(w.emitted('select')).toEqual([
+      ['equipment', 'S2-EQ1'],
+      ['zone', 'S2'],
+    ])
+  })
+})
+
 describe('WorkPanel 작업 탭 FMS 필드', () => {
   it('막힘 이유와 운반 구간을 보인다', async () => {
     const w = mount(WorkPanel, {

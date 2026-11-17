@@ -1,5 +1,6 @@
 <script setup>
 // 왼쪽 서랍 "차량 · 작업": 계획 진행률(B14) · 재공 차량(현재 공정, 재작업 표시) · AGV task(진행·대기)
+// · AGV 현황(FleetList) · 설비 현황(EquipStatusList)
 // 줄을 누르면 상세 카드(select). 계산은 summary.js.
 import { computed, ref } from 'vue'
 import {
@@ -11,13 +12,26 @@ import {
   mss,
   pct,
 } from './format'
-import { currentStep, groupTasks, planProgress, reworkCount, wipVehicles } from './summary'
+import {
+  currentStep,
+  fleetRows,
+  fleetSummary,
+  groupTasks,
+  planProgress,
+  reworkCount,
+  wipVehicles,
+} from './summary'
+import FleetList from './FleetList.vue'
+import EquipStatusList from './EquipStatusList.vue'
 
 const props = defineProps({
   vehicles: { type: [Array, Object], default: () => [] },
   tasks: { type: [Array, Object], default: () => [] },
   plans: { type: Array, default: null }, // PlanItem[] | null(아직 못 받음)
   planError: { type: String, default: '' },
+  agvs: { type: [Array, Object], default: () => [] },
+  equipments: { type: [Array, Object], default: () => [] },
+  layout: { type: Object, default: null },
 })
 const emit = defineEmits(['select'])
 
@@ -34,6 +48,7 @@ const wip = computed(() =>
 )
 const groups = computed(() => groupTasks(props.tasks))
 const prog = computed(() => planProgress(props.plans))
+const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), props.layout))
 </script>
 
 <template>
@@ -57,6 +72,26 @@ const prog = computed(() => planProgress(props.plans))
         @click="tab = 'tasks'"
       >
         작업 <span class="mono">{{ groups.active.length + groups.waiting.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :class="{ on: tab === 'agvs' }"
+        :aria-selected="tab === 'agvs'"
+        data-test="tab-agvs"
+        @click="tab = 'agvs'"
+      >
+        AGV <span class="mono">{{ fleet.available }}/{{ fleet.total }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :class="{ on: tab === 'equipments' }"
+        :aria-selected="tab === 'equipments'"
+        data-test="tab-equipments"
+        @click="tab = 'equipments'"
+      >
+        설비
       </button>
     </div>
   </div>
@@ -104,6 +139,20 @@ const prog = computed(() => planProgress(props.plans))
         </span>
       </button>
     </template>
+
+    <FleetList
+      v-else-if="tab === 'agvs'"
+      :agvs="agvs"
+      :layout="layout"
+      @select="(k, id) => emit('select', k, id)"
+    />
+    <EquipStatusList
+      v-else-if="tab === 'equipments'"
+      :equipments="equipments"
+      :vehicles="vehicles"
+      :layout="layout"
+      @select="(k, id) => emit('select', k, id)"
+    />
 
     <template v-else>
       <div class="ov-sec-title">

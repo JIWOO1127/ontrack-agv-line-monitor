@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   bannerItems,
   currentStep,
+  equipmentGroups,
+  fleetRows,
+  fleetSummary,
   doneText,
   groupTasks,
   kpis,
@@ -215,5 +218,84 @@ describe('task · 계획 · KPI', () => {
     expect(doneText({ planTotal: null, done: 3 })).toBe('3')
     expect(doneText({})).toBe('—')
     expect(doneText(null)).toBe('—')
+  })
+})
+
+const LAYOUT = {
+  AGV_FLEET: [
+    { id: 'AGV-P01', kind: 'PART', batteryLow: 25 },
+    { id: 'AGV-B01', kind: 'BODY', batteryLow: 25 },
+    { id: 'AGV-B02', kind: 'BODY', batteryLow: 25 },
+  ],
+  ZONES: [
+    { id: 'M1', name: '도어 탈거', zoneType: '컨베이어' },
+    { id: 'S2', name: '카고 셀', zoneType: '셀' },
+    { id: 'Q1', name: '갭·단차', zoneType: '검사' },
+    { id: 'CH-A', name: '충전', zoneType: '충전' },
+  ],
+  EQUIPMENT_UNITS: [
+    { id: 'S2-EQ1', zoneId: 'S2', name: '체결 로봇' },
+    { id: 'M1-EQ1', zoneId: 'M1', name: '도어 탈거 로봇' },
+    { id: 'Q-CV1', zoneId: 'Q1~Q3', name: '검사 컨베이어' },
+    { id: 'CH-EQ1', zoneId: 'CH-A', name: '충전기' },
+  ],
+}
+
+describe('왼쪽 서랍 AGV·설비 현황', () => {
+  it('AGV: 기준정보 전부(받은 적 없어도), 차체 먼저, 상태·배터리 주의', () => {
+    const rows = fleetRows(
+      {
+        'AGV-B01': {
+          agvId: 'AGV-B01',
+          kind: 'BODY',
+          comm: 'OK',
+          batteryPct: 20,
+          taskId: 'T-1',
+          remainingNodes: 2,
+          errors: [],
+        },
+        'AGV-P01': {
+          agvId: 'AGV-P01',
+          kind: 'PART',
+          comm: 'OK',
+          batteryPct: 80,
+          errors: [{ code: 'BLOCKED', text: '교차로 대기' }],
+        },
+        'AGV-X09': { agvId: 'AGV-X09', kind: null, comm: 'LOST', batteryPct: null, errors: [] },
+      },
+      LAYOUT,
+    )
+    expect(rows.map((r) => [r.agvId, r.state])).toEqual([
+      ['AGV-B01', 'BUSY'],
+      ['AGV-B02', 'NONE'],
+      ['AGV-P01', 'ERROR'],
+      ['AGV-X09', 'LOST'],
+    ])
+    expect(rows[0]).toMatchObject({ batteryLow: true, taskId: 'T-1' })
+    expect(rows[2]).toMatchObject({ batteryLow: false, reason: '교차로 대기' })
+    expect(fleetSummary(rows, LAYOUT)).toEqual({ available: 1, total: 4, master: 3 })
+    expect(fleetRows(null, null)).toEqual([])
+  })
+
+  it('설비: 메인 라인·셀·검사로 묶고 상태·지금 있는 차량, 충전 구역은 뺀다', () => {
+    const groups = equipmentGroups(
+      { 'S2-EQ1': { equipId: 'S2-EQ1', state: 'DOWN', comm: 'OK' } },
+      {
+        a: { bodyNo: 'PV5-261116-0003', status: 'IN_PROGRESS', currentZone: 'S2' },
+        b: { bodyNo: 'PV5-261116-0001', status: 'DONE', currentZone: 'S2' },
+      },
+      LAYOUT,
+    )
+    expect(groups.map((g) => g.label)).toEqual(['메인 라인', '셀', '검사·출고'])
+    const s2 = groups[1].zones[0]
+    expect(s2).toMatchObject({ zoneId: 'S2', name: '카고 셀', vehicles: ['PV5-261116-0003'] })
+    expect(s2.units[0]).toMatchObject({ id: 'S2-EQ1', state: 'DOWN' })
+    expect(groups[0].zones[0].units[0]).toMatchObject({
+      id: 'M1-EQ1',
+      state: 'UNKNOWN',
+      comm: 'NONE',
+    })
+    expect(groups[2].zones[0].zoneId).toBe('Q1~Q3')
+    expect(equipmentGroups({}, {}, null)).toEqual([])
   })
 })

@@ -143,3 +143,112 @@ export function kpis({ vehicles, equipments, agvs, plans }) {
     agvLost: ag.length ? ag.filter((a) => a.comm === 'LOST').length : null,
   }
 }
+
+/* ───────── 왼쪽 서랍: AGV 현황 (목업 FE-FLT-01) ───────── */
+export const AGV_STATE_TEXT = {
+  BUSY: '작업 중',
+  IDLE: '대기',
+  ERROR: '멈춤',
+  LOST: '통신 끊김',
+  NONE: '받은 적 없음',
+}
+const BATTERY_LOW_DEFAULT = 30 // 기준정보에 충전 진입 기준이 없을 때(%)
+
+function agvState(a) {
+  if (!a || a.comm === 'NONE') return 'NONE'
+  if (a.comm === 'LOST') return 'LOST'
+  if (a.errors?.length) return 'ERROR'
+  return agvBusy(a) ? 'BUSY' : 'IDLE'
+}
+
+// 기준정보 AGV 전부(받은 적 없어도 보임) + 기준정보에 없는데 받은 AGV. 차체 → 부품, ID 순
+export function fleetRows(agvs, layout) {
+  const byId = Object.fromEntries(toList(agvs).map((a) => [a.agvId, a]))
+  const fleet = layout?.AGV_FLEET || []
+  const ids = [...new Set([...fleet.map((f) => f.id), ...Object.keys(byId)])]
+  const order = { BODY: 0, PART: 1 }
+  return ids
+    .map((id) => {
+      const a = byId[id] || null
+      const f = fleet.find((x) => x.id === id)
+      const low = f?.batteryLow ?? BATTERY_LOW_DEFAULT
+      const battery = a?.batteryPct ?? null
+      return {
+        agvId: id,
+        kind: a?.kind ?? f?.kind ?? null,
+        state: agvState(a),
+        reason: a?.errors?.[0]?.text || a?.errors?.[0]?.code || '',
+        battery,
+        batteryLow: battery != null && battery <= low,
+        node: a?.lastNodeId ?? null,
+        taskId: a?.taskId ?? null,
+      }
+    })
+    .sort((x, y) => (order[x.kind] ?? 2) - (order[y.kind] ?? 2) || x.agvId.localeCompare(y.agvId))
+}
+
+// 가용 = 통신이 되는 AGV(멈춤 제외). 기준정보 대수와 같이 보인다
+export function fleetSummary(rows, layout) {
+  const list = rows || []
+  return {
+    available: list.filter((r) => r.state === 'BUSY' || r.state === 'IDLE').length,
+    total: list.length,
+    master: layout?.AGV_FLEET?.length ?? null,
+  }
+}
+
+/* ───────── 왼쪽 서랍: 설비 현황 (목업 FE-EQP-01) ───────── */
+const GROUPS = [
+  { key: 'MAIN', label: '메인 라인' },
+  { key: 'CELL', label: '셀' },
+  { key: 'INSP', label: '검사·출고' },
+]
+function groupOf(zoneId, zone) {
+  if (zone?.zoneType === '셀') return 'CELL'
+  if (zone?.zoneType === '검사' || zoneId === 'OUT' || zoneId.startsWith('Q')) return 'INSP'
+  if (['입출', '컨베이어', '버퍼'].includes(zone?.zoneType)) return 'MAIN'
+  return null // 창고·키팅·충전: 이번 화면에서 뺌
+}
+
+// 기준정보 설비 단위를 구역별로 묶고, 받은 설비 상태와 지금 그 구역에 있는 차량을 붙인다.
+// 설비 상태는 단위 ID로 찾는다(서버 설비 응답에는 구역이 없다)
+export function equipmentGroups(equipments, vehicles, layout) {
+  const eqById = Object.fromEntries(toList(equipments).map((e) => [e.equipId, e]))
+  const zoneById = Object.fromEntries((layout?.ZONES || []).map((z) => [z.id, z]))
+  const zoneOrder = (layout?.ZONES || []).map((z) => z.id)
+  const carsIn = {}
+  for (const v of toList(vehicles))
+    if (v.status !== 'DONE' && v.currentZone) (carsIn[v.currentZone] ||= []).push(v.bodyNo)
+
+  const zones = new Map()
+  for (const u of layout?.EQUIPMENT_UNITS || []) {
+    const group = groupOf(u.zoneId, zoneById[u.zoneId])
+    if (!group) continue
+    if (!zones.has(u.zoneId))
+      zones.set(u.zoneId, {
+        zoneId: u.zoneId,
+        name: zoneById[u.zoneId]?.name || '',
+        group,
+        units: [],
+        vehicles: (carsIn[u.zoneId] || []).sort(),
+      })
+    const e = eqById[u.id]
+    zones.get(u.zoneId).units.push({
+      id: u.id,
+      name: u.name,
+      state: e?.state ?? 'UNKNOWN',
+      comm: e?.comm ?? 'NONE',
+      alarm: e?.alarm ?? null,
+    })
+  }
+  const pos = (id) => {
+    const i = zoneOrder.indexOf(id)
+    return i < 0 ? zoneOrder.length : i
+  }
+  return GROUPS.map((g) => ({
+    ...g,
+    zones: [...zones.values()]
+      .filter((z) => z.group === g.key)
+      .sort((a, b) => pos(a.zoneId) - pos(b.zoneId) || a.zoneId.localeCompare(b.zoneId)),
+  })).filter((g) => g.zones.length)
+}

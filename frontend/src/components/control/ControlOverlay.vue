@@ -206,6 +206,9 @@ onBeforeUnmount(() => {
         :tasks="plant.tasks"
         :plans="plans"
         :plan-error="planError"
+        :agvs="plant.agvs"
+        :equipments="plant.equipments"
+        :layout="plant.layout"
         @select="onSelect"
       />
       <template #handle>
