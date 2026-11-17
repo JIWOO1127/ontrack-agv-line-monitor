@@ -64,10 +64,36 @@ class AgvNode:
     def _on_order(self, data):
         if not isinstance(data, dict) or data.get("serialNumber") not in (None, self.agv_id):
             return []  # 다른 AGV 의 order
-        nodes = sorted(data.get("nodes") or [], key=lambda n: n.get("sequenceId", 0))
-        path = [n.get("nodeId") for n in nodes]
-        if self.v.accept_order(data.get("orderId") or "", path):
-            self.visible_actions.clear()
+        try:
+            nodes = data.get("nodes")
+            if not isinstance(nodes, list) or not nodes or any(not isinstance(n, dict) for n in nodes):
+                raise ValueError("nodes는 비어 있지 않은 객체 배열이어야 한다")
+            for item in nodes:
+                seq = item.get("sequenceId")
+                if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq < 2 ** 32 or seq % 2:
+                    raise ValueError("노드 sequenceId는 UInt32 짝수여야 한다")
+                if not isinstance(item.get("nodeId"), str):
+                    raise ValueError("nodeId 문자열이 필요하다")
+            nodes = sorted(nodes, key=lambda n: n["sequenceId"])
+            start = nodes[0]["sequenceId"]
+            if [n["sequenceId"] for n in nodes] != list(range(start, start + 2 * len(nodes), 2)):
+                raise ValueError("노드 sequenceId는 중복 없이 2씩 증가해야 한다")
+            path = [n["nodeId"] for n in nodes]
+            edges = data.get("edges")
+            if not isinstance(edges, list) or len(edges) != len(nodes) - 1 or any(not isinstance(e, dict) for e in edges):
+                raise ValueError("nodes에 대응하는 edges 배열이 필요하다")
+            for e in edges:
+                if isinstance(e.get("sequenceId"), bool) or not isinstance(e.get("sequenceId"), int):
+                    raise ValueError("간선 sequenceId 정수가 필요하다")
+            edges = sorted(edges, key=lambda e: e["sequenceId"])
+            for i, edge in enumerate(edges):
+                if (edge["sequenceId"] != start + 2 * i + 1 or edge.get("startNodeId") != path[i]
+                        or edge.get("endNodeId") != path[i + 1]):
+                    raise ValueError("간선 sequence/시작/끝 노드가 경로와 다르다")
+            if self.v.accept_order(data.get("orderId"), path, data.get("orderUpdateId"), start):
+                self.visible_actions.clear()
+        except (ValueError, TypeError, KeyError) as exc:
+            self.v._reject("orderError", str(exc))
         return self._with_state_if_dirty()
 
     def _action_error(self, error_type, description, aid=None):
@@ -172,14 +198,14 @@ class AgvNode:
         self.since_state = 0.0
         v.dirty = False
         pending = v.pending_nodes()
-        first_seq = 2 * (v.idx if v.path else 0)
+        first_seq = v.sequence_offset + 2 * (v.idx if v.path else 0)
         node_states = []
         base = v.idx if v.phase == Phase.DWELL else v.idx + 1
         for k, n in enumerate(pending):
-            node_states.append({"nodeId": n, "sequenceId": 2 * (base + k), "released": True})
+            node_states.append({"nodeId": n, "sequenceId": v.sequence_offset + 2 * (base + k), "released": True})
         edge_states = []
         for k, (a, b) in enumerate(v.pending_edges()):
-            edge_states.append({"edgeId": f"{a}->{b}", "sequenceId": 2 * (v.idx + k) + 1, "released": True})
+            edge_states.append({"edgeId": f"{a}->{b}", "sequenceId": v.sequence_offset + 2 * (v.idx + k) + 1, "released": True})
         vx = v.speed if v.driving else 0.0
         body = {
             "headerId": self.header["state"],
@@ -188,7 +214,7 @@ class AgvNode:
             "manufacturer": MANUFACTURER,
             "serialNumber": self.agv_id,
             "orderId": v.order_id,
-            "orderUpdateId": 0,
+            "orderUpdateId": v.order_update_id,
             "lastNodeId": v.node,
             "lastNodeSequenceId": first_seq,
             "nodeStates": node_states,

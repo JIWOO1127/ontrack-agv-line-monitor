@@ -34,6 +34,9 @@ class AgvVehicle:
         self.paused = False
         self.speed = 0.0
         self.order_id = ""
+        self.order_update_id = 0
+        self.sequence_offset = 0
+        self.order_versions = {}  # 수락한 주문별 최댓값. 프로세스 메모리 범위.
         self.cancel_pending = False
         self.path = []
         self.idx = 0               # path 에서 마지막으로 지난(또는 서 있는) 노드
@@ -51,14 +54,32 @@ class AgvVehicle:
         self.charge_rate = float(m("충전 속도", 0.1))
 
     # ---- order ----
-    def accept_order(self, order_id, path):
+    def accept_order(self, order_id, path, order_update_id=0, start_sequence_id=0):
         """수락하면 True. 거절하면 errors 에 이유를 남기고 False(상태는 바뀌지 않는다)."""
-        if not order_id:
-            return self._reject("orderError", "orderId 가 없다")
-        if order_id == self.order_id:
-            return False  # 같은 order 를 두 번 받아도 한 번만 수행한다(오류 아님)
-        if self.phase in (Phase.MOVING, Phase.DWELL):
-            return self._reject("orderError", f"{self.order_id} 수행 중이라 {order_id} 를 받을 수 없다")
+        if not isinstance(order_id, str) or not order_id:
+            return self._reject("orderError", "orderId 문자열이 필요하다")
+        if (isinstance(order_update_id, bool) or not isinstance(order_update_id, int)
+                or not 0 <= order_update_id < 2 ** 32):
+            return self._reject("orderUpdateError", "orderUpdateId는 UInt32여야 한다")
+        if (isinstance(start_sequence_id, bool) or not isinstance(start_sequence_id, int)
+                or not 0 <= start_sequence_id < 2 ** 32 or start_sequence_id % 2):
+            return self._reject("orderUpdateError", "노드 sequenceId는 UInt32 짝수여야 한다")
+        previous = self.order_versions.get(order_id)
+        if previous is not None:
+            if order_update_id < previous:
+                return self._reject("orderUpdateError", "과거 orderUpdateId는 수락하지 않는다")
+            if order_update_id == previous:
+                self.dirty = True  # 중복 재전송에는 현재 상태를 보고하고 재실행하지 않는다.
+                return False
+            if order_id != self.order_id:
+                return self._reject("orderUpdateError", "다른 주문으로 전환된 과거 orderId는 새 ID로 재계획한다")
+        if self.phase in (Phase.MOVING, Phase.DWELL) or self.cancel_pending:
+            return self._reject("orderUpdateError", "진행/취소 중 order 교체는 지원하지 않는다. 취소 FINISHED 확인 필요")
+        if self.loads and order_id != self.order_id:
+            return self._reject("orderError", "적재 중 다른 작업을 시작할 수 없다")
+        expected_sequence = self.sequence_offset + 2 * self.idx if order_id == self.order_id else 0
+        if start_sequence_id != expected_sequence:
+            return self._reject("orderUpdateError", f"시작 sequenceId는 {expected_sequence}여야 한다")
         if not path:
             return self._reject("orderError", "노드 목록이 비어 있다")
         for n in path:
@@ -73,13 +94,17 @@ class AgvVehicle:
             return self._reject("batteryError", "배터리가 없어 움직일 수 없다")
         self.errors = []
         self.order_id = order_id
+        self.order_update_id = order_update_id
+        self.order_versions[order_id] = order_update_id
+        self.sequence_offset = start_sequence_id
+        self.cancel_pending = False
         self.path = list(path)
         self.idx = 0
         self.progress = 0.0
         self.charging = False
         if len(path) == 1:
             self._start_dwell("drop")
-        elif self._is_load_node(path[0]):
+        elif self._is_load_node(path[0]) and not self.loads:
             self._start_dwell("pick")
         else:
             self.phase = Phase.MOVING
@@ -171,7 +196,7 @@ class AgvVehicle:
             self._finish_cancel()
         elif self.idx == len(self.path) - 1:
             self._start_dwell("drop")
-        elif self._is_load_node(b):
+        elif self._is_load_node(b) and not self.loads:
             self._start_dwell("pick")
         return dt - need
 
