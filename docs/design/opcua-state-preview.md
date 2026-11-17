@@ -1,5 +1,7 @@
 # T3-28 stage2 — 설비별 OPC UA 상태 연결 시험
 
+최신 역할 결정: [Stage3-2](../plan/T3-18-stage3-2.md). 실물 상태 구독/가상 코어 동결 없음.
+
 상태: T3-41 합의용 초안 v2(3f38d37, PR #52) 노드 안내. Stage2 미리보기 외에 [Stage3 MQTT 입력 실행 경로](../plan/T3-18-stage3.md)가 구현됐다. 실제 Node-RED/실물 공동 시험은 대기다.
 
 ## 제공 범위
@@ -7,10 +9,10 @@
 - OPC UA 서버 1개, 설비별 읽기 전용 노드. 전체 설비를 담은 단일 JSON 노드는 사용하지 않는다.
 - 가상 대표 설비 19개: IN~BF 8개, S1~S4 EQ1/EQ2 8개, Q1~Q3 3개.
 - 실제 S1-PLC1, Q-CV1, 충전기 노드는 만들지 않는다.
-- S1-EQ1/EQ2도 이 미리보기 시험에서는 가상 상태다. 정식 Stage3는 실물 상태를 MQTT로 받아 코어 정지/복구에 반영한다. S1 status 발행 시 DAS가 state/alarm은 PLC, current_body_no는 이 Snapshot에서 합친다. PLC 단절 시 두 설비 발행도 중단한다.
+- S1-EQ1/EQ2도 이 미리보기 시험에서는 가상 상태다. 정식 경로도 Stage3-2 합의에 따라 실물 상태를 구독하지 않는다. S1 status 발행 시 DAS가 state/alarm은 PLC, current_body_no는 이 Snapshot에서 합친다. PLC 단절 시 두 설비 발행도 중단한다.
 - 라인 7개 및 셀·키트별 재고를 제공한다. 셀 전체 타이머는 기존 모델을 유지한다.
 - 실행기는 MQTT를 사용하지 않고 명시한 시험 계획과 가짜 AGV로 상태·시험 사건 버퍼를 만든다. 정식 시연/생산 경로로 사용하지 않는다.
-- `python -m production --output opcua`는 Stage3에서 구현된 실제 MQTT 입력 경로다. 기본 실행은 최초 실물 상태 수신 전 해당 공정을 대기시키며, 실물 없는 단독 시험만 `--standalone`을 추가한다. 이 문서의 opcua_preview 명령은 가짜 AGV를 쓰는 별도 연결 시험 도구다.
+- `python -m production --output opcua`는 Stage3에서 구현된 실제 MQTT 입력 경로다. 실물 연결 여부와 무관하게 가상 공정을 진행하며 입력은 계획/FMS 결과뿐이다. 이 문서의 opcua_preview 명령은 가짜 AGV를 쓰는 별도 연결 시험 도구다.
 
 ## 설치와 실행 (PowerShell, 저장소 루트)
 
@@ -84,7 +86,7 @@ $env:PYTHONPATH = 'simulators'
 
 v2 §4.2 기준으로 DAS가 S1-EQ1/EQ2를 합친다. state·alarm_code는 PLC, current_body_no는 시뮬레이터 Snapshot, source=MC_3E, ts는 두 원천 중 늦은 시각이다. PLC 또는 시뮬레이터가 끊기면 S1-EQ1/EQ2 status도 재전송하지 않는다. 여기의 S1 가상 state는 단독 시험용이며 실제 DAS 합치기에서는 사용하지 않는다.
 
-v2 §7의 STOP/FAULT/5초 무수신 시 코어 동결·복구 재개는 Stage3 MQTT 입력 경로에 구현했다. 다만 별도 opcua_preview에는 실물 구독이 없다. 해당 표의 시작 직후 미수신은 단독 시험 정상 진행 규칙을 유지한다.
+v2 §7의 실물 STOP/FAULT/무수신에 따른 코어 동결 정책은 [Stage3-2 사용자/PM 합의](../plan/T3-18-stage3-2.md)로 폐기했다. 실물 상태의 수집·운송 판단은 DAS/FMS가 담당하며 가상 설비에 되먹임하지 않는다. 정식 경로와 미리보기 모두 실물 상태를 구독하지 않는다.
 
 DAS의 heartbeat 2초 무변화 시 status와 line status 재전송 중단, OnTrack까지 목표 7초 이내 표시는 DAS/OnTrack 공동 측정 대상이다. 서버는 heartbeat 1초만 제공한다. 실제 측정은 NOT_RUN이다.
 

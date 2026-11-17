@@ -1,5 +1,7 @@
 # T3-18 / T3-28 Stage3 — 정식 OPC UA 실행 경로
 
+> **이전 구현 기록(e1cdc89).** 실물 상태 구독·코어 동결·최초 수신 대기·standalone 정책은 사용자/PM 합의로 폐기했다. 현재 동작은 [Stage3-2](T3-18-stage3-2.md)가 우선한다. 아래 테스트 159개는 당시 구현의 결과이며 현재 결과가 아니다.
+
 작성: 2026-11-17. 작업 브랜치: feat/T3-18-production-sim.
 기준: [T3-41 합의용 초안 v2.1(8cf626e), PR #52](https://github.com/sfaas3-team3/sfaas3-team3/blob/8cf626e/docs/design/das-mapping.md)의 §4.2·§7. 문서는 별도 docs/T3-41-das-mapping 브랜치에 있다. Stage2 상태/사건 노드를 실제 생산 입력에 연결한다.
 

@@ -6,8 +6,6 @@
 설비·라인 상태는 실제 DAS 처럼 1초마다 마지막 값을 다시 보낸다(통신 끊김 판정에 쓰이므로 실제 시각 기준).
 """
 import json
-import time
-from collections import OrderedDict
 from datetime import datetime, timezone
 
 from production.contract import KST, to_message
@@ -16,33 +14,24 @@ from production.factory import Factory
 PLAN_TOPIC = "ontrack/v1/plan/released"
 FMS_TASK_TOPIC = "ontrack/v1/fms/task"
 RESEND_SEC = 1.0
-EQUIPMENT_TOPICS = {"ontrack/v1/equip/S1-PLC1/status": "S1-PLC1",
-                    "ontrack/v1/equip/Q-CV1/status": "Q-CV1"}
-EQUIPMENT_STALE_SEC = 5.0
 
 
 class ProductionNode:
-    def __init__(self, factory: Factory, now_fn=lambda: datetime.now(timezone.utc), monotonic_fn=time.monotonic,
-                 require_equipment=False):
+    def __init__(self, factory: Factory, now_fn=lambda: datetime.now(timezone.utc)):
         self.f = factory
         self.now_fn = now_fn
-        self.monotonic_fn = monotonic_fn
-        # 정식 CLI는 최초 실물 상태 전에도 동결한다. 코어/단독 시험은 명시적으로 옵트아웃한다.
-        if require_equipment:
-            for equip in EQUIPMENT_TOPICS.values():
-                self.f.set_equipment_input(equip, None)
-        self.equipment_last_received = {}
-        self.equipment_source_times = {}
-        self.equipment_seen = OrderedDict()
         self.since_resend = 0.0
         self.seen_task_status = set()
         self.ignored = []  # 처리하지 못한 메시지(이유) — 시험·점검용
 
     @property
     def subscriptions(self):
-        return [PLAN_TOPIC, FMS_TASK_TOPIC, *EQUIPMENT_TOPICS]
+        return [PLAN_TOPIC, FMS_TASK_TOPIC]
 
-    def on_message(self, topic, payload, received_at=None, retained=False):
+    def on_message(self, topic, payload):
+        # 실물 설비 상태와 운송 정책은 DAS/FMS 책임이다. 계약 입력 외 메시지는 무시한다.
+        if topic not in self.subscriptions:
+            return
         try:
             data = json.loads(payload)
         except (ValueError, TypeError):
@@ -50,53 +39,11 @@ class ProductionNode:
             return
         if not isinstance(data, dict):
             self.ignored.append((topic, "JSON 객체가 필요하다"))
-            if topic in EQUIPMENT_TOPICS:
-                self.f.set_equipment_input(EQUIPMENT_TOPICS[topic], None)
             return
-        if topic in EQUIPMENT_TOPICS:
-            self._on_equipment(topic, data, received_at, retained)
-        elif topic == PLAN_TOPIC:
+        if topic == PLAN_TOPIC:
             self._on_plan(data)
         elif topic == FMS_TASK_TOPIC:
             self._on_task(data)
-
-    def _on_equipment(self, topic, data, received_at, retained):
-        equip = EQUIPMENT_TOPICS[topic]
-        try:
-            mid, state = data["msg_id"], data["state"]
-            if not isinstance(mid, str) or not mid or data.get("equip_id") != equip:
-                raise ValueError("msg_id/equip_id 불일치")
-            if not isinstance(state, str) or state not in {"RUN", "IDLE", "STOP", "FAULT"}:
-                raise ValueError("알 수 없는 실물 상태")
-            stamp = datetime.fromisoformat(data["ts"])
-            if stamp.tzinfo is None or stamp.utcoffset() is None:
-                raise ValueError("시간대가 포함된 ts가 필요하다")
-            key = (equip, mid)
-            if key in self.equipment_seen:
-                return
-            previous = self.equipment_source_times.get(equip)
-            if previous is not None and stamp < previous:
-                self.ignored.append((topic, "역순 실물 상태 무시"))
-                return
-            self.equipment_seen[key] = True
-            if len(self.equipment_seen) > 10000:
-                self.equipment_seen.popitem(last=False)
-            self.equipment_source_times[equip] = stamp
-            received = self.monotonic_fn() if received_at is None else received_at
-            self.equipment_last_received[equip] = received
-            # 오래된 retained RUN으로 재기동 시 공정을 시작하지 않는다.
-            age = (self.now_fn() - stamp).total_seconds()
-            fresh = not retained or -5 <= age < EQUIPMENT_STALE_SEC
-            self.f.set_equipment_input(equip, state if fresh else None)
-        except (KeyError, ValueError, TypeError, OverflowError) as exc:
-            self.f.set_equipment_input(equip, None)
-            self.ignored.append((topic, f"실물 상태 거부: {exc}"))
-
-    def check_equipment_freshness(self):
-        now = self.monotonic_fn()
-        for equip, received in self.equipment_last_received.items():
-            if now - received >= EQUIPMENT_STALE_SEC and self.f.equipment_inputs.get(equip) is not None:
-                self.f.set_equipment_input(equip, None)
 
     def _on_plan(self, data):
         try:
@@ -141,8 +88,7 @@ class ProductionNode:
             self.ignored.append((FMS_TASK_TOPIC, f"{body} leg {leg} {status}를 받을 수 없다"))
 
     def advance(self, dt_sim, dt_wall):
-        """단일 owner에서 입력 신선도·코어 tick·사건 drain. 전송 방식과 독립적."""
-        self.check_equipment_freshness()
+        """단일 owner에서 가상 코어 tick·사건 drain. 실물 상태 판단·운송 정책을 수행하지 않는다."""
         self.f.tick(dt_sim)
         events = self.f.drain()
         self.since_resend += dt_wall

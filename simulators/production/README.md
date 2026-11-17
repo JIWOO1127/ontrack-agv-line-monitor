@@ -2,7 +2,11 @@
 
 투입 계획대로 차를 한 대씩 넣어 `IN → M1~M5 → BF → 셀 → Q1~Q3 → OUT` 으로 흘리고, 셀·검사에서 판정(OK/NG)을 낸다. 실제 공장 설비를 대신한다. 근거: `docs/plan/T3-18.md` §2, `docs/design/interface.md` §3.1·3.3~3.5.
 
-**기본 출력은 OPC UA다.** 계획·FMS 결과·실물 상태는 MQTT로 구독하고, 설비/라인 Snapshot과 사건 버퍼를 OPC UA로 제공한다. DAS(T3-9)가 이를 MQTT로 변환한다. `--output mqtt`는 명시적으로 선택하는 임시 직접 출력이며 DAS와 동시에 같은 토픽을 발행하지 않는다. 실제 Node-RED/실물 장비 공동 시험은 아직 하지 않았다.
+**기본 출력은 OPC UA다.** 계획·FMS 픽업/배송 결과만 MQTT로 구독하고, 설비/라인 Snapshot과 사건 버퍼를 OPC UA로 제공한다. DAS(T3-9)가 이를 MQTT로 변환한다. `--output mqtt`는 명시적으로 선택하는 임시 직접 출력이며 DAS와 동시에 같은 토픽을 발행하지 않는다. 실제 Node-RED/실물 장비 공동 시험은 아직 하지 않았다.
+
+## 역할 경계 (Stage3-2 확정)
+
+시뮬레이터는 실제 설비라고 가정한 가상 설비 동작·상태를 출력한다. 배차·목적지 선택·재배정·실물 상태 판단은 FMS 책임이다. 실물 PLC/인버터 status를 구독하거나 그 상태로 가상 S1/검사를 정지시키지 않는다. FMS 배송 결과 전에는 BF/셀에서 임의로 차량을 운송하지 않는다. 공정 cycle/점유/판정/가상 고장 재현은 가상 설비 자신의 동작이다. [최신 합의와 검증](../../docs/plan/T3-18-stage3-2.md)을 따른다.
 
 ## 실행
 
@@ -13,14 +17,13 @@ pip install -r simulators/requirements.txt -r simulators/requirements-opcua.txt
 cd simulators
 python -m production --dry-run --spec CARGO --qty 2       # 브로커 없이 흐름과 "DAS 가 만들 메시지"를 출력
 python -m production --output opcua --host localhost --port 1883  # MQTT 입력 → OPC UA 출력
-python -m production --standalone --host localhost --port 1883 --fault S2-EQ1@120+300   # 고장 시연
+python -m production --host localhost --port 1883 --fault S2-EQ1@120+300   # 고장 시연
 python -m unittest discover -s . -v                        # 시험 (저장소 루트에서는 -s simulators)
 ```
 
 | 옵션 | 뜻 |
 |---|---|
 | `--spec`, `--qty` | CARGO·PASSENGER·WAV·CHASSIS, 대수 |
-| `--standalone` | 실물 없는 OPC UA 단독 시험. 최초 미수신 진행을 허용하며 수신 후 5초 무수신은 정지 |
 | `--seed` | 같은 seed 면 같은 결과 |
 | `--ng-rate` | 판정(셀·Q1~Q3)이 NG 일 확률 0~1. 기본 0 |
 | `--pickup-delay`, `--transit` | (dry-run) 가짜 AGV 가 BF 에서 싣기까지, 내려놓기까지 걸리는 초 |
@@ -44,7 +47,7 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 - **결품(`--enforce-stock`)**: 켜면 재고가 없는 셀은 `ARRIVE` 만 하고 `START` 하지 못한 채 키트가 공급될 때까지 기다린다(NG 재작업은 키트를 다시 쓰지 않는다). 공급은 `--supply S2:KIT-S2@600+5` 처럼 시연 옵션으로 한다. 처음 재고는 `--stock S2:KIT-S2=0`. S4 의 패신저·WAV 는 기준정보상 재고 0 으로 시작하므로 공급이 없으면 계속 기다린다.
 - **고장(`--fault S2-EQ1@120+300`)**: 설비가 `FAULT` 가 되면 `equip/{장비}/event` `FAULT`(`alarm_code`)와 `equip/{장비}/status` `FAULT` 가 나가고, 그 공정은 복구될 때까지 작업 시간이 멈췄다가 남은 시간만큼 이어진다(`RECOVER` 이벤트). 메인 라인(M1~M5) 고장은 `line/{구역}/status` 를 `STOP`(사유 "설비")으로 낸다. FMS 는 셀 장비 ID 앞부분(`S2-EQ1` → S2)으로 셀을 알아, 고장 난 기본 셀 대신 넘침 셀로 돌린다(`REASSIGN_CELL_FAULT`).
 - **라인 상태**: `line/{구역}/status` 는 BF(점유 칸 수)와 M1~M5 를 낸다.
-- **실물 입력**: S1-PLC1·Q-CV1의 DAS status를 MQTT로 받아 해당 셀/검사 공정을 정지·재개한다. 한 번 수신 후 5초 무수신은 동결한다. 기본 실행은 최초 유효 실물 상태 전에도 해당 공정을 대기시킨다. `--standalone`만 최초 미수신 진행을 허용한다. S1 RUN/IDLE, Q-CV1 RUN으로 재개하며 메인라인/S2~S4는 독립 진행한다. Q-CV1은 조립 후 검사 이송 컨베이어 인버터다. OPC UA는 실물 PLC/인버터 노드를 만들지 않으며 S1-EQ1/EQ2 state·alarm 합치기는 DAS가 담당한다.
+- **실물과 분리**: S1-PLC1·Q-CV1의 상태/계측 수집은 DAS, 운송 판단은 FMS 담당이다. 생산 시뮬레이터는 이를 구독하지 않고 계획/FMS 결과로만 가상 설비를 진행한다. OPC UA는 실물 PLC/인버터 노드를 만들지 않는다. S1-EQ1/EQ2 Snapshot은 계속 제공하며 DAS의 실물 필드 합치기를 코어에 되먹임하지 않는다.
 
 ## 코드
 
@@ -91,4 +94,4 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 
 ## Stage3 실행·검증
 
-[Stage3 실행 가이드와 실제 검증 결과](../../docs/plan/T3-18-stage3.md). 로컬 격리 Mosquitto 입력→OPC UA 출력 시험 포함 159개 PASS. 실제 팀 FMS·Node-RED·PLC·인버터 연동 검증과는 구분한다.
+[Stage3 실행 가이드](../../docs/plan/T3-18-stage3.md)는 초기 구현 기록이며, 실물 상태 입력/동결/standalone 정책은 폐기했다. 현재 역할과 검증은 [Stage3-2](../../docs/plan/T3-18-stage3-2.md)를 따른다. 실제 팀 FMS·Node-RED·PLC·인버터 공동 시험과 로컬 소켓 시험을 구분한다.

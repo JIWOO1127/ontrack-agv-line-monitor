@@ -13,14 +13,13 @@ log = logging.getLogger("production-opcua")
 
 class MqttInput:
     def __init__(self, subscriptions, host, port, client_id="production-sim-opcua", client=None,
-                 monotonic_fn=time.monotonic, queue_size=4096):
+                 queue_size=4096):
         if client is None:
             import paho.mqtt.client as mqtt
             client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=True)
         self.client = client
         self.subscriptions = list(subscriptions)
         self.host, self.port = host, port
-        self.monotonic_fn = monotonic_fn
         self.messages = queue.Queue(maxsize=queue_size)
         self.connected = threading.Event()
         self.failure = None
@@ -48,7 +47,7 @@ class MqttInput:
         try:
             if len(msg.payload) > 1024 * 1024:
                 raise ValueError("MQTT 입력이 1MiB를 초과했다")
-            self.messages.put_nowait((msg.topic, bytes(msg.payload), self.monotonic_fn(), bool(msg.retain)))
+            self.messages.put_nowait((msg.topic, bytes(msg.payload)))
         except (queue.Full, ValueError) as exc:
             self.failure = RuntimeError(f"MQTT 입력 큐 처리 실패: {exc}")
 
@@ -80,8 +79,8 @@ class OpcUaRunner:
 
     async def step(self, server, dt_wall):
         # paho callback에서는 큐 적재만. 입력/시계/사건 소비는 이 루프만 수행한다.
-        for topic, payload, received_at, retained in self.input.drain():
-            self.node.on_message(topic, payload, received_at=received_at, retained=retained)
+        for topic, payload in self.input.drain():
+            self.node.on_message(topic, payload)
         for topic, reason in self.node.ignored:
             log.warning("입력 거부 %s: %s", topic, reason)
         self.node.ignored.clear()

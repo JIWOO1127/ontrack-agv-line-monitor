@@ -52,7 +52,6 @@ class Factory:
         self.counter = {}       # yymmdd -> 마지막 번호
         self.stock = dict(master.initial_stock)
         self.enforce_stock = enforce_stock  # 켜면 재고가 없는 셀은 시작하지 못하고 기다린다(결품)
-        self.equipment_inputs = {}  # 실물 입력. 미수신은 키 없음, None은 관측 불명/통신 단절.
         self.faults = {}        # equip_id -> alarm_code (지금 고장 난 설비)
         self._zone_of = {e: z for z, eqs in master.equipment_by_zone.items() for e, _ in eqs}
         self._schedule = []     # (시각, 순번, 함수) — 시험·시연용 예약(고장·공급)
@@ -156,23 +155,9 @@ class Factory:
     def _main_halted(self):
         return any(self._zone_of.get(e) in MAIN for e in self.faults)
 
-    def set_equipment_input(self, equip_id, state):
-        """정규화된 실물 상태만 적용한다. 통신 시계는 adapter에서 판단한다."""
-        if equip_id not in {"S1-PLC1", "Q-CV1"}:
-            raise ValueError(f"미지원 실물 입력: {equip_id}")
-        if state not in {None, "RUN", "IDLE", "STOP", "FAULT"}:
-            raise ValueError(f"실물 상태 오류: {state}")
-        self.equipment_inputs[equip_id] = state
-        for zone in (["S1"] if equip_id == "S1-PLC1" else QUALITY):
-            self._equip_status(zone)
-
     def _halted(self, zone):
-        external = False
-        if zone == "S1" and "S1-PLC1" in self.equipment_inputs:
-            external = self.equipment_inputs["S1-PLC1"] not in {"RUN", "IDLE"}
-        if zone in QUALITY and "Q-CV1" in self.equipment_inputs:
-            external = self.equipment_inputs["Q-CV1"] != "RUN"
-        return external or (zone in MAIN and self._main_halted()) or any(
+        # 가상 설비 자신의 시험 고장만 반영한다. 실물 PLC/인버터 입력은 받지 않는다.
+        return (zone in MAIN and self._main_halted()) or any(
             self._zone_of.get(e) == zone for e in self.faults)
 
     def _refresh_fault_status(self, zone):

@@ -70,8 +70,9 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 # 실제 시간을 배속하지 않고 시험용 cycle 설정만 작게 한다.
                 master.zones = {key: replace(zone, cycle_sec=0.2) if zone.cycle_sec is not None else zone
                                 for key, zone in master.zones.items()}
+                master.zones["S1"] = replace(master.zones["S1"], cycle_sec=1.0)
                 factory = Factory(master, datetime.now(timezone.utc))
-                node = ProductionNode(factory, require_equipment=True)
+                node = ProductionNode(factory)
                 transport = MqttInput(node.subscriptions, "127.0.0.1", broker_port,
                                       client_id="stage3-test-production")
                 endpoint = f"opc.tcp://127.0.0.1:{ua_port}/ontrack/"
@@ -84,7 +85,7 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 async with Client(endpoint) as client:
                     idx = await client.get_namespace_index(NAMESPACE_URI)
                     await publish(PLAN_TOPIC, {"plan_id":"SMOKE", "version":1,
-                                  "items":[{"seq":1,"spec":"CARGO","qty":1,"priority":0,"planned_start":None}]})
+                                  "items":[{"seq":1,"spec":"PASSENGER","qty":1,"priority":0,"planned_start":None}]})
                     batch = None
                     for _ in range(100):
                         batch = await read_events(client, idx)
@@ -95,11 +96,11 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                         self.fail("계획 수신 후 BF 사건이 OPC UA로 나오지 않았다")
                     registration = next(e for e in batch["events"] if e["body"].get("event_type") == "BODY_REGISTERED")
                     body = registration["body"]["body_no"]
-                    task = {"task_id":"SMOKE-1-1-L1", "body_no":body, "leg":1, "type":"BODY_TRANSFER", "to_station":"ST-S2-N"}
+                    task = {"task_id":"SMOKE-1-1-L1", "body_no":body, "leg":1, "type":"BODY_TRANSFER", "to_station":"ST-S1-N"}
                     await publish(FMS_TASK_TOPIC, {**task, "status":"TO_DROPOFF"})
                     await publish(FMS_TASK_TOPIC, {**task, "status":"COMPLETED"})
                     for _ in range(100):
-                        state = await read_equipment(client, idx, "S2-EQ1")
+                        state = await read_equipment(client, idx, "S1-EQ1")
                         if state["current_body_no"] == body:
                             break
                         await asyncio.sleep(0.05)
@@ -108,13 +109,21 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     await publish("ontrack/v1/equip/S1-PLC1/status", {
                         "msg_id":"plc-stop", "ts":datetime.now(timezone.utc).isoformat(),
                         "equip_id":"S1-PLC1", "state":"STOP"})
+                    await publish("ontrack/v1/equip/Q-CV1/status", {
+                        "msg_id":"inv-fault", "ts":datetime.now(timezone.utc).isoformat(),
+                        "equip_id":"Q-CV1", "state":"FAULT"})
                     for _ in range(100):
-                        if factory.equipment_inputs.get("S1-PLC1") == "STOP":
+                        final = await read_events(client, idx)
+                        if any(e["body"].get("step_id") == "S1" and e["body"].get("phase") == "END"
+                               for e in final["events"]):
                             break
-                        await asyncio.sleep(0.02)
-                    self.assertEqual("STOP", factory.equipment_inputs.get("S1-PLC1"))
-                    final = await read_events(client, idx)
-                    self.assertTrue(any(e["body"].get("step_id") == "S2" for e in final["events"]))
+                        await asyncio.sleep(0.05)
+                    else:
+                        self.fail("실물 STOP/FAULT와 독립적으로 가상 S1 공정이 완료되어야 한다")
+                    state = await read_equipment(client, idx, "S1-EQ1")
+                    self.assertEqual(body, state["current_body_no"])
+                    self.assertEqual("IDLE", state["state"])
+                    self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC}, set(transport.subscriptions))
                 stop.set()
                 await asyncio.wait_for(runner_task, 5)
                 runner_task = None
@@ -123,7 +132,8 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 while not seen.empty():
                     messages.append(seen.get_nowait())
                 self.assertTrue(messages)
-                allowed = {PLAN_TOPIC, FMS_TASK_TOPIC, "ontrack/v1/equip/S1-PLC1/status"}
+                allowed = {PLAN_TOPIC, FMS_TASK_TOPIC, "ontrack/v1/equip/S1-PLC1/status",
+                           "ontrack/v1/equip/Q-CV1/status"}
                 self.assertTrue(all(topic in allowed for topic, _ in messages), messages)
                 self.assertFalse(any(topic == "ontrack/v1/vehicle/event" or topic.startswith("ontrack/v1/line/")
                                      for topic, _ in messages))

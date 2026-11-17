@@ -118,12 +118,13 @@ class RuntimeTest(unittest.IsolatedAsyncioTestCase):
             main(["--time-scale", "2"])
         self.assertEqual(2, exc.exception.code)
 
-    def test_cli_waits_for_hardware_by_default_and_standalone_is_explicit(self):
+    def test_cli_has_no_hardware_gate_and_rejects_removed_standalone_option(self):
         from production.__main__ import main
         from production.opcua_runtime import OpcUaRunner
-        for args, required in (([], True), (["--standalone"], False)):
-            with self.subTest(args=args):
-                with patch("production.__main__.ProductionNode", wraps=ProductionNode) as create_node:
-                    with patch.object(OpcUaRunner, "run", return_value=None):
-                        main(["--duration", "1", *args])
-                self.assertEqual(required, create_node.call_args.kwargs["require_equipment"])
+        with patch("production.__main__.ProductionNode", wraps=ProductionNode) as create_node:
+            with patch.object(OpcUaRunner, "run", return_value=None):
+                main(["--duration", "1"])
+        self.assertEqual({}, create_node.call_args.kwargs)
+        with self.assertRaises(SystemExit) as exc:
+            main(["--standalone"])
+        self.assertEqual(2, exc.exception.code)

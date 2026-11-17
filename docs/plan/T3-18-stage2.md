@@ -1,6 +1,6 @@
 # T3-18 / T3-28 다음 단계 준비
 
-이 문서는 Stage2 당시 결과다. 이후 정식 실행·실물 입력은 [Stage3](T3-18-stage3.md)를 따른다.
+이 문서는 Stage2 당시 결과다. 현재 정식 실행과 실물/가상 역할 분리는 [Stage3-2](T3-18-stage3-2.md)를 따른다. 아래 실물→코어 입력 계획은 최신 합의로 폐기했다.
 DAS 계약: [T3-41 v2.1 §4.2·§7](https://github.com/sfaas3-team3/sfaas3-team3/blob/8cf626e/docs/design/das-mapping.md) (별도 docs/T3-41-das-mapping 브랜치, PR #52).
 
 ## 구현

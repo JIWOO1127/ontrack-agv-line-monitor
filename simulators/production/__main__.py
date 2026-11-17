@@ -2,7 +2,7 @@
 
   cd simulators
   python -m production --dry-run --spec CARGO --qty 2          # 코어만(브로커 없음)
-  python -m production --host localhost --port 1883            # MQTT 입력 → OPC UA 출력. 실물 상태 수신 전 해당 공정 대기
+  python -m production --host localhost --port 1883            # MQTT 입력 → OPC UA 출력. 가상 설비 동작은 계획과 FMS 운송 결과에 따른다
   python -m production ... --fault S2-EQ1@120+300              # 고장 시연(120초에 고장, 300초 뒤 복구). 옵션 설명은 --help
 """
 import argparse
@@ -33,8 +33,6 @@ def main(argv=None):
     p.add_argument("--opcua-endpoint", default="opc.tcp://127.0.0.1:4840/ontrack/")
     p.add_argument("--mqtt-client-id", default="production-sim-opcua")
     p.add_argument("--duration", type=float, default=None, help="실제 실행 초. 생략하면 종료 신호까지")
-    p.add_argument("--standalone", action="store_true",
-                   help="실물 없는 OPC UA 단독 시험: 최초 실물 상태 수신 전 진행 허용. 수신 후 단절은 정지")
     p.add_argument("--master-data", default=None, help="기준정보 폴더(기본: docs/design/master-data)")
     p.add_argument("--seed", type=int, default=0, help="같은 seed 면 같은 결과")
     p.add_argument("--ng-rate", type=float, default=0.0, help="판정(셀·Q1~Q3)이 NG 일 확률 0~1")
@@ -55,11 +53,9 @@ def main(argv=None):
     if not math.isfinite(a.time_scale) or a.time_scale <= 0:
         p.error("time-scale은 유한한 양수여야 한다")
     if a.output == "opcua" and a.time_scale != 1.0:
-        p.error("실물 상태/실제 ts 연동 OPC UA 모드는 time-scale=1만 허용한다. 배속은 opcua_preview에서 시험한다")
+        p.error("실제 ts 계약을 사용하는 OPC UA 모드는 time-scale=1만 허용한다. 배속은 opcua_preview에서 시험한다")
     if a.duration is not None and (not math.isfinite(a.duration) or a.duration <= 0):
         p.error("duration은 양의 실제 초여야 한다")
-    if a.standalone and a.output != "opcua":
-        p.error("standalone은 OPC UA 단독 시험 옵션이다")
     logging.getLogger("asyncua").setLevel(logging.WARNING)
     master = masterdata.load(a.master_data)
     factory = Factory(master, datetime.now(KST), seed=a.seed, ng_rate=a.ng_rate, enforce_stock=a.enforce_stock)
@@ -72,11 +68,7 @@ def main(argv=None):
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
-        node = ProductionNode(factory, require_equipment=a.output == "opcua" and not a.standalone)
-        if a.output == "opcua":
-            logging.getLogger("production-sim").info(
-                "실물 입력 정책: %s",
-                "단독 시험: 최초 미수신 진행 허용" if a.standalone else "S1-PLC1/Q-CV1 최초 유효 상태 전 해당 공정 대기")
+        node = ProductionNode(factory)
         if a.output == "opcua":
             try:
                 from production.opcua_runtime import MqttInput, OpcUaRunner
