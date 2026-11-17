@@ -85,6 +85,48 @@ export function wipVehicles(vehicles) {
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
 }
 
+// 단계 진행: 마지막 회차가 끝났으면 완료, 시작했으면 작업 중, 들어오기만 했으면 대기
+function stepPhase(step) {
+  const last = step?.attempts?.[step.attempts.length - 1]
+  if (!last) return ''
+  return last.endedAt != null ? '완료' : last.startedAt != null ? '작업 중' : '대기'
+}
+
+// 작업 탭 "설비·라인 작업": 지금 차량이 들어와 있는 구역별로 그 차량의 단계와 구역 설비 상태.
+// 차량 없는 구역은 뺀다(할 일이 없음). 구역 순서는 기준정보를 따른다.
+export function zoneJobs(vehicles, equipments, layout) {
+  const eqById = Object.fromEntries(toList(equipments).map((e) => [e.equipId, e]))
+  const order = (layout?.ZONES || []).map((z) => z.id)
+  const nameOf = Object.fromEntries((layout?.ZONES || []).map((z) => [z.id, z.name]))
+  const byZone = new Map()
+  for (const v of wipVehicles(vehicles)) {
+    if (!v.currentZone) continue
+    const step = currentStep(v)
+    if (!byZone.has(v.currentZone)) byZone.set(v.currentZone, [])
+    byZone.get(v.currentZone).push({
+      bodyNo: v.bodyNo,
+      spec: v.spec,
+      stepLabel: step?.label || '',
+      phase: stepPhase(step),
+    })
+  }
+  const pos = (id) => {
+    const i = order.indexOf(id)
+    return i < 0 ? order.length : i
+  }
+  return [...byZone.entries()]
+    .sort(([a], [b]) => pos(a) - pos(b) || a.localeCompare(b))
+    .map(([zoneId, list]) => ({
+      zoneId,
+      name: nameOf[zoneId] || '',
+      vehicles: list,
+      units: (layout?.EQUIPMENT_UNITS || [])
+        .filter((u) => u.zoneId === zoneId)
+        .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0))
+        .map((u) => ({ id: u.id, name: u.name, state: eqById[u.id]?.state ?? 'UNKNOWN' })),
+    }))
+}
+
 const DONE_TASK = new Set(['COMPLETED', 'CANCELLED', 'FAILED'])
 // task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, ETA 짧은 것이 위
 export function groupTasks(tasks) {

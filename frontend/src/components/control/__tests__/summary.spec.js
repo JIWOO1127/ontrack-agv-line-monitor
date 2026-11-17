@@ -15,6 +15,7 @@ import {
   sortAlerts,
   toList,
   wipVehicles,
+  zoneJobs,
 } from '../summary'
 import { hms, mss, pct, ngText, stateClass } from '../format'
 
@@ -297,5 +298,61 @@ describe('왼쪽 서랍 AGV·설비 현황', () => {
     })
     expect(groups[2].zones[0].zoneId).toBe('Q1~Q3')
     expect(equipmentGroups({}, {}, null)).toEqual([])
+  })
+})
+
+describe('설비·라인 작업 (구역별 지금 하는 일)', () => {
+  const layout = {
+    ZONES: [
+      { id: 'M1', name: '도어 탈거', zoneType: '컨베이어' },
+      { id: 'S2', name: '카고 셀', zoneType: '셀' },
+    ],
+    EQUIPMENT_UNITS: [
+      { id: 'S2-EQ1', zoneId: 'S2', name: '체결 로봇', slot: 0 },
+      { id: 'S2-EQ2', zoneId: 'S2', name: '시험기', slot: 1 },
+      { id: 'M1-EQ1', zoneId: 'M1', name: '탈거 로봇', slot: 0 },
+    ],
+  }
+  const v = (bodyNo, currentZone, attempts, o = {}) => ({
+    bodyNo,
+    spec: 'CARGO',
+    status: 'IN_PROGRESS',
+    currentZone,
+    createdAt: 1,
+    steps: [{ stepId: currentZone, label: '셀', attempts }],
+    ...o,
+  })
+  const at = (o) => ({ round: 1, arrivedAt: null, startedAt: null, endedAt: null, ...o })
+
+  it('차량이 있는 구역만, 구역 순서대로, 차량 단계와 설비 상태를 붙인다', () => {
+    const rows = zoneJobs(
+      {
+        a: v('PV5-0002', 'S2', [at({ startedAt: 5 })]),
+        b: v('PV5-0001', 'M1', [at({ arrivedAt: 3 })]),
+        c: v('PV5-0003', 'S2', [at({ arrivedAt: 4 })]),
+        done: v('PV5-0009', 'M1', [], { status: 'DONE' }),
+      },
+      { 'S2-EQ1': { equipId: 'S2-EQ1', state: 'DOWN' } },
+      layout,
+    )
+    expect(rows.map((r) => r.zoneId)).toEqual(['M1', 'S2'])
+    expect(rows[0].vehicles).toEqual([
+      expect.objectContaining({ bodyNo: 'PV5-0001', phase: '대기' }),
+    ])
+    expect(rows[1].vehicles.map((x) => [x.bodyNo, x.phase])).toEqual([
+      ['PV5-0002', '작업 중'],
+      ['PV5-0003', '대기'],
+    ])
+    expect(rows[1]).toMatchObject({ name: '카고 셀' })
+    expect(rows[1].units.map((u) => [u.id, u.state])).toEqual([
+      ['S2-EQ1', 'DOWN'],
+      ['S2-EQ2', 'UNKNOWN'], // 받은 적 없음
+    ])
+  })
+
+  it('구역을 모르는 차량·빈 입력은 건너뛴다', () => {
+    expect(zoneJobs({ a: v('X', null, []) }, {}, layout)).toEqual([])
+    expect(zoneJobs({}, {}, null)).toEqual([])
+    expect(zoneJobs(null, null, layout)).toEqual([])
   })
 })

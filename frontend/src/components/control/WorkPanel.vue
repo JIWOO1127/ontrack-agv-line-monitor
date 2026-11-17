@@ -3,7 +3,16 @@
 // · AGV 현황(FleetList) · 설비 현황(EquipStatusList)
 // 줄을 누르면 상세 카드(select). 계산은 summary.js.
 import { computed, ref } from 'vue'
-import { LEG_LABEL, SPEC_LABEL, TASK_STATUS_LABEL, TASK_TYPE_LABEL, label, pct } from './format'
+import {
+  EQUIP_STATE_LABEL,
+  LEG_LABEL,
+  SPEC_LABEL,
+  TASK_STATUS_LABEL,
+  TASK_TYPE_LABEL,
+  label,
+  pct,
+  stateClass,
+} from './format'
 import {
   currentStep,
   fleetRows,
@@ -13,6 +22,7 @@ import {
   taskBoard,
   reworkCount,
   wipVehicles,
+  zoneJobs,
 } from './summary'
 import FleetList from './FleetList.vue'
 import EquipStatusList from './EquipStatusList.vue'
@@ -47,6 +57,7 @@ const FILTERS = [
   { id: 'waiting', label: '대기', empty: '대기 작업 없음', test: 'task-waiting' },
   { id: 'recent', label: '최근 완료', empty: '최근 30분 안에 끝난 작업 없음', test: 'task-recent' },
 ]
+const zones = computed(() => zoneJobs(props.vehicles, props.equipments, props.layout))
 const cur = computed(() => FILTERS.find((f) => f.id === filter.value))
 // 스테이션 이름 (기준정보). 없으면 ID 그대로
 const stationName = (id) => (id ? props.layout?.STATIONS?.[id]?.name || id : '—')
@@ -186,7 +197,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
             {{ f.label }}
           </button>
         </div>
-        <span class="ov-faint">배정·재배정은 FMS가 자동</span>
+        <span class="ov-faint tfilter-hint">배정·재배정은 FMS가 자동</span>
       </div>
       <div v-if="!shown.length" class="ov-empty">{{ cur.empty }}</div>
       <component
@@ -226,11 +237,103 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         </span>
         <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
       </component>
+
+      <!-- 설비·라인 작업: 지금 차량이 들어와 있는 구역별 (진행 중 필터에서만) -->
+      <template v-if="filter === 'active' && zones.length">
+        <div class="ov-sec-title">
+          <span
+            >설비·라인 작업 <span class="mono">{{ zones.length }}</span></span
+          >
+          <span class="ov-faint" style="font-weight: 400">차량이 있는 구역</span>
+        </div>
+        <div v-for="z in zones" :key="z.zoneId" class="zjob" data-test="zone-job">
+          <button
+            type="button"
+            class="zj-head"
+            data-test="zone-job-head"
+            @click="emit('select', 'zone', z.zoneId)"
+          >
+            <b class="mono">{{ z.zoneId }}</b>
+            <span class="ov-muted">{{ z.name }}</span>
+            <span class="zj-eq">
+              <span
+                v-for="u in z.units"
+                :key="u.id"
+                class="mono zj-unit"
+                :class="stateClass(u.state)"
+                :title="u.name"
+                data-test="zone-job-unit"
+                >{{ u.id }} {{ label(EQUIP_STATE_LABEL, u.state) }}</span
+              >
+            </span>
+          </button>
+          <button
+            v-for="c in z.vehicles"
+            :key="c.bodyNo"
+            type="button"
+            class="zj-veh"
+            data-test="zone-job-vehicle"
+            @click="emit('select', 'vehicle', c.bodyNo)"
+          >
+            <span class="mono">{{ shortBody(c.bodyNo) }}</span>
+            <span class="ov-muted">{{ SPEC_LABEL[c.spec] || c.spec }}</span>
+            <span class="ov-muted zj-step">{{ c.stepLabel }}</span>
+            <span class="zj-phase">{{ c.phase }}</span>
+          </button>
+        </div>
+      </template>
     </template>
   </div>
 </template>
 
 <style scoped>
+.zjob {
+  border-bottom: 1px solid var(--line);
+}
+.zj-head,
+.zj-veh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: var(--surface);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.zj-head {
+  flex-wrap: wrap;
+  padding: 6px 12px 2px;
+}
+.zj-veh {
+  padding: 2px 12px 2px 28px;
+}
+.zj-head:hover,
+.zj-veh:hover {
+  background: var(--surface-2);
+}
+.zj-eq {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  margin-left: auto;
+}
+.zj-unit {
+  white-space: nowrap;
+}
+.zj-step {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-phase {
+  margin-left: auto;
+  color: var(--text-2);
+}
 .cause {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -256,6 +359,19 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
   padding: 4px 12px 8px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-sm);
+}
+/* 서랍이 좁아도 필터 글자는 줄바꿈하지 않는다(버튼 높이가 고정이라 두 줄이면 잘림). 줄어드는 건 오른쪽 안내 글 */
+.tfilter .ov-seg {
+  flex-shrink: 0;
+}
+.tfilter .ov-seg button {
+  white-space: nowrap;
+}
+.tfilter-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .trow {
   display: flex;

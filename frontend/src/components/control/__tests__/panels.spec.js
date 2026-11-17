@@ -186,6 +186,44 @@ describe('WorkPanel 작업 탭 FMS 필드', () => {
   })
 })
 
+describe('WorkPanel 작업 탭 설비·라인 작업', () => {
+  const layout = {
+    ZONES: [{ id: 'S2', name: '카고 셀', zoneType: '셀' }],
+    EQUIPMENT_UNITS: [{ id: 'S2-EQ1', zoneId: 'S2', name: '체결 로봇', slot: 0 }],
+  }
+  const onLine = {
+    A: { ...vehicles.A, currentZone: 'S2' },
+    B: vehicles.B,
+  }
+  it('진행 중 목록 아래에 구역별로 보이고, 구역·차량을 누르면 선택한다', async () => {
+    const w = mount(WorkPanel, {
+      props: { vehicles: onLine, tasks, plans: [], layout, equipments: {} },
+    })
+    const rows = w.findAll('[data-test="zone-job"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('S2')
+    expect(rows[0].text()).toContain('카고 셀')
+    expect(rows[0].text()).toContain('0001')
+    // 설비 상태는 설비 ID 전체로 (끝 글자만 보이면 어느 설비인지 모름)
+    expect(rows[0].get('[data-test="zone-job-unit"]').text()).toContain('S2-EQ1')
+    await rows[0].get('[data-test="zone-job-head"]').trigger('click')
+    await rows[0].get('[data-test="zone-job-vehicle"]').trigger('click')
+    expect(w.emitted('select')).toEqual([
+      ['zone', 'S2'],
+      ['vehicle', 'PV5-261116-0001'],
+    ])
+  })
+  it('대기·최근 완료 필터에서는 숨기고, 구역에 차량이 없으면 구역 줄이 없다', async () => {
+    const w = mount(WorkPanel, {
+      props: { vehicles: onLine, tasks, plans: [], layout, equipments: {} },
+    })
+    await w.get('[data-test="filter-waiting"]').trigger('click')
+    expect(w.findAll('[data-test="zone-job"]')).toHaveLength(0)
+    const empty = mount(WorkPanel, { props: { vehicles: {}, tasks, plans: [], layout } })
+    expect(empty.findAll('[data-test="zone-job"]')).toHaveLength(0)
+  })
+})
+
 describe('KpiPanel', () => {
   it('계산 못 하는 값은 —', () => {
     const w = mount(KpiPanel, { props: { kpi: kpis({}) } })
