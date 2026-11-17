@@ -49,6 +49,7 @@ const tasks = {
 describe('WorkPanel', () => {
   it('재공 차량: 지금 단계와 재작업 회수, 누르면 차량 선택', async () => {
     const w = mount(WorkPanel, { props: { vehicles, tasks, plans: [] } })
+    await w.get('[data-test="tab-vehicles"]').trigger('click')
     const rows = w.findAll('[data-test="wip-row"]')
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('S2')
@@ -57,20 +58,44 @@ describe('WorkPanel', () => {
     expect(w.emitted('select')).toEqual([['vehicle', 'PV5-261116-0001']])
     expect(w.get('[data-test="plan-progress"]').text()).toContain('발행된 계획 없음')
   })
-  it('작업 탭: 진행·대기, 진행 줄을 누르면 AGV 선택', async () => {
+  it('작업 탭(처음 탭): 요약, 진행 중·대기 필터, 진행 줄을 누르면 AGV 선택', async () => {
     const w = mount(WorkPanel, {
       props: {
         vehicles: {},
         tasks,
         plans: [{ status: 'RELEASED', total: 10, released: 5, done: 2 }],
+        layout: { STATIONS: { 'ST-S2-N': { name: 'S2 북쪽 차체 도킹' } } },
       },
     })
     expect(w.get('[data-test="plan-progress"]').text()).toContain('완료 2/10')
-    await w.findAll('[role="tab"]')[1].trigger('click')
-    expect(w.findAll('[data-test="task-active"]')).toHaveLength(1)
-    expect(w.findAll('[data-test="task-waiting"]')).toHaveLength(1)
-    await w.get('[data-test="task-active"]').trigger('click')
+    expect(w.get('[data-test="task-summary"]').text()).toContain('진행 1')
+    expect(w.get('[data-test="task-summary"]').text()).toContain('대기 1')
+    const active = w.findAll('[data-test="task-active"]')
+    expect(active).toHaveLength(1)
+    expect(active[0].text()).toContain('S2 북쪽 차체 도킹')
+    // 픽업 이동 = 단계 2/5
+    expect(active[0].findAll('[data-test="legbar"] i.on')).toHaveLength(2)
+    await active[0].trigger('click')
     expect(w.emitted('select')).toEqual([['agv', 'AGV-B01']])
+    await w.get('[data-test="filter-waiting"]').trigger('click')
+    expect(w.findAll('[data-test="task-waiting"]')).toHaveLength(1)
+    expect(w.get('[data-test="task-waiting"]').text()).toContain('AGV 배정 전')
+  })
+  it('최근 완료: 30분 안에 끝난 작업만, 새것이 위', async () => {
+    const now = Date.now()
+    const w = mount(WorkPanel, {
+      props: {
+        plans: [],
+        tasks: {
+          a: { taskId: 'OLD', status: 'COMPLETED', agvId: 'AGV-B01', updatedAt: now - 40 * 60_000 },
+          b: { taskId: 'NEW', status: 'COMPLETED', agvId: 'AGV-B02', updatedAt: now - 60_000 },
+          c: { taskId: 'MID', status: 'CANCELLED', agvId: 'AGV-B03', updatedAt: now - 5 * 60_000 },
+        },
+      },
+    })
+    await w.get('[data-test="filter-recent"]').trigger('click')
+    const rows = w.findAll('[data-test="task-recent"]')
+    expect(rows.map((r) => r.get('.tid').text())).toEqual(['NEW', 'MID'])
   })
   it('서버가 계획 진행률을 안 보내면 null 대신 —', () => {
     const w = mount(WorkPanel, {
@@ -154,8 +179,9 @@ describe('WorkPanel 작업 탭 FMS 필드', () => {
         },
       },
     })
-    await w.findAll('[role="tab"]')[1].trigger('click')
     expect(w.get('[data-test="task-active"] [data-test="block-cause"]').text()).toBe('목적 셀 고장')
+    expect(w.get('[data-test="task-summary"]').text()).toContain('막힘 1')
+    await w.get('[data-test="filter-waiting"]').trigger('click')
     expect(w.get('[data-test="task-waiting"]').text()).toContain('셀 → 검사')
   })
 })

@@ -252,3 +252,23 @@ export function equipmentGroups(equipments, vehicles, layout) {
       .sort((a, b) => pos(a.zoneId) - pos(b.zoneId) || a.zoneId.localeCompare(b.zoneId)),
   })).filter((g) => g.zones.length)
 }
+
+// 왼쪽 서랍 작업 탭 (T3-48, 목업 FE-FLT-01): 진행 중 / 대기 / 최근 완료 + 위 요약
+// 최근 완료 = 끝난 지 RECENT_MS 안 (서버는 끝난 task를 30분 동안 목록에 둔다, tracking.md)
+export const RECENT_MS = 30 * 60_000
+export function taskBoard(tasks, now = Date.now()) {
+  const g = groupTasks(tasks)
+  const recent = toList(tasks)
+    .filter((t) => DONE_TASK.has(t.status) && now - (t.updatedAt ?? 0) < RECENT_MS)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  const blocked = [...g.active, ...g.waiting].filter((t) => t.status === 'BLOCKED').length
+  return { active: g.active, waiting: g.waiting, recent, blocked }
+}
+
+// 운반 단계 막대 (목업 ▬▬▬▬): 배정 → 픽업 이동 → 적재 → 운송 → 하역. 완료면 전부, 모르면 0
+const LEG_STEPS = ['ASSIGNED', 'TO_PICKUP', 'LOADING', 'TO_DROPOFF', 'UNLOADING']
+export function legProgress(status) {
+  if (status === 'COMPLETED') return { done: LEG_STEPS.length, total: LEG_STEPS.length }
+  const i = LEG_STEPS.indexOf(status)
+  return { done: i < 0 ? 0 : i + 1, total: LEG_STEPS.length }
+}
