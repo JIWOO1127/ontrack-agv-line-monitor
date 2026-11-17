@@ -56,6 +56,63 @@ describe('AppHeader', () => {
     expect(wrapper.find('[data-test="conn"]').classes()).toContain('is-critical')
   })
 
+  it('라인 상태는 관제 화면에서 실시간 값이 들어올 때만', async () => {
+    const { wrapper, router } = await setup('/')
+    const plant = usePlantStore()
+    plant.zones = {
+      M1: { zoneId: 'M1', state: 'STOP' },
+      BF: { zoneId: 'BF', state: 'RUN', bufferUsed: 2, bufferCapacity: 2 },
+    }
+    plant.realtimeStatus = 'closed'
+    await flushPromises()
+    expect(wrapper.find('[data-test="line"]').exists()).toBe(false)
+    plant.realtimeStatus = 'open'
+    await flushPromises()
+    const line = wrapper.get('[data-test="line"]')
+    expect(line.text()).toContain('정지')
+    expect(line.text()).toContain('2/2')
+    expect(line.classes()).toContain('is-warning')
+    expect(wrapper.get('[data-test="uph"]').text()).toContain('UPH 0')
+    await router.push('/plans')
+    await flushPromises()
+    expect(wrapper.find('[data-test="line"]').exists()).toBe(false)
+  })
+
+  it('바디번호 검색: 찾으면 관제 화면에서 그 차량 선택, 여러 대·없음은 안내', async () => {
+    const { wrapper, router } = await setup('/plans')
+    const plant = usePlantStore()
+    plant.vehicles = {
+      'PV5-261116-0003': { bodyNo: 'PV5-261116-0003' },
+      'PV5-261116-0013': { bodyNo: 'PV5-261116-0013' },
+    }
+    const input = wrapper.get('[data-test="search"]')
+    await input.setValue('3')
+    await wrapper.get('form.search').trigger('submit')
+    expect(wrapper.get('[data-test="search-msg"]').text()).toContain('2대')
+    await input.setValue('9999')
+    await wrapper.get('form.search').trigger('submit')
+    expect(wrapper.get('[data-test="search-msg"]').text()).toContain('찾을 수 없습니다')
+    await input.setValue('0013')
+    await wrapper.get('form.search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('control')
+    expect(plant.selected).toEqual({ kind: 'vehicle', id: 'PV5-261116-0013' })
+    expect(wrapper.find('[data-test="search-msg"]').exists()).toBe(false)
+  })
+
+  it('차량 목록이 비었으면 관제 화면이 목록을 받은 뒤 찾는다', async () => {
+    const { wrapper, router } = await setup('/plans')
+    const plant = usePlantStore()
+    await wrapper.get('[data-test="search"]').setValue('0003')
+    await wrapper.get('form.search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('control')
+    expect(plant.selected).toBeNull()
+    plant.vehicles = { 'PV5-261116-0003': { bodyNo: 'PV5-261116-0003' } }
+    await flushPromises()
+    expect(plant.selected).toEqual({ kind: 'vehicle', id: 'PV5-261116-0003' })
+  })
+
   it('로그아웃하면 사용자 정보를 비우고 로그인 화면으로', async () => {
     const { wrapper, router } = await setup('/plans')
     await wrapper.find('button.logout').trigger('click')

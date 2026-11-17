@@ -1,10 +1,11 @@
 <script setup>
-// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 바디번호 검색 · 라인 상태(관제 중) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ROLE_LABEL, useSessionStore } from '@/stores/session'
 import { usePlantStore } from '@/stores/plant'
+import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
 
 const session = useSessionStore()
 const plant = usePlantStore()
@@ -23,7 +24,66 @@ const conn = computed(() => {
   return { cls: 'is-critical', text: '연결 끊김' }
 })
 
+// 라인 상태 요약: 실시간 값이 들어오는 관제 화면에서만 (다른 화면에서는 연결을 닫아 값이 멈춤)
+const LINE_TEXT = { RUN: '가동', STOP: '정지', BLOCKED: '막힘', UNKNOWN: '알 수 없음' }
+const live = computed(
+  () =>
+    route.name === 'control' &&
+    (plant.realtimeStatus === 'open' || plant.realtimeStatus === 'fake'),
+)
+const line = computed(() => lineSummary(plant.zones))
+const lineCls = computed(() =>
+  line.value.state === 'BLOCKED' ? 'is-critical' : line.value.state === 'STOP' ? 'is-warning' : '',
+)
+
+// 바디번호 검색: 찾으면 관제 화면으로 가서 그 차량 카드를 연다.
+// 관제 화면을 아직 안 열어 차량 목록이 비었으면, 관제 화면이 목록을 받은 뒤 찾는다(pending).
+const query = ref('')
+const searchMsg = ref('')
+const pending = ref('')
+function openVehicle(bodyNo) {
+  if (route.name !== 'control') router.push({ name: 'control' })
+  plant.select('vehicle', bodyNo)
+}
+function resolve(text) {
+  const r = findVehicle(plant.vehicles, text)
+  if (r.bodyNo) {
+    searchMsg.value = ''
+    openVehicle(r.bodyNo)
+    query.value = ''
+  } else if (r.candidates) {
+    searchMsg.value = `${r.candidates.length}대가 맞습니다. 번호를 더 적어 주세요.`
+  } else {
+    searchMsg.value = `${text}을(를) 찾을 수 없습니다.`
+  }
+}
+function onSearch() {
+  const text = query.value.trim()
+  if (!text) return
+  if (!Object.keys(plant.vehicles || {}).length) {
+    pending.value = text
+    searchMsg.value = ''
+    if (route.name !== 'control') router.push({ name: 'control' })
+    return
+  }
+  resolve(text)
+}
+watch(
+  () => Object.keys(plant.vehicles || {}).length,
+  (n) => {
+    if (n && pending.value) {
+      const text = pending.value
+      pending.value = ''
+      resolve(text)
+    }
+  },
+)
+
 const now = ref(new Date())
+// UPH: 최근 1시간 출고 / 정격 (1초마다 다시 셈)
+const uph = computed(() =>
+  uphSummary(plant.vehicles, plant.layout?.SETTINGS?.targetUph, now.value.getTime()),
+)
 let timer = null
 onMounted(() => {
   timer = setInterval(() => (now.value = new Date()), 1000)
@@ -65,6 +125,20 @@ async function onLogout() {
           >관리</RouterLink
         >
       </nav>
+      <form class="search" role="search" @submit.prevent="onSearch">
+        <input
+          v-model="query"
+          type="search"
+          class="search-input"
+          placeholder="바디번호 (예: 0003)"
+          aria-label="바디번호 검색"
+          data-test="search"
+          @input="searchMsg = ''"
+        />
+        <span v-if="searchMsg" class="search-msg" role="status" data-test="search-msg">{{
+          searchMsg
+        }}</span>
+      </form>
     </div>
 
     <div class="hdr-right">
@@ -74,6 +148,21 @@ async function onLogout() {
         title="서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)"
         >가짜 데이터</span
       >
+      <span v-if="live && line.state" class="item line" :class="lineCls" data-test="line">
+        라인 <b>{{ LINE_TEXT[line.state] }}</b>
+        <template v-if="line.bfCapacity != null">
+          · BF <span class="num">{{ line.bfUsed ?? '—' }}/{{ line.bfCapacity }}</span></template
+        >
+        <span
+          data-test="uph"
+          title="최근 1시간 출고 대수 / 정격 시간당 생산 (화면을 연 뒤 받은 값 기준)"
+        >
+          · UPH
+          <span class="num"
+            >{{ uph.actual }}<template v-if="uph.target != null">/{{ uph.target }}</template></span
+          ></span
+        >
+      </span>
       <span class="item conn" :class="conn.cls" data-test="conn">
         <span class="dot" aria-hidden="true" />
         {{ conn.text }}
@@ -89,6 +178,45 @@ async function onLogout() {
 </template>
 
 <style scoped>
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-input {
+  width: 180px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.search-input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.search-msg {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+}
+.line.is-warning b {
+  color: var(--warning);
+}
+.line.is-critical b {
+  color: var(--critical);
+}
 .hdr {
   display: flex;
   align-items: center;
