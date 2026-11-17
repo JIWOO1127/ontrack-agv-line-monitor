@@ -34,6 +34,7 @@ class AgvVehicle:
         self.paused = False
         self.speed = 0.0
         self.order_id = ""
+        self.cancel_pending = False
         self.path = []
         self.idx = 0               # path 에서 마지막으로 지난(또는 서 있는) 노드
         self.progress = 0.0        # 현재 간선에서 이미 간 거리(m)
@@ -86,12 +87,24 @@ class AgvVehicle:
         return True
 
     def cancel(self):
-        """cancelOrder: 하던 order 를 버린다(싣고 있던 것은 그대로)."""
-        self.order_id = ""
-        self.path = []
-        self.idx = 0
+        """이동 중에는 다음 노드에서 취소 완료. 적재물과 orderId는 보존한다."""
+        if self.cancel_pending:
+            return True
+        if self.phase not in (Phase.MOVING, Phase.DWELL):
+            return False
+        if self.phase == Phase.MOVING and self.progress > 1e-9:
+            self.cancel_pending = True
+        else:
+            self._finish_cancel()
+        self.dirty = True
+        return True
+
+    def _finish_cancel(self):
+        # path/idx는 마지막 sequence 보고용으로 보존. pending_*는 IDLE이면 빈 배열.
+        self.cancel_pending = False
         self.progress = 0.0
         self.phase = Phase.IDLE
+        self.dwell_kind = None
         self.dwell_left = 0.0
         self.speed = 0.0
         self.dirty = True
@@ -154,7 +167,9 @@ class AgvVehicle:
         self.node = b
         self.x, self.y = nb.x, nb.y
         self.dirty = True
-        if self.idx == len(self.path) - 1:
+        if self.cancel_pending:
+            self._finish_cancel()
+        elif self.idx == len(self.path) - 1:
             self._start_dwell("drop")
         elif self._is_load_node(b):
             self._start_dwell("pick")

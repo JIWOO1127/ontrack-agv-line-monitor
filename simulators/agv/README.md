@@ -34,7 +34,7 @@ python -m unittest discover -s . -v                  # 시험 (브로커 필요 
 - **거절**: 없는 노드·없는 간선·현재 위치와 다른 시작 노드·배터리 0 → `state.errors` 에 `orderError`/`batteryError`(WARNING)를 넣고 10초 뒤 지운다. 상태는 바뀌지 않는다.
 - 충전: `station_type` 이 "충전"인 노드에 서 있으면 배터리만 올린다(충전 판단은 FMS 몫).
 - `fms/task` 를 구독해 `task_id → body_no` 를 알면 `loads[].loadId` 에 차체 번호를 쓴다(없으면 `orderId`).
-- instantActions: `stopPause`, `startPause`, `cancelOrder` 만.
+- instantActions: `startPause`(일시정지), `stopPause`(재개), `cancelOrder`만. actionId별 actionStates 실행 결과를 제공한다. 기존 코드의 pause 이름 반대 동작은 VDA 2.1 의미로 정정했다.
 
 ## 한 줄 시험
 
@@ -53,3 +53,11 @@ docker compose exec mqtt mosquitto_pub -q 1 -t uagv/v2/ontrack/AGV-B01/order -f 
 | Last Will | `timestamp` 는 **접속 시각**(재접속 때마다 새로 만든다) | 본문은 접속할 때 정해지므로 끊긴 시각이 아니라 접속한 시각이다. OnTrack 은 아직 connection 을 구독하지 않는다 |
 | 서로 다른 order 의 겹침 | 거절 | VDA 의 orderUpdate(이어 붙이기)는 하지 않는다 |
 | 통신 끊김 뒤 복구 | `--drop` 한 AGV 는 다시 붙지 않는다 | 다시 켜려면 시뮬레이터를 재시작 |
+
+
+## T3-43 FMS instantActions 연동
+
+상세 요청/ACK·재배정 조건: [연동 계약](../../docs/design/agv-instant-actions.md).
+취소는 orderId를 유지하고 해당 actionId의 FINISHED로 확인한다. 이동 중에는 다음 노드까지 RUNNING이다. 적재 중 취소는 loads를 보존하므로 다른 AGV에 같은 화물을 자동 재배정하지 않는다.
+
+가상 로봇 단위·메시지 회귀 112개 PASS(전체 simulators 기준). 실제 FMS/MQTT 통합 검증은 NOT_RUN. actionId 결과는 프로세스 메모리에만 보존하며 재시작 이후 멱등성은 보장하지 않는다.
