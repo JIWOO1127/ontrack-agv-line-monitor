@@ -6,6 +6,7 @@ import { canExport, exportWorkbook, importWorkbook } from '@/api/masterAdmin'
 import { SHEET_KEYS, SHEET_NAME } from '@/domain/master/sheetDefs'
 import { mdhm } from '@/components/control/format'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
+import MasterPreview from './MasterPreview.vue'
 import '@/components/plans/plans.css'
 import './admin.css'
 
@@ -104,6 +105,8 @@ async function doImport() {
     >
       {{ message }}
     </p>
+
+    <MasterPreview :sheets="sheets" />
 
     <section class="pv-card" aria-label="Excel">
       <header class="pv-card-head">
