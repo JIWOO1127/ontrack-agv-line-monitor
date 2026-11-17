@@ -37,10 +37,11 @@ public class AlertService {
     private final RealtimePublisher publisher;
     private final CurrentStateStore store;
     private final AlertBook book;
-    private final BasicAlertRules rules;
-    private final LineStopMarginCalculator calculator;
-    private final LineStopRiskJudge lineStopJudge;
-    private final InspectionIdleJudge inspectionJudge;
+    // 아래 넷은 기준정보에서 만든 계산 클래스다. 기준정보 반영(T3-24) 때 reload가 바꾼다(모두 synchronized 안에서만 읽고 쓴다)
+    private BasicAlertRules rules;
+    private LineStopMarginCalculator calculator;
+    private LineStopRiskJudge lineStopJudge;
+    private InspectionIdleJudge inspectionJudge;
     private final AgvWarmup warmup;
     private final Clock clock;
 
@@ -64,16 +65,38 @@ public class AlertService {
     public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                                       AlertSettings settings, AlertMasterData master, Clock clock) {
         AlertBook book = new AlertBook();
-        EtaSource eta = new AgvPositionEtaSource(store, master, settings);
-        String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
-        return new AlertService(repository, publisher, store, book,
-                new BasicAlertRules(book, master.inverterEquipIds()),
-                new LineStopMarginCalculator(store, master, settings, eta),
-                new LineStopRiskJudge(settings, master.bfZone()),
-                inverter == null ? null
-                        : new InspectionIdleJudge(settings, InspectionIdleJudge.NextArrivalEstimator.NOT_YET, inverter),
-                new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()),
-                clock);
+        Judges j = Judges.of(book, store, settings, master);
+        return new AlertService(repository, publisher, store, book, j.rules(), j.calculator(), j.lineStopJudge(),
+                j.inspectionJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock);
+    }
+
+    /**
+     * 기준정보 반영(T3-24) 뒤 새 기준값·기준정보로 계산 클래스를 바꾼다. 다음 판정부터 새 값을 쓴다.
+     * 열린 경보(AlertBook)와 재시작 대기(AgvWarmup)는 그대로 둔다. 정지 권고 해제 대기 시간은 처음부터 다시 센다(해제가 늦어지는 쪽).
+     * 판정 주기("정지 권고 판정 주기")는 시작할 때 정한 스케줄이라 바꾸지 않는다(AlertRunner, 재시작해야 반영).
+     */
+    public synchronized void reload(AlertSettings settings, AlertMasterData master) {
+        Judges j = Judges.of(book, store, settings, master);
+        this.rules = j.rules();
+        this.calculator = j.calculator();
+        this.lineStopJudge = j.lineStopJudge();
+        this.inspectionJudge = j.inspectionJudge();
+    }
+
+    /** 기준값·기준정보로 만드는 계산 클래스. ETA는 오늘 버전(AGV 위치 + 거리표, D-056), 검사 라인 다음 차 예상은 아직 없음(D-060) */
+    private record Judges(BasicAlertRules rules, LineStopMarginCalculator calculator, LineStopRiskJudge lineStopJudge,
+                          InspectionIdleJudge inspectionJudge) {
+
+        static Judges of(AlertBook book, CurrentStateStore store, AlertSettings settings, AlertMasterData master) {
+            EtaSource eta = new AgvPositionEtaSource(store, master, settings);
+            String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
+            return new Judges(new BasicAlertRules(book, master.inverterEquipIds()),
+                    new LineStopMarginCalculator(store, master, settings, eta),
+                    new LineStopRiskJudge(settings, master.bfZone()),
+                    inverter == null ? null
+                            : new InspectionIdleJudge(settings, InspectionIdleJudge.NextArrivalEstimator.NOT_YET,
+                                    inverter));
+        }
     }
 
     /** 재시작 복구: DB의 열린 경보를 목록에 넣는다. 보내지 않는다(화면은 다시 연결하면 REST로 받는다) */

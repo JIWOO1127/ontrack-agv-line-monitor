@@ -4,6 +4,7 @@ import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.alert.repository.AlertRepository;
 import com.sfaas3.team3.alert.repository.JdbcAlertRepository;
 import com.sfaas3.team3.alert.repository.MasterDataAlertProvider;
+import com.sfaas3.team3.alert.service.AlertMasterDataReloader;
 import com.sfaas3.team3.alert.service.AlertService;
 import com.sfaas3.team3.alert.service.AlertTrackingListener;
 import com.sfaas3.team3.alert.service.AlertWorker;
@@ -63,6 +64,13 @@ public class AlertConfig {
     @Bean
     AlertRunner alertRunner(AlertService alertService, AlertWorker alertWorker, AlertSettings alertSettings) {
         return new AlertRunner(alertService, alertWorker, alertSettings);
+    }
+
+    /** 기준정보 반영(커밋 후) → 판정 스레드에서 기준값·기준정보를 다시 읽는다 (T3-24) */
+    @Bean
+    AlertMasterDataReloader alertMasterDataReloader(MasterDataAlertProvider provider, AlertService alertService,
+                                                    AlertWorker alertWorker, AlertSettings alertSettings) {
+        return new AlertMasterDataReloader(provider, alertService, alertWorker::submit, alertSettings);
     }
 
     /** M8 알림 통로에 붙는다. TrackingService가 생성될 때 listeners로 들어간다 */

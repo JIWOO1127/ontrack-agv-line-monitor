@@ -6,26 +6,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.jayway.jsonpath.JsonPath;
 import com.sfaas3.team3.common.exception.GlobalExceptionHandler;
 import com.sfaas3.team3.masterdata.controller.MasterDataController;
-import com.sfaas3.team3.masterdata.domain.MasterDataSet;
-import com.sfaas3.team3.masterdata.repository.JdbcMasterDataStore;
+import com.sfaas3.team3.masterdata.repository.JdbcMasterDataVersionStore;
 import com.sfaas3.team3.masterdata.repository.MasterDataFileReader;
-import com.sfaas3.team3.masterdata.repository.MasterDataStore;
 import com.sfaas3.team3.masterdata.service.MasterDataCheck;
-import com.sfaas3.team3.masterdata.service.MasterDataLoadService;
 import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
+import com.sfaas3.team3.masterdata.service.MasterDataSnapshotService;
 import com.sfaas3.team3.masterdata.service.MasterDataTrackingProvider;
 import com.sfaas3.team3.masterdata.service.MasterDataValidator;
 import com.sfaas3.team3.masterdata.support.FakeMasterDataReader;
 import com.sfaas3.team3.masterdata.support.MasterDataFixture;
+import com.sfaas3.team3.masterdata.support.MasterDataTestDb;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.support.TestMasterData;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
@@ -34,23 +29,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.EnableTransactionManagement;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * 같은 적재 데이터(master_data_row, 변경안 docs/design/master-data-schema.sql)가 REST와 M8 조회에 모두 반영되는지
- * 실제 PostgreSQL로 확인한다. 둘 다 MasterDataQueryService → JdbcMasterDataStore(MasterDataReader)로 읽는다.
+ * DB 모드에서 같은 기준정보 버전(master_data_version, 변경안 docs/design/master-data-version-schema.sql)이 REST와 M8 조회에
+ * 모두 반영되는지 실제 PostgreSQL로 확인한다. 둘 다 MasterDataQueryService → JdbcMasterDataVersionStore로 읽는다.
+ * (T3-24 전에는 master_data_row를 읽었다. 전환 정책은 master-data-load.md 10장)
  *
  * <p>T3_IT_DB_URL 환경 변수가 있을 때만 실행한다(일회용 PostgreSQL만, 프로젝트 DB 포트 5433 거부).
  * 실행할 때마다 새 schema(it_mq_...)를 만들고 끝나면 지운다. 권한·로그인은 MasterDataApiTest가 본다(여기서는 컨트롤러만).
@@ -58,77 +46,35 @@ import tools.jackson.databind.node.ObjectNode;
 @EnabledIfEnvironmentVariable(named = "T3_IT_DB_URL", matches = ".+")
 class MasterDataQueryPostgresIntegrationTest {
 
-    static final String SCHEMA = "it_mq_" + Long.toString(System.nanoTime(), 36);
-
-    static DriverManagerDataSource dataSource;
-
-    static String baseUrl() {
-        String url = System.getenv("T3_IT_DB_URL");
-        if (url.contains(":5433/")) {
-            throw new IllegalStateException("T3_IT_DB_URL이 프로젝트 DB 포트(5433)를 가리킨다. 일회용 PostgreSQL을 쓴다.");
-        }
-        return url;
-    }
-
-    static Connection connect() throws SQLException {
-        return DriverManager.getConnection(baseUrl(), System.getenv("T3_IT_DB_USER"), System.getenv("T3_IT_DB_PASSWORD"));
-    }
+    static MasterDataTestDb db;
 
     @BeforeAll
     static void createSchema() throws Exception {
-        Path sql = Path.of("../docs/design/master-data-schema.sql");
-        if (!Files.exists(sql)) {
-            throw new IllegalStateException("스키마 변경안 파일 없음: " + sql.toAbsolutePath());
-        }
-        try (Connection c = connect(); Statement s = c.createStatement()) {
-            s.execute("CREATE SCHEMA " + SCHEMA);
-            s.execute("SET search_path TO " + SCHEMA);
-            ScriptUtils.executeSqlScript(c, new FileSystemResource(sql));
-        }
-        String sep = baseUrl().contains("?") ? "&" : "?";
-        dataSource = new DriverManagerDataSource(baseUrl() + sep + "currentSchema=" + SCHEMA,
-                System.getenv("T3_IT_DB_USER"), System.getenv("T3_IT_DB_PASSWORD"));
+        db = MasterDataTestDb.create("it_mq");
     }
 
     @AfterAll
-    static void dropSchema() throws SQLException {
-        try (Connection c = connect(); Statement s = c.createStatement()) {
-            s.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
-        }
+    static void dropSchema() throws Exception {
+        db.close();
     }
 
-    JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-    MasterDataQueryService service = new MasterDataQueryService(new JdbcMasterDataStore(jdbc));
-    MockMvc mvc = MockMvcBuilders.standaloneSetup(new MasterDataController(service))
+    JdbcTemplate jdbc = new JdbcTemplate(db.dataSource());
+    JdbcMasterDataVersionStore store = new JdbcMasterDataVersionStore(jdbc);
+    MasterDataQueryService service = new MasterDataQueryService(store);
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(new MasterDataController(service, new MasterDataSnapshotService(store)))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
 
     @BeforeEach
     void emptyTable() {
-        jdbc.update("TRUNCATE master_data_row");
+        jdbc.update("TRUNCATE master_data_version CASCADE");
     }
 
-    @EnableTransactionManagement
-    static class TxConfig {
-        @Bean
-        PlatformTransactionManager transactionManager() {
-            return new DataSourceTransactionManager(dataSource);
-        }
-    }
-
-    /** 앱 시작 때 적재와 같다: 검사 → @Transactional 프록시를 거쳐 master_data_row에 넣는다. */
-    static void load(Path dir) {
+    /** 앱 시작 때 적재와 같다: 검사 → 비어 있는 버전 표에 FILE 버전 1로 넣는다. */
+    void load(Path dir) {
         MasterDataCheck check = new MasterDataValidator(new MasterDataFileReader()).check(dir);
         assertThat(check.errors()).isEmpty();
-        MasterDataSet data = check.data();
-        try (var ctx = new AnnotationConfigApplicationContext()) {
-            ctx.register(TxConfig.class);
-            ctx.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(dataSource));
-            ctx.registerBean(MasterDataStore.class, () -> new JdbcMasterDataStore(ctx.getBean(JdbcTemplate.class)));
-            ctx.registerBean(MasterDataLoadService.class);
-            ctx.refresh();
-            ctx.getBean(MasterDataLoadService.class).load(data);
-        }
+        assertThat(store.initialize(check.data(), Instant.now()).version()).isEqualTo(1);
     }
 
     String getSheet(String sheet) throws Exception {
