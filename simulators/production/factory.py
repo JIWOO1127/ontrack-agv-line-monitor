@@ -17,6 +17,7 @@ KST = timezone(timedelta(hours=9))
 MAIN = ["IN", "M1", "M2", "M3", "M4", "M5"]
 QUALITY = ["Q1", "Q2", "Q3"]
 NG_CODE = {"cell": "NG01", "Q1": "NG05", "Q2": "NG06", "Q3": "NG07"}  # 기준정보 공통 코드 시트
+PHYSICAL_EQUIPMENT = frozenset({"S1-PLC1", "Q-CV1"})  # 실물 DAS만 출력한다. 가상 생성/고장 주입 금지.
 NO_START = {"IN", "BF", "OUT"}  # 라우팅 시트: 시작 시각이 없는 공정(IN 은 BODY_REGISTERED 로 대신)
 
 
@@ -52,8 +53,14 @@ class Factory:
         self.counter = {}       # yymmdd -> 마지막 번호
         self.stock = dict(master.initial_stock)
         self.enforce_stock = enforce_stock  # 켜면 재고가 없는 셀은 시작하지 못하고 기다린다(결품)
+        # 공통 기준정보는 유지하되 실물 PLC/인버터는 코어의 가상 설비에서 제거한다.
+        # 초기/주기 상태, 사건, snapshot, 고장 예약 모두 이 목록을 사용한다.
+        self.equipment_by_zone = {
+            zone: [(equip, material) for equip, material in items if equip not in PHYSICAL_EQUIPMENT]
+            for zone, items in master.equipment_by_zone.items()
+        }
         self.faults = {}        # equip_id -> alarm_code (지금 고장 난 설비)
-        self._zone_of = {e: z for z, eqs in master.equipment_by_zone.items() for e, _ in eqs}
+        self._zone_of = {e: z for z, eqs in self.equipment_by_zone.items() for e, _ in eqs}
         self._schedule = []     # (시각, 순번, 함수) — 시험·시연용 예약(고장·공급)
         self._equip_state = {}
         self._line_state = {}
@@ -147,7 +154,7 @@ class Factory:
     def supply_kit(self, zone, kit_code, qty):
         """부품 AGV 가 키트를 가져왔다(FMS 에는 아직 공급 작업이 없어 시험에서 직접 넣는다)."""
         self.stock[(zone, kit_code)] = self.stock.get((zone, kit_code), 0) + int(qty)
-        equip = next((e for e, mat in self.m.equipment_by_zone.get(zone, []) if mat), None)
+        equip = next((e for e, mat in self.equipment_by_zone.get(zone, []) if mat), None)
         if equip:  # 재고가 늘어나는 쪽도 알린다(KIT_CONSUMED 만 있으면 화면 재고가 줄기만 한다)
             self.events.append(EquipEvent(self.now, equip, "KIT_SUPPLIED", kit_code=kit_code, qty=int(qty),
                                           stock=self.stock[(zone, kit_code)]))
@@ -258,7 +265,7 @@ class Factory:
         body.left = self._cycle(zone, body)
         body.attempt += 1
         self.events.append(Step(self.now, body.body_no, zone, "START"))
-        if zone in self.m.equipment_by_zone and zone.startswith("S") and body.attempt == 1:
+        if zone in self.equipment_by_zone and zone.startswith("S") and body.attempt == 1:
             self._consume_kit(body, zone)
         self._equip_status(zone)
 
@@ -279,7 +286,7 @@ class Factory:
         ng = self.rng.random() < self.ng_rate
         result = "NG" if ng else "OK"
         code = NG_CODE["cell" if zone.startswith("S") else zone] if ng else None
-        judges = [e for e, _ in self.m.equipment_by_zone.get(zone, []) if "PLC" not in e]
+        judges = [e for e, _ in self.equipment_by_zone.get(zone, []) if "PLC" not in e]
         judge_equip = judges[-1] if judges else None  # ② 체결·시험 설비(S1 의 PLC 는 운전 상태만 낸다)
         if judge_equip:
             self.events.append(EquipEvent(self.now, judge_equip, "JUDGMENT", body.body_no, result, code))
@@ -336,13 +343,13 @@ class Factory:
             return
         key = (zone, kit)
         self.stock[key] = self.stock.get(key, 0) - per
-        equip = next((e for e, mat in self.m.equipment_by_zone.get(zone, []) if mat), None)
+        equip = next((e for e, mat in self.equipment_by_zone.get(zone, []) if mat), None)
         if equip:
             self.events.append(EquipEvent(self.now, equip, "KIT_CONSUMED", body.body_no, kit_code=kit,
                                           stock=self.stock[key]))
 
     def _equip_status(self, zone):
-        for equip_id, _ in self.m.equipment_by_zone.get(zone, []):
+        for equip_id, _ in self.equipment_by_zone.get(zone, []):
             state = self._compute_equip(zone, equip_id)
             if self._equip_state.get(equip_id) != state:
                 self._equip_state[equip_id] = state
@@ -385,11 +392,11 @@ class Factory:
 
         호출자는 tick/입력과 같은 single-writer 경계에서 읽어야 한다.
         내부 관측 모델이며 OPC UA NodeId나 MQTT payload 계약이 아니다.
-        전체 기준정보를 관측하므로 실물/가상 발행 원천 필터는 어댑터 책임이다.
+        실물 PLC/인버터를 제외한 가상 설비를 관측한다. 나머지 출력 원천 필터는 어댑터 책임이다.
         """
         equipments = []
-        for zone in sorted(self.m.equipment_by_zone):
-            for equip_id, _ in sorted(self.m.equipment_by_zone[zone]):
+        for zone in sorted(self.equipment_by_zone):
+            for equip_id, _ in sorted(self.equipment_by_zone[zone]):
                 state, body, alarm = self._compute_equip(zone, equip_id)
                 equipments.append({"equip_id": equip_id, "zone_id": zone,
                                    "state": state, "current_body_no": body, "alarm_code": alarm})
@@ -408,8 +415,8 @@ class Factory:
     def status_snapshot(self):
         """지금의 설비·라인 상태. 설비 DAS 처럼 1초마다 마지막 값을 다시 보낼 때 쓴다(없던 설비는 IDLE)."""
         out = []
-        for zone in self.m.equipment_by_zone:
-            for equip_id, _ in self.m.equipment_by_zone[zone]:
+        for zone in self.equipment_by_zone:
+            for equip_id, _ in self.equipment_by_zone[zone]:
                 state, body, alarm = self._equip_state.get(equip_id, ("IDLE", None, None))
                 out.append(EquipStatus(self.now, equip_id, state, body, alarm))
         for zone, (state, occ) in self._line_state_of().items():

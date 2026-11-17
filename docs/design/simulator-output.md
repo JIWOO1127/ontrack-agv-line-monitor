@@ -10,6 +10,8 @@
 - AGV: 개별 MQTT 클라이언트로 FMS order/instantActions를 실행하고 해당 AGV의 state/connection만 출력. OPC UA/설비 DAS를 거치지 않는다.
 - S1-EQ1/EQ2 가상 Snapshot은 유지한다. 실물 PLC 상태와의 최종 필드 합치기는 DAS 책임이다. S1-PLC1/Q-CV1/충전기 가짜 OPC UA 상태 노드는 만들지 않는다.
 
+실물 출력 정책 보완: S1-PLC1/Q-CV1 가상 생성은 코어에서 제거했다. 정식 OPC UA뿐 아니라 임시 --output mqtt의 초기/주기 상태와 사건도 실물 ID를 출력하지 않는다. 해당 실물 ID의 가상 고장 주입/예약도 허용하지 않는다. 기준정보의 실물 정의와 실제 DAS의 출력은 유지한다.
+
 ## 2. 주소 표기 — 실제 NodeId 기준
 
 기본 endpoint: `opc.tcp://127.0.0.1:4840/ontrack/` (같은 PC). namespace URI: `urn:ontrack:production-sim`.
