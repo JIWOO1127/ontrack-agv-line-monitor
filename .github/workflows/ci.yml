@@ -74,6 +74,9 @@ jobs:                            # [무엇을] 검사할까. 아래 4개 작업(
   # 작업 수준 if 로 건너뛰므로(워크플로 paths 필터는 쓰지 않음) 건너뛴 작업은 성공으로 처리된다.
   changes:
     runs-on: ubuntu-latest
+    permissions:                 # paths-filter 가 PR 의 변경 파일 목록을 읽으려면 필요
+      contents: read
+      pull-requests: read
     outputs:
       fms: ${{ steps.f.outputs.fms }}
       simulators: ${{ steps.f.outputs.simulators }}
