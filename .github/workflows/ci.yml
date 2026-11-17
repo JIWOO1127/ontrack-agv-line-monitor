@@ -69,3 +69,58 @@ jobs:                            # [무엇을] 검사할까. 아래 4개 작업(
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tools/replay -v   # 브로커 없이 가짜 시계로 테스트
+
+  # ── 작업 5~7: FMS·시뮬레이터 (해당 폴더가 바뀐 PR/푸시에서만 실행) ──
+  # 작업 수준 if 로 건너뛰므로(워크플로 paths 필터는 쓰지 않음) 건너뛴 작업은 성공으로 처리된다.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      fms: ${{ steps.f.outputs.fms }}
+      simulators: ${{ steps.f.outputs.simulators }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            fms:
+              - 'fms/**'
+            simulators:
+              - 'simulators/**'
+
+  fms:
+    needs: changes
+    if: needs.changes.outputs.fms == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fms
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: chmod +x gradlew && ./gradlew --no-daemon test
+
+  simulators:
+    needs: changes
+    if: needs.changes.outputs.simulators == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: simulators
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: simulators/requirements.txt
+      - run: pip install -r requirements.txt
+      # 테스트는 simulators/ 에서 `agv.helpers` 처럼 불러오므로 이 폴더에서 돌린다.
+      - run: |
+          for d in agv production common; do
+            if [ -d "$d" ]; then python -m unittest discover -s "$d" -v; fi
+          done
