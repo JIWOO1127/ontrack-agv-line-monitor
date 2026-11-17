@@ -19,7 +19,7 @@ import {
 import { connectRealtime } from '@/api/realtime'
 import { buildLayout } from '@/domain/master/adapter'
 import { validateMaster } from '@/domain/master/validate'
-import { withAgvPosition, withRouteSteps } from '@/domain/plantItems'
+import { withAgvPosition, withEquipmentZone, withRouteSteps } from '@/domain/plantItems'
 
 // 화면 갱신 주기 (ms)
 export const FLUSH_MS = 200
@@ -94,10 +94,11 @@ export const usePlantStore = defineStore('plant', () => {
   let disconnect = null
   let runToken = 0 // start/stop이 겹칠 때 늦게 끝난 start를 버리기 위한 번호
 
-  // 서버 값을 기준정보로 채운다: 차량은 라우팅 12단계 틀, 위치 없는 AGV는 앞의 값·홈 스테이션
+  // 서버 값을 기준정보로 채운다: 차량은 라우팅 12단계 틀, 위치 없는 AGV는 앞의 값·홈 스테이션, 설비 구역
   function complete(kind, item, prev) {
     if (kind === 'vehicle') return withRouteSteps(item, layout.value)
     if (kind === 'agv') return withAgvPosition(item, layout.value, prev)
+    if (kind === 'equipment') return withEquipmentZone(item, layout.value)
     // 늦게 온 옛 task(revision이 더 작음)는 새 값을 덮지 않는다 (docs/api/tracking.md revision)
     if (
       kind === 'task' &&

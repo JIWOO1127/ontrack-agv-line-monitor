@@ -48,6 +48,13 @@ export function withRouteSteps(vehicle, layout) {
   return { ...vehicle, steps }
 }
 
+// 설비 구역이 없으면(서버 설비 응답에는 zone_id가 없다, docs/api/tracking.md) 기준정보 설비 단위에서 채운다
+export function withEquipmentZone(equipment, layout) {
+  if (!equipment || equipment.zoneId) return equipment
+  const unit = (layout?.EQUIPMENT_UNITS || []).find((u) => u.id === equipment.equipId)
+  return unit ? { ...equipment, zoneId: unit.zoneId } : equipment
+}
+
 // AGV 위치가 없으면(받은 적 없음) 앞의 값 → 홈 스테이션 → 원점
 export function withAgvPosition(agv, layout, prev) {
   if (!agv || (Number.isFinite(agv.x) && Number.isFinite(agv.y))) return agv

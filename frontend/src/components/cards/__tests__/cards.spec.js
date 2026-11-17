@@ -195,6 +195,33 @@ describe('EquipmentCard', () => {
     expect(w.get('[data-test="source"]').text()).toBe('실물')
     expect(w.get('[data-test="state"]').classes()).not.toContain('is-critical')
   })
+  it('서버 이벤트(바뀐 상태)는 한국어 이름, 고장은 빨강', () => {
+    const w = mount(EquipmentCard, {
+      props: {
+        equipment: eq({
+          recentEvents: [
+            { ts: T0 + 2, type: 'COMM_LOST', detail: 'RUN → COMM_LOST' },
+            { ts: T0 + 1, type: 'FAULT', detail: 'RUN → FAULT · E-102' },
+            { ts: T0, type: 'RUN', detail: '처음 RUN' },
+          ],
+        }),
+      },
+    })
+    const types = w.findAll('[data-test="event"] .ev-type')
+    expect(types.map((t) => t.text())).toEqual(['통신 끊김', '고장', '가동'])
+    expect(types[1].classes()).toContain('is-critical')
+    expect(types[0].classes()).not.toContain('is-critical')
+  })
+  it('모르는 상태는 통신 끊김·받은 적 없음으로 나눠 보인다', () => {
+    const lost = mount(EquipmentCard, {
+      props: { equipment: eq({ state: 'UNKNOWN', comm: 'LOST', alarm: null }) },
+    })
+    expect(lost.get('[data-test="state"]').text()).toBe('통신 끊김')
+    const none = mount(EquipmentCard, {
+      props: { equipment: eq({ state: 'UNKNOWN', comm: 'NONE', alarm: null }) },
+    })
+    expect(none.get('[data-test="state"]').text()).toBe('받은 적 없음')
+  })
 })
 
 describe('AgvCard', () => {

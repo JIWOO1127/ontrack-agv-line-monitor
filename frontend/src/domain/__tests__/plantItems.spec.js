@@ -2,7 +2,13 @@
 import { describe, it, expect } from 'vitest'
 import { buildLayout } from '../master/adapter'
 import { loadGithubSheets } from '../master/__tests__/loadMaster'
-import { agvBusy, routeStepsFor, withAgvPosition, withRouteSteps } from '../plantItems'
+import {
+  agvBusy,
+  routeStepsFor,
+  withAgvPosition,
+  withEquipmentZone,
+  withRouteSteps,
+} from '../plantItems'
 
 const layout = buildLayout(loadGithubSheets())
 
@@ -46,6 +52,14 @@ describe('plantItems: 서버 값을 기준정보로 채우기', () => {
   it('차량: 배치가 없으면 그대로', () => {
     const v = { bodyNo: 'B', steps: [] }
     expect(withRouteSteps(v, null)).toBe(v)
+  })
+
+  it('설비: 구역이 없으면 기준정보에서 채우고, 있거나 모르는 설비면 그대로', () => {
+    const unit = layout.EQUIPMENT_UNITS[0]
+    expect(withEquipmentZone({ equipId: unit.id, zoneId: null }, layout).zoneId).toBe(unit.zoneId)
+    expect(withEquipmentZone({ equipId: unit.id, zoneId: 'X' }, layout).zoneId).toBe('X')
+    expect(withEquipmentZone({ equipId: 'NOPE', zoneId: null }, layout).zoneId).toBeNull()
+    expect(withEquipmentZone({ equipId: unit.id, zoneId: null }, null).zoneId).toBeNull()
   })
 
   it('AGV: 위치 없으면 앞의 값, 그다음 홈 스테이션', () => {

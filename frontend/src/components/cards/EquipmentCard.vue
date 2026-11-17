@@ -11,13 +11,27 @@ const props = defineProps({
 const emit = defineEmits(['close', 'select'])
 
 const SOURCE_LABEL = { REAL: '실물', VIRTUAL: '가상' }
+// 가짜 발생기는 이벤트 종류를, 서버(recent_events)는 바뀐 상태(to)를 type에 담는다
 const EVENT_LABEL = {
+  RUN: '가동',
+  IDLE: '대기',
+  STOP: '정지',
+  DOWN: '고장',
+  COMM_LOST: '통신 끊김',
   JUDGMENT: '판정',
   FAULT: '고장',
   RECOVER: '복구',
   KIT_CONSUMED: '키트 사용',
   STATE: '상태',
 }
+const FAULT_EVENTS = new Set(['FAULT', 'DOWN'])
+// 상태 글자: 모르는 상태는 통신 끊김(comm LOST)·받은 적 없음(comm NONE)으로 나눠 보인다
+const stateText = computed(() => {
+  const e = props.equipment
+  if (e.state === 'UNKNOWN' && e.comm === 'LOST') return '통신 끊김'
+  if (e.state === 'UNKNOWN' && e.comm === 'NONE') return '받은 적 없음'
+  return label(EQUIP_STATE_LABEL, e.state)
+})
 // 최근 이벤트: 최신이 위, 20개까지
 const events = computed(() =>
   (props.equipment.recentEvents || [])
@@ -54,9 +68,7 @@ const events = computed(() =>
       <dl class="ov-props">
         <dt>상태</dt>
         <dd>
-          <b :class="stateClass(equipment.state)" data-test="state">{{
-            label(EQUIP_STATE_LABEL, equipment.state)
-          }}</b>
+          <b :class="stateClass(equipment.state)" data-test="state">{{ stateText }}</b>
           <span class="ov-muted">
             · <span class="mono">{{ hms(equipment.updatedAt) }}</span> 갱신</span
           >
@@ -101,7 +113,7 @@ const events = computed(() =>
       <ol v-else class="ev">
         <li v-for="(e, i) in events" :key="`${e.ts}-${i}`" data-test="event">
           <span class="mono ov-muted">{{ hms(e.ts) }}</span>
-          <span class="ev-type" :class="{ 'is-critical': e.type === 'FAULT' }">{{
+          <span class="ev-type" :class="{ 'is-critical': FAULT_EVENTS.has(e.type) }">{{
             EVENT_LABEL[e.type] || e.type
           }}</span>
           <span class="ev-detail">{{ e.detail }}</span>
@@ -131,11 +143,17 @@ const events = computed(() =>
 }
 .ev li {
   display: grid;
-  grid-template-columns: 64px 60px 1fr;
+  grid-template-columns: 64px 64px 1fr;
   gap: 6px;
   padding: 5px 12px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-sm);
+}
+.ev-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ev-detail {
   min-width: 0;
