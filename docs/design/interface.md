@@ -131,7 +131,7 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 ```
 
 - `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
-- **`revision`은 OnTrack이 꼭 받는다.** task를 바꿀 때마다 1씩 올린다. OnTrack은 같은 `task_id`에서 받은 것보다 작거나 같은 `revision`을 반영하지 않는다(늦게 온 옛 상태로 되돌아가지 않게). 없으면 거부한다.
+- **`revision`은 OnTrack이 꼭 받는다.** task를 바꿀 때마다 올린다(한 번 내보내기 전에 여러 번 바뀌면 번호가 건너뛸 수 있으니 "1씩"으로 가정하지 말고 크기만 비교한다). 상태가 그대로여도 내용(예: `eta_s`)이 바뀌어 다시 내보낼 때는 올린다. 처음 내보내는 `PLANNED`는 2부터다. OnTrack은 같은 `task_id`에서 받은 것보다 작거나 같은 `revision`을 반영하지 않는다(늦게 온 옛 상태로 되돌아가지 않게). 없으면 거부한다.
 - OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).
 - 공통 코드 시트의 첫 상태는 `REQUESTED`(요청됨)이고 이 절은 `PLANNED`다. OnTrack은 둘 다 받는다(어느 것으로 맞출지 확인 필요).
 - `fms/assignment`는 FMS가 `fms/task`보다 먼저 보낼 수 있다. OnTrack은 먼저 온 배정을 버리지 않는다.

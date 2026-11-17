@@ -39,7 +39,7 @@ public final class RouteFinder {
             throw new RouteException.UnknownNode(to);
         }
         if (from.equals(to)) {
-            return new Route(List.of(from), 0.0);
+            return new Route(List.of(from), 0.0, List.of(0.0));
         }
         Map<String, Double> dist = new HashMap<>();
         Map<String, String> prev = new HashMap<>();
@@ -82,6 +82,10 @@ public final class RouteFinder {
             path.add(n);
         }
         Collections.reverse(path);
-        return new Route(path, dist.get(to));
+        List<Double> offsets = new ArrayList<>();
+        for (String n : path) {
+            offsets.add(dist.get(n));
+        }
+        return new Route(path, dist.get(to), offsets);
     }
 }

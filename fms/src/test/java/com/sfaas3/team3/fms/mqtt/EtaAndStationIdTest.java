@@ -86,4 +86,95 @@ class EtaAndStationIdTest {
         bus.publish(Topics.PLAN_RELEASED, FmsMqttHandlerTest.ONE_CAR_PLAN.replace("PLAN-1", "PLAN-2"));
         assertTrue(lastTask().get("eta_s").isNull());
     }
+
+    String state(String orderId, String node, boolean driving) {
+        return "{\"orderId\":\"" + orderId + "\",\"lastNodeId\":\"" + node + "\",\"driving\":" + driving
+                + ",\"batteryState\":{\"batteryCharge\":80.0},\"errors\":[],\"nodeStates\":[{}],"
+                + "\"edgeStates\":[{}],\"actionStates\":[]}";
+    }
+
+    @Test
+    void etaFollowsTheAgvAndRepublishesOnlyOnStatusChangeOrBigChange() throws Exception {
+        start(new FmsMessages(w.clock));
+        String taskId = lastTask().get("task_id").asString();
+        String agvState = Topics.agvState("AGV-B01");
+
+        bus.publish(agvState, state(taskId, "P1", true)); // 출발 → TO_PICKUP, 아직 26
+        assertEquals("TO_PICKUP", lastTask().get("status").asString());
+        assertEquals(26, lastTask().get("eta_s").asInt());
+
+        int before = bus.publishedTo(Topics.FMS_TASK).size();
+        bus.publish(agvState, state(taskId, "J1", true)); // 24: 5 초 미만 차이라 다시 내보내지 않는다
+        assertEquals(before, bus.publishedTo(Topics.FMS_TASK).size());
+
+        bus.publish(agvState, state(taskId, "N_BF", false)); // 출발지 정지 → LOADING, 운반 구간만 남음
+        assertEquals("LOADING", lastTask().get("status").asString());
+        assertEquals(20, lastTask().get("eta_s").asInt());
+    }
+
+    /** 같은 task_id 로 내보낸 revision 들(내보낸 순서). */
+    java.util.List<Long> revisionsOf(String taskId) throws Exception {
+        java.util.List<Long> out = new java.util.ArrayList<>();
+        for (String p : bus.publishedTo(Topics.FMS_TASK)) {
+            JsonNode n = JSON.readTree(p);
+            if (n.get("task_id").asString().equals(taskId)) {
+                assertTrue(n.hasNonNull("revision"), "모든 fms/task 에 revision 이 있어야 한다: " + p);
+                out.add(n.get("revision").asLong());
+            }
+        }
+        return out;
+    }
+
+    void assertStrictlyIncreasing(java.util.List<Long> revs) {
+        for (int i = 1; i < revs.size(); i++) {
+            assertTrue(revs.get(i) > revs.get(i - 1), "revision 은 항상 올라야 한다: " + revs);
+        }
+    }
+
+    @Test
+    void everyTaskMessageCarriesRevisionAndItOnlyGoesUp() throws Exception {
+        start(new FmsMessages(w.clock));
+        String taskId = lastTask().get("task_id").asString();
+        String agvState = Topics.agvState("AGV-B01");
+        bus.publish(agvState, state(taskId, "P1", true));
+        bus.publish(agvState, state(taskId, "N_BF", false));
+        for (String id : java.util.List.of(taskId, "PLAN-1-1-1-L2")) {
+            java.util.List<Long> revs = revisionsOf(id);
+            assertTrue(revs.size() >= 2, id + " " + revs);
+            assertEquals(2L, revs.get(0), "최초 PLANNED 발행: 시작 1 + 생성 기록 1");
+            assertStrictlyIncreasing(revs);
+        }
+    }
+
+    @Test
+    void republishingWithTheSameStatusStillRaisesRevision() throws Exception {
+        start(new FmsMessages(w.clock));
+        // L2 는 차 연결(VEHICLE_LINKED)로 PLANNED 인 채 한 번 더 나간다: 같은 상태가 이어져도 revision 은 오른다
+        String id = "PLAN-1-1-1-L2";
+        java.util.List<String> statuses = new java.util.ArrayList<>();
+        for (String p : bus.publishedTo(Topics.FMS_TASK)) {
+            JsonNode n = JSON.readTree(p);
+            if (n.get("task_id").asString().equals(id)) {
+                statuses.add(n.get("status").asString());
+            }
+        }
+        assertTrue(statuses.size() >= 2 && statuses.get(0).equals(statuses.get(1)), statuses.toString());
+        assertStrictlyIncreasing(revisionsOf(id));
+    }
+
+    @Test
+    void etaOnlyRepublishRaisesRevisionSoOnTrackKeepsIt() throws Exception {
+        start(new FmsMessages(w.clock, k -> k, 0.5, 1.0)); // 빈 차가 느려 노드 하나로도 5초 넘게 줄어든다
+        String taskId = lastTask().get("task_id").asString();
+        String agvState = Topics.agvState("AGV-B01");
+        bus.publish(agvState, state(taskId, "P1", true)); // TO_PICKUP, eta 34
+        int before = revisionsOf(taskId).size();
+        int eta0 = lastTask().get("eta_s").asInt();
+        bus.publish(agvState, state(taskId, "J1", true)); // 같은 상태, eta 28
+        java.util.List<Long> revs = revisionsOf(taskId);
+        assertEquals(before + 1, revs.size(), "eta 가 5초 넘게 달라져 다시 내보낸다");
+        assertEquals("TO_PICKUP", lastTask().get("status").asString());
+        assertTrue(lastTask().get("eta_s").asInt() <= eta0 - 5);
+        assertStrictlyIncreasing(revs);
+    }
 }

@@ -3,6 +3,7 @@ package com.sfaas3.team3.fms.mqtt;
 import com.sfaas3.team3.fms.common.JsonSupport;
 import tools.jackson.databind.node.ObjectNode;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Assignment;
+import com.sfaas3.team3.fms.dispatch.domain.RemainingTime;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.Station;
 import com.sfaas3.team3.fms.task.domain.Task;
@@ -17,8 +18,8 @@ import java.util.function.Function;
  *
  * <p>interface.md §3.7·§3.8 의 필드(`msg_id`, `type`, `body_no`, `from_station`, `to_station`, …)를 모두 담는다.
  * 계약 밖 필드(`unit`, `leg`, `source`, `destination`, …)는 필드 추가라 v1 에서 허용되어 그대로 둔다.
- * `eta_s` 는 배정 때 계산한 남은 작업 시간(빈 차로 출발지까지 ÷ 무적재 속도 + 출발지에서 도착지까지 ÷ 적재 속도, 올림)이고
- * 진행하면서 갱신하지 않는다. `prev_agv_id` 는 재배정 추적이 없어 null.
+ * `eta_s` 는 남은 작업 시간(빈 차로 출발지까지 ÷ 무적재 속도 + 출발지에서 도착지까지 ÷ 적재 속도, 올림)이고
+ * 배정 때 처음 계산한 뒤 AGV 가 노드를 지날 때마다 다시 계산한다(RemainingTime). `prev_agv_id` 는 재배정 추적이 없어 null.
  */
 public final class FmsMessages {
     /** 계약 §1: OnTrack 으로 보내는 시각은 `+09:00`. (VDA order 의 timestamp 는 UTC 를 유지한다.) */
@@ -54,7 +55,12 @@ public final class FmsMessages {
 
     /** 배정 때의 남은 작업 시간(초, 올림). */
     public int etaSeconds(Assignment a) {
-        return (int) Math.ceil(a.pickupDistanceM() / emptyMps + a.dropDistanceM() / loadedMps - 1e-9);
+        return remaining(a).atAssignment();
+    }
+
+    /** 이 배정의 경로로 진행하면서 남은 시간을 다시 계산하는 도구. */
+    public RemainingTime remaining(Assignment a) {
+        return new RemainingTime(a, emptyMps, loadedMps);
     }
 
     private String station(String key) {

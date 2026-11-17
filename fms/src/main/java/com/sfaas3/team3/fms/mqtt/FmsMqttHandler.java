@@ -4,6 +4,7 @@ import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Assignment;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Round;
+import com.sfaas3.team3.fms.dispatch.domain.RemainingTime;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.AgvReport;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ConnectionState;
@@ -49,7 +50,13 @@ public final class FmsMqttHandler {
     private final Set<String> seenMsgIds = new LinkedHashSet<>();
     private final Map<String, EquipStatus> equips = new HashMap<>();
     private LineStatus bfStatus;
-    private final Map<String, Integer> etaByTask = new HashMap<>();
+    /** task 별 남은 시간 계산 도구(배정 때 만들고, 끝나면 지운다). */
+    private final Map<String, RemainingTime> remainingByTask = new HashMap<>();
+    /** task 별로 마지막에 내보낸 eta_s. */
+    private final Map<String, Integer> lastEta = new HashMap<>();
+    private final Map<String, String> lastNodeByAgv = new HashMap<>();
+    /** 상태가 안 바뀌어도 eta_s 가 이만큼(초) 이상 달라지면 fms/task 를 다시 내보낸다. */
+    static final int ETA_REPUBLISH_STEP_S = 5;
     private int duplicates = 0;
     private int malformed = 0;
     private int ignored = 0;
@@ -126,7 +133,9 @@ public final class FmsMqttHandler {
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         board.onAgvProgress(new AgvProgress(agvId, report.orderId(), report.lastNodeId(), report.driving(),
                 report.orderFinished()));
+        lastNodeByAgv.put(agvId, report.lastNodeId());
         afterChange();
+        refreshEta(agvId);
     }
 
     public synchronized void onAgvConnection(String topic, String payload) {
@@ -272,7 +281,9 @@ public final class FmsMqttHandler {
         Round round = dispatcher.dispatch(board, fleet, this::effectiveCell);
         for (Assignment a : round.assignments()) {
             bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), a.task().taskId(), a.nodePath()));
-            etaByTask.put(a.task().taskId(), messages.etaSeconds(a));
+            RemainingTime rt = messages.remaining(a);
+            remainingByTask.put(a.task().taskId(), rt);
+            lastEta.put(a.task().taskId(), rt.atAssignment());
             bus.publish(Topics.FMS_ASSIGNMENT, messages.assignment(a));
         }
         publishChanges();
@@ -282,9 +293,40 @@ public final class FmsMqttHandler {
         for (Task t : board.drainChanged()) {
             boolean done = t.status() == TaskStatus.COMPLETED || t.status() == TaskStatus.FAILED
                     || t.status() == TaskStatus.CANCELLED;
-            Integer eta = done ? etaByTask.remove(t.taskId()) == null ? null : Integer.valueOf(0)
-                    : etaByTask.get(t.taskId());
+            Integer eta;
+            if (done) {
+                boolean known = remainingByTask.remove(t.taskId()) != null;
+                lastEta.remove(t.taskId());
+                eta = known ? Integer.valueOf(0) : null;
+            } else {
+                eta = currentEta(t);
+                if (eta != null) {
+                    lastEta.put(t.taskId(), eta);
+                }
+            }
             bus.publish(Topics.FMS_TASK, messages.task(t, eta));
         }
+    }
+
+    /** 지금 상태·AGV 위치로 본 남은 시간. 계산할 수 없으면(막힘 등) 마지막에 낸 값을 그대로 쓴다. */
+    private Integer currentEta(Task t) {
+        RemainingTime rt = remainingByTask.get(t.taskId());
+        if (rt == null) {
+            return lastEta.get(t.taskId());
+        }
+        var eta = rt.at(t.status(), lastNodeByAgv.get(t.agvId()));
+        return eta.isPresent() ? Integer.valueOf(eta.getAsInt()) : lastEta.get(t.taskId());
+    }
+
+    /** AGV 가 움직여 남은 시간이 많이 달라졌으면 같은 task 를 다시 내보낸다(상태 변화가 없을 때). */
+    private void refreshEta(String agvId) {
+        board.activeTaskOf(agvId).ifPresent(t -> {
+            Integer eta = currentEta(t);
+            Integer last = lastEta.get(t.taskId());
+            if (eta != null && (last == null || Math.abs(eta - last) >= ETA_REPUBLISH_STEP_S)) {
+                board.markEtaChanged(t.taskId()); // revision 을 올려야 OnTrack 이 반영한다
+                publishChanges();
+            }
+        });
     }
 }
