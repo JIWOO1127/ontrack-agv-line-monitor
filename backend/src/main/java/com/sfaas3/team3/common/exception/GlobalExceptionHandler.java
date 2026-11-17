@@ -2,6 +2,9 @@ package com.sfaas3.team3.common.exception;
 
 import com.sfaas3.team3.common.exception.ErrorResponse.Detail;
 import com.sfaas3.team3.common.exception.ErrorResponse.ErrorDetail;
+import com.sfaas3.team3.masterdata.repository.MasterDataVersionConflictException;
+import com.sfaas3.team3.masterdata.service.MasterDataImportInvalidException;
+import com.sfaas3.team3.masterdata.service.MasterDataWorkbookUnreadableException;
 import com.sfaas3.team3.plan.service.PlanAlreadyReleasedException;
 import com.sfaas3.team3.plan.service.PlanConflictException;
 import com.sfaas3.team3.plan.service.PlanInvalidException;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * Controller·Service 예외를 하나의 ErrorResponse 형식으로 바꾼다 (interface.md §6, AGENTS.md §5).
@@ -57,6 +61,30 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PlanPublishFailedException.class)
     public ResponseEntity<ErrorResponse> handlePlanPublishFailure(PlanPublishFailedException e) {
         return respond(ErrorCode.MQTT_UNAVAILABLE, e.getMessage(), List.of());
+    }
+
+    /** 기준정보 Excel 반영의 검증 실패 (docs/api/master-data-admin.md 3.4·3.5). errors[{sheet,row,field,reason}] */
+    @ExceptionHandler(MasterDataImportInvalidException.class)
+    public ResponseEntity<ErrorResponse> handleMasterDataImportInvalid(MasterDataImportInvalidException e) {
+        return respond(ErrorCode.VALIDATION_ERROR, "기준정보 검증에 실패했습니다.", e.errors());
+    }
+
+    /** Excel 통합 문서로 읽을 수 없는 업로드(빈 파일, xlsx 아님, 손상). 검증·반영 모두 공통 400 */
+    @ExceptionHandler(MasterDataWorkbookUnreadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableWorkbook(MasterDataWorkbookUnreadableException e) {
+        return respond(ErrorCode.VALIDATION_ERROR, null, List.of(new ErrorDetail("file", e.getMessage())));
+    }
+
+    /** If-Match 버전이 지금 기준정보 버전과 다르다 */
+    @ExceptionHandler(MasterDataVersionConflictException.class)
+    public ResponseEntity<ErrorResponse> handleMasterDataVersionConflict(MasterDataVersionConflictException e) {
+        return respond(ErrorCode.CONFLICT, e.getMessage(), List.of());
+    }
+
+    /** multipart 크기 제한(spring.servlet.multipart.max-file-size·max-request-size) 초과. 모든 업로드 API 공통 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException e) {
+        return respond(ErrorCode.PAYLOAD_TOO_LARGE, null, List.of());
     }
 
     /** 요청 본문(@Valid) 검증 실패. 필드마다 첫 번째 이유 하나, 필드 이름은 요청 JSON 이름(snake_case). */
@@ -134,6 +162,7 @@ public class GlobalExceptionHandler {
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
             case NOT_IMPLEMENTED -> HttpStatus.NOT_IMPLEMENTED;
             case MQTT_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case PAYLOAD_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }

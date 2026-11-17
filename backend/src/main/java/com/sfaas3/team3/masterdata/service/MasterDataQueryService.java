@@ -53,6 +53,11 @@ public class MasterDataQueryService {
         return read(spec(sheet)).rows();
     }
 
+    /** 지금 버전 하나에 고정한 조회. 여러 시트를 읽는 동안 반영이 있어도 같은 버전을 본다(Excel 내보내기) */
+    public MasterDataQueryService snapshot() {
+        return new MasterDataQueryService(reader.snapshot());
+    }
+
     private SheetRows read(SheetSpec spec) {
         List<Map<String, Object>> rows = reader.findRows(spec.file()).stream()
                 .map(Collections::unmodifiableMap)

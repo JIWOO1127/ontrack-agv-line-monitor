@@ -66,10 +66,13 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         // 사용자 관리(interface.md §4·§5): ADMIN만. 그 밖의 API는 로그인(OPERATOR 이상)이면 된다.
                         .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/audit-logs", "/api/audit-logs/**").hasRole("ADMIN")
                         // 아직 구현 전이지만 계약상 ADMIN 전용(§4)인 URL을 먼저 막아 둔다. 구현하면서 빠뜨려도 OPERATOR에게 열리지 않게.
                         // 기준정보 조회(GET /api/master-data/{sheet})는 OPERATOR라 imports만 막는다.
                         .requestMatchers(HttpMethod.POST, "/api/master-data/imports").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/master-data/export").hasRole("ADMIN")
+                        // 기준정보 행 삭제(master-data-admin.md 3.3): ADMIN만
+                        .requestMatchers(HttpMethod.DELETE, "/api/master-data/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 // Vue는 XSRF-TOKEN 쿠키(또는 /api/auth/csrf 응답 token) 값을 X-XSRF-TOKEN 헤더로 보낸다.
                 // 평문 처리기를 쓰는 이유: spa()의 처리기는 요청 속성 토큰을 XOR로 감싸서,

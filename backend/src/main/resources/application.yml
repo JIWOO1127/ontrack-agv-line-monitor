@@ -9,6 +9,12 @@ spring:
   autoconfigure:
     # 로그인은 users 테이블(AuthService)로 한다. Spring Boot가 만드는 임시 사용자("generated security password")를 끈다.
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  # 업로드 파일 하나 5 MiB(5,242,880바이트, DataSize의 MB는 1024 기준). 넘으면 413 PAYLOAD_TOO_LARGE.
+  # 기준정보 Excel(T3-24)과 투입 계획 CSV가 같이 쓴다. 요청 전체는 multipart 머리글 여유로 1 MiB 더 둔다
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 # 최초 관리자: BOOTSTRAP_ADMIN_EMPLOYEE_NO, BOOTSTRAP_ADMIN_NAME, BOOTSTRAP_ADMIN_PASSWORD 환경 변수로 받는다
 # (AdminBootstrapRunner). 기본값을 두지 않는다.
@@ -19,7 +25,8 @@ ontrack:
     enabled: ${MASTER_DATA_ENABLED:true}
     # 상대 경로는 프로세스 작업 폴더 기준. 기본값은 backend/ 에서 실행할 때(./gradlew bootRun, 테스트)
     dir: ${MASTER_DATA_DIR:../docs/design/master-data}
-    # master_data_row 테이블(docs/design/master-data-schema.sql)이 반영되기 전에는 false로 둔다
+    # true: master_data_version 표(docs/design/master-data-version-schema.sql)에 버전으로 둔다. 비었을 때만 JSON을 버전 1로 넣고,
+    # 그 뒤로는 DB 최신 버전을 쓴다(Excel 반영이 재시작 후에도 유지). 표가 반영되기 전에는 false(메모리)로 둔다
     load-to-db: ${MASTER_DATA_LOAD_TO_DB:false}
   # 수집·실적(M8). 값은 환경 변수로 받고, 기본값은 로컬 개발용(compose.yml의 mqtt 서비스) (T3-8)
   tracking:

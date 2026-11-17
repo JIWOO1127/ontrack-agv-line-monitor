@@ -192,11 +192,12 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | OPERATOR |
 | POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
-| POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
+| POST | `/api/master-data/imports?dry_run=true` | 기준정보 Excel 검증만(반영·알림 없음). `docs/api/master-data-admin.md` 3.5 (T3-24) | ADMIN |
+| POST | `/api/master-data/imports` | 기준정보 Excel 업로드 → 검증 → 반영(`If-Match` 버전 필수, 다르면 409). 구간 거리표 자동 재계산은 아직 없음 (T3-24) | ADMIN |
 | GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes`, `routing`, `settings` 등) | OPERATOR |
 | GET | `/api/master-data/export` | 활성 기준정보 XLSX 다운로드 (**T3-11 제안**, 범위·경로 프론트 합의 필요) | ADMIN |
 | GET, POST, PATCH | `/api/users`, `/api/users/{employee_no}` | 관제 요원 목록(`?page=&size=`)·생성·활성 상태 변경(역할 변경 없음: ADMIN 1명). 상세 `docs/api/auth.md` | ADMIN |
-| GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
+| GET | `/api/audit-logs` | 기준정보 성공 변경 이력 `{items,total}`. 수행자·시각·행위·대상·적용 버전, 최신순. 상세 `docs/api/master-data-admin.md` "감사 이력 조회" | ADMIN |
 
 기준정보 내보내기 제안(T3-11): 로그인 세션으로 요청하며 GET이므로 CSRF 헤더는 필요 없다.
 성공은 `200`, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
@@ -211,7 +212,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴다. 문자열은 식별자의 앞자리 0과 `=`를 그대로 보존하고,
 숫자는 숫자 셀, null은 빈 셀로 쓴다. 기존 JSON 조회 및 POST 업로드 계약은 바꾸지 않는다.
 화면 설계서와 Jira에는 내보내기 범위·수정 후 재업로드 요구가 없으므로 확정 전 프론트 합의가 필요하다.
-현재 서버 업로드 파서는 미구현이다. 기존 Python 변환기와의 호환성 검증은 서버 업로드 보장을 대신하지 않는다.
+서버 업로드 파서는 T3-24에서 구현했다(`POST /api/master-data/imports`, 내보내기 → 검증 16개 시트 왕복을 테스트로 확인). 업로드 파일은 하나 5 MiB(5,242,880바이트)까지, 넘으면 `413 PAYLOAD_TOO_LARGE`(투입 계획 CSV도 같다).
 
 **투입 계획 검증 규칙 (POST /api/plans)**
 
@@ -230,7 +231,8 @@ DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴�
 **WebSocket**
 
 - 주소: `/ws` (STOMP, SockJS 없음). 로그인 세션이 있어야 연결된다(없으면 연결 요청이 401). 다른 출처의 페이지에서는 연결할 수 없다.
-- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`.
+- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`, `/topic/master-data`.
+- `/topic/master-data`는 기준정보 새 버전 적용 알림 `{"version","applied_at"}`만 보낸다. 화면은 받으면 기준정보를 다시 조회한다 (T3-24).
 - 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양(목록 항목도 같은 모양). Vue는 받은 것을 목록에 덮어쓴다. `/topic/zones`는 상세 API가 없으므로 목록 항목 모양.
 - AGV 위치는 서버가 AGV마다 초당 2번까지만 보낸다. 화면은 그 사이를 보간해서 그린다 (AGENTS.md §8).
 
@@ -290,6 +292,7 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 - **테스트 계정:** OPERATOR 사번 하나 이상, ADMIN은 처음 관리자 계정. 비밀번호는 `.env`에만 두고 커밋하지 않는다.
 - **거부 응답:** 로그인 안 함 = 401, 권한 없음 = 403. 둘 다 6장의 오류 형식으로 보낸다.
 - **감사 로그:** 재배정, 권고 확인, 계획 발행, 기준정보 반영, 역할 변경은 누가·언제·무엇을 남긴다.
+- **T3-24 구현 범위:** `/api/audit-logs`는 서버에서 ADMIN을 확인한다(미로그인 401, OPERATOR 403). DB의 커밋된 기준정보 IMPORT와 행 삭제 EDIT만 연결한다. dry-run·무변경·실패·충돌·롤백·초기 FILE 적재는 제외한다. 버전 행 재사용으로 중복 노출하지 않으며 행 삭제 대상은 시트/행 키다. 메모리 모드는 영속 조회 미지원(빈 목록). 계획 발행·사용자 변경·권고 확인·재배정 감사 연결은 후속 작업이다.
 - **작업자 HMI:** 설비 쓰기는 작업자 HMI의 자체 권한을 따른다. OnTrack 권한과 연동하지 않는다.
 
 ## 6. 오류 응답과 미정 사항
@@ -306,7 +309,8 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 | `FORBIDDEN` | 403 | 역할 권한 없음 |
 | `NOT_FOUND` | 404 | 없는 설비·AGV·task·계획 |
 | `PLAN_INVALID` | 400 | 투입 계획 검증 실패 |
-| `MASTER_DATA_INVALID` | 400 | 기준정보 검증 실패 (없는 노드를 가리키는 간선 등) |
+| `MASTER_DATA_INVALID` | 400 | (쓰지 않음) 기준정보 검증 실패는 `VALIDATION_ERROR` + `errors[{sheet,row,field,reason}]` (`docs/api/master-data-admin.md` 3.4·3.5, T3-24) |
+| `PAYLOAD_TOO_LARGE` | 413 | 업로드 파일이 5 MiB(5,242,880바이트)를 넘음 (T3-24) |
 | `CONFLICT` | 409 | 이미 발행된 계획 재발행, 완료된 task 재배정 |
 | `VALIDATION_ERROR` | 400 | 요청 값 형식 오류 (사번 형식, 비밀번호 규칙 등) |
 | `INVALID_CREDENTIALS` | 401 | 로그인 실패. 없는 사번·틀린 비밀번호를 구분하지 않는다(비활성 계정이어도 비밀번호가 틀리면 이것) |
