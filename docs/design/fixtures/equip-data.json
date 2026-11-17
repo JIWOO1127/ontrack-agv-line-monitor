@@ -3,9 +3,10 @@
   "ts": "2026-11-16T10:15:30.120+09:00",
   "equip_id": "Q-CV1",
   "values": {
-    "output_hz": 45.2,
+    "set_hz": 40.0,
+    "output_hz": 40.0,
     "output_a": 1.8,
-    "run": true,
-    "trip": false
+    "run_cmd": 5057,
+    "run": true
   }
 }

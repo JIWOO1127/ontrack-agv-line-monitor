@@ -80,9 +80,11 @@
 설비마다 값이 다르므로 `values` 안에 태그 시트의 항목 이름으로 넣는다.
 
 ```json
-{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"output_hz":45.2,"output_a":1.8,"run":true,"trip":false}}
+{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"set_hz":40.0,"output_hz":40.0,"output_a":1.8,"run_cmd":5057,"run":true}}
+{"msg_id":"...","ts":"...","equip_id":"S1-PLC1","values":{"d200":12345,"count":0}}
 ```
 
+키는 영어 snake_case이고 설비마다 다르다(설비 DAS 매핑 `docs/design/das-mapping.md` §8). OnTrack은 키를 검사하지 않고 그대로 저장·전달한다.
 `values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자 중 하나다(객체·배열·`null`은 거부). OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
 
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
