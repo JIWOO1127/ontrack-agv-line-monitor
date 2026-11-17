@@ -57,8 +57,9 @@ const prog = computed(() => planProgress(props.plans))
     <span class="ov-label">투입 계획</span>
     <template v-if="prog.total">
       <span class="ov-bar grow"><i :style="{ width: `${pct(prog.done, prog.total)}%` }" /></span>
-      <span class="mono">완료 {{ prog.done }}/{{ prog.total }}</span>
-      <span class="mono ov-muted">투입 {{ prog.released }}</span>
+      <!-- 서버가 계획 진행률을 보내지 않으면(null) '—' (docs/api/plans.md 1) -->
+      <span class="mono">완료 {{ prog.done ?? '—' }}/{{ prog.total }}</span>
+      <span class="mono ov-muted">투입 {{ prog.released ?? '—' }}</span>
     </template>
     <span v-else-if="planError" class="ov-muted grow">{{ planError }}</span>
     <span v-else-if="plans === null" class="ov-faint grow">불러오는 중</span>

@@ -112,6 +112,14 @@ export function planProgress(plans) {
   }
 }
 
+// 완료 대수 글자: 계획이 있으면 '완료/계획', 계획 완료 수를 모르면(서버가 진행률을 안 보냄) 완료 차량 수로.
+// 아무것도 모르면 '—'. 아래 서랍 손잡이와 KpiPanel이 같은 값을 보이도록 여기서 한 번만 정한다
+export function doneText(kpi) {
+  const done = kpi?.planDone ?? kpi?.done ?? null
+  if (kpi?.planTotal) return `${done ?? '—'}/${kpi.planTotal}`
+  return done == null ? '—' : String(done)
+}
+
 // KPI: 계산할 수 있는 것만. 못 하면 null (화면에 '—')
 export function kpis({ vehicles, equipments, agvs, plans }) {
   const vs = toList(vehicles)

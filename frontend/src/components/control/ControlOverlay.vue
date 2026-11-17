@@ -14,6 +14,7 @@ import { lsGet, lsSet } from './format'
 import {
   RECOMMENDATION_KINDS,
   bannerItems,
+  doneText,
   groupTasks,
   kpis,
   needsAck,
@@ -235,10 +236,7 @@ onBeforeUnmount(() => {
       <template #handle>
         <b>생산 현황</b>
         <span class="h-num"
-          >완료
-          <span class="mono">{{
-            kpi.planTotal ? `${kpi.planDone}/${kpi.planTotal}` : (kpi.done ?? '—')
-          }}</span></span
+          >완료 <span class="mono" data-test="handle-done">{{ doneText(kpi) }}</span></span
         >
         <span class="h-num"
           >재공 <span class="mono">{{ kpi.wip ?? '—' }}</span></span

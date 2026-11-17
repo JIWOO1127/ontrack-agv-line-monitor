@@ -72,6 +72,15 @@ describe('WorkPanel', () => {
     await w.get('[data-test="task-active"]').trigger('click')
     expect(w.emitted('select')).toEqual([['agv', 'AGV-B01']])
   })
+  it('서버가 계획 진행률을 안 보내면 null 대신 —', () => {
+    const w = mount(WorkPanel, {
+      props: { plans: [{ status: 'RELEASED', total: 14, released: null, done: null }] },
+    })
+    const text = w.get('[data-test="plan-progress"]').text()
+    expect(text).toContain('완료 —/14')
+    expect(text).toContain('투입 —')
+    expect(text).not.toContain('null')
+  })
   it('계획을 아직 못 받았거나 오류', () => {
     expect(mount(WorkPanel, { props: { plans: null } }).text()).toContain('불러오는 중')
     expect(mount(WorkPanel, { props: { plans: null, planError: '못 읽음' } }).text()).toContain(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   bannerItems,
   currentStep,
+  doneText,
   groupTasks,
   kpis,
   needsAck,
@@ -200,5 +201,19 @@ describe('task · 계획 · KPI', () => {
       agvTotal: 2,
       agvLost: 1,
     })
+  })
+
+  it('완료 대수 글자: 계획 완료 수 → 완료 차량 수 → —, null을 그대로 찍지 않는다', () => {
+    expect(doneText({ planDone: 1, planTotal: 8, done: 5 })).toBe('1/8')
+    // 서버가 계획 진행률을 안 보냄(done null) → 완료 차량 수
+    const k = kpis({
+      vehicles: { a: { status: 'DONE' } },
+      plans: [{ status: 'RELEASED', total: 14, released: null, done: null }],
+    })
+    expect(doneText(k)).toBe('1/14')
+    expect(doneText({ planDone: null, planTotal: 14, done: null })).toBe('—/14')
+    expect(doneText({ planTotal: null, done: 3 })).toBe('3')
+    expect(doneText({})).toBe('—')
+    expect(doneText(null)).toBe('—')
   })
 })
