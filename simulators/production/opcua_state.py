@@ -86,13 +86,14 @@ def project(snapshot):
 
 
 class OpcUaStateServer:
-    def __init__(self, snapshot, endpoint=DEFAULT_ENDPOINT, namespace_uri=NAMESPACE_URI, event_buffer_size=256):
+    def __init__(self, snapshot, endpoint=DEFAULT_ENDPOINT, namespace_uri=NAMESPACE_URI, event_buffer_size=256, preview_only=True):
         url = urlparse(endpoint)
         if url.scheme != "opc.tcp" or not url.hostname or not url.port:
             raise ValueError("포트가 포함된 opc.tcp endpoint가 필요하다")
         if not isinstance(namespace_uri, str) or not namespace_uri:
             raise ValueError("namespace URI가 필요하다")
         self.endpoint, self.namespace_uri = endpoint, namespace_uri
+        self.preview_only = bool(preview_only)
         self.groups = project(snapshot)
         self.server = Server()
         self.nodes, self.folders = {}, {}
@@ -147,7 +148,7 @@ class OpcUaStateServer:
         await self._add("Events/LastSeq", 0, "UInt32")
         await self._add("Events/Buffer", [], "String")
         await self._add("Server/Heartbeat", 0, "UInt32")
-        await self._add("Server/PreviewOnly", True, "Boolean")
+        await self._add("Server/PreviewOnly", self.preview_only, "Boolean")
         try:
             await self.server.start()
             self.started = True

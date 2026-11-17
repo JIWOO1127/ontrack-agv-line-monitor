@@ -27,6 +27,7 @@ class Body:
         self.state = "READY"   # PROCESSING | READY(끝났고 다음으로 갈 차례) | TRANSIT(AGV 가 싣고 감)
         self.left = 0.0
         self.attempt = 0
+        self.transit_leg = None
 
 
 class Factory:
@@ -51,6 +52,7 @@ class Factory:
         self.counter = {}       # yymmdd -> 마지막 번호
         self.stock = dict(master.initial_stock)
         self.enforce_stock = enforce_stock  # 켜면 재고가 없는 셀은 시작하지 못하고 기다린다(결품)
+        self.equipment_inputs = {}  # 실물 입력. 미수신은 키 없음, None은 관측 불명/통신 단절.
         self.faults = {}        # equip_id -> alarm_code (지금 고장 난 설비)
         self._zone_of = {e: z for z, eqs in master.equipment_by_zone.items() for e, _ in eqs}
         self._schedule = []     # (시각, 순번, 함수) — 시험·시연용 예약(고장·공급)
@@ -154,8 +156,23 @@ class Factory:
     def _main_halted(self):
         return any(self._zone_of.get(e) in MAIN for e in self.faults)
 
+    def set_equipment_input(self, equip_id, state):
+        """정규화된 실물 상태만 적용한다. 통신 시계는 adapter에서 판단한다."""
+        if equip_id not in {"S1-PLC1", "Q-CV1"}:
+            raise ValueError(f"미지원 실물 입력: {equip_id}")
+        if state not in {None, "RUN", "IDLE", "STOP", "FAULT"}:
+            raise ValueError(f"실물 상태 오류: {state}")
+        self.equipment_inputs[equip_id] = state
+        for zone in (["S1"] if equip_id == "S1-PLC1" else QUALITY):
+            self._equip_status(zone)
+
     def _halted(self, zone):
-        return (zone in MAIN and self._main_halted()) or any(
+        external = False
+        if zone == "S1" and "S1-PLC1" in self.equipment_inputs:
+            external = self.equipment_inputs["S1-PLC1"] not in {"RUN", "IDLE"}
+        if zone in QUALITY and "Q-CV1" in self.equipment_inputs:
+            external = self.equipment_inputs["Q-CV1"] != "RUN"
+        return external or (zone in MAIN and self._main_halted()) or any(
             self._zone_of.get(e) == zone for e in self.faults)
 
     def _refresh_fault_status(self, zone):
@@ -172,7 +189,7 @@ class Factory:
 
     def _start_waiting_for_kit(self):
         for body in list(self.bodies.values()):
-            if body.state == "WAIT_KIT" and not self._needs_kit(body):
+            if body.state in {"WAIT_KIT", "WAIT_EQUIPMENT"} and not self._halted(body.zone) and not self._needs_kit(body):
                 self._start(body)
 
     # ---- 투입 ----
@@ -244,6 +261,10 @@ class Factory:
 
     def _start(self, body):
         zone = body.zone
+        if self._halted(zone):
+            body.state = "WAIT_EQUIPMENT"
+            self._equip_status(zone)
+            return
         if self._needs_kit(body):  # 결품: ARRIVE 는 했지만 키트가 올 때까지 START 하지 못한다
             body.state = "WAIT_KIT"
             self._equip_status(zone)
@@ -299,6 +320,7 @@ class Factory:
             return False
         self._leave(body)
         body.state = "TRANSIT"
+        body.transit_leg = leg
         body.zone = None
         self._line_status()
         return True
@@ -307,6 +329,12 @@ class Factory:
         """AGV 가 셀(또는 CHASSIS 는 Q1)에 내렸다 → 그 공정이 시작된다."""
         body = self.bodies.get(body_no)
         if body is None or body.state != "TRANSIT" or zone not in self.m.zones:
+            return False
+        rule = self.m.specs[body.spec]
+        allowed = ({rule.default_cell, rule.overflow_cell} - {None}) if body.transit_leg == 1 else {"Q1"}
+        if body.transit_leg == 1 and rule.default_cell is None:
+            allowed = {"Q1"}
+        if zone not in allowed:
             return False
         if not self._has_room(zone):
             # FMS 는 Q1 같은 다음 공정의 점유를 모른 채 내보낸다 → 차는 입구에서 기다렸다가 자리가 나면 들어간다

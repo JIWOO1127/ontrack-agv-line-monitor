@@ -67,6 +67,27 @@ class ProductionNodeTest(unittest.TestCase):
         self.assertTrue(events)
         self.assertTrue(all(not m[3] for m in events))
 
+    def test_explicit_leg_does_not_require_task_id_suffix_and_bad_delivery_can_retry(self):
+        node = make()
+        node.on_message(PLAN_TOPIC, plan_msg())
+        drive(node, 621)
+        body = "PV5-261116-0001"
+        task = {"task_id": "T-000123", "type": "BODY_TRANSFER", "leg": 1, "body_no": body}
+        node.on_message(FMS_TASK_TOPIC, json.dumps({**task, "status": "TO_DROPOFF"}))
+        self.assertEqual("TRANSIT", node.f.bodies[body].state)
+        node.on_message(FMS_TASK_TOPIC, json.dumps({**task, "status": "COMPLETED", "to_station": "ST-Q1-IN"}))
+        self.assertEqual("TRANSIT", node.f.bodies[body].state, "카고 첫 구간은 Q1으로 내려놓지 않는다")
+        node.on_message(FMS_TASK_TOPIC, json.dumps({**task, "status": "COMPLETED", "to_station": "ST-S2-N"}))
+        self.assertEqual("S2", node.f.bodies[body].zone, "실패 입력이 멱등 키를 선점하면 안 된다")
+
+    def test_bad_task_identifiers_and_leg_do_not_crash(self):
+        node = make()
+        for data in ({"task_id": [], "status": "COMPLETED", "body_no": "B"},
+                     {"task_id": "T", "status": [], "body_no": "B"},
+                     {"task_id": "T", "status": "TO_DROPOFF", "body_no": "B", "leg": True}):
+            node.on_message(FMS_TASK_TOPIC, json.dumps(data))
+        self.assertEqual(3, len(node.ignored))
+
     def test_same_plan_twice_makes_one_vehicle(self):
         node = make()
         node.on_message(PLAN_TOPIC, plan_msg())
