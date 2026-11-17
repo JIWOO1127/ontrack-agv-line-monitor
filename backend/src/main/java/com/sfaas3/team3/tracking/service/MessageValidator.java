@@ -209,8 +209,8 @@ class MessageValidator {
     }
 
     /**
-     * 설비 값: 비어 있으면 안 되고(마지막 값을 빈 값으로 지우지 않게), 값은 숫자·참거짓·글자만.
-     * 키는 설비마다 달라 검사하지 않는다 (T3-47).
+     * 설비 값: 비어 있으면 안 되고(마지막 값을 빈 값으로 지우지 않게), 값은 숫자·참거짓·글자·null만.
+     * null은 "값 모름"(태그 하나를 못 읽음)이라 받는다. 키는 설비마다 달라 검사하지 않는다 (T3-47).
      */
     private static void checkValues(Map<String, Object> values) {
         if (values.isEmpty()) {
@@ -218,7 +218,7 @@ class MessageValidator {
         }
         for (Map.Entry<String, Object> e : values.entrySet()) {
             Object v = e.getValue();
-            if (!(v instanceof Number || v instanceof Boolean || v instanceof String)) { // null·객체·배열
+            if (v != null && !(v instanceof Number || v instanceof Boolean || v instanceof String)) { // 객체·배열
                 throw reject(RejectReason.INVALID_VALUE, "values." + e.getKey() + "=" + v);
             }
         }

@@ -1,5 +1,4 @@
--- [변경안, 승인 전] T3-47 설비 이벤트(equip/{equip_id}/event) 저장 표.
--- 승인되면 backend/src/main/resources/db/migration/V6__create_equip_event_message.sql로 옮긴다(AGENTS.md §10).
+-- T3-47 설비 이벤트(equip/{equip_id}/event) 저장 표. 변경안(docs/plan)을 11/17 서지우 승인 뒤 옮겼다(AGENTS.md §10).
 -- T3-24 기준정보는 V7로 민다(11/17 결정).
 --
 -- 규칙 (AGENTS.md §6)
@@ -7,7 +6,7 @@
 --   - 시간은 모두 timestamptz.
 --   - 같은 메시지가 두 번 와도 1행: 저장 SQL은 ON CONFLICT (msg_id) DO NOTHING.
 --
--- 표 이름: equip_event_message (제안)
+-- 표 이름: equip_event_message
 --   기존 equipment_event(V2)는 "설비 상태가 바뀐 기록"(from_state/to_state 필수, 상태 값 CHECK)이라 쓸 수 없다.
 --   이 표는 "설비가 보낸 이벤트 메시지 1건 = 1행"이다. 상태를 바꾸지 않는다.
 --   이름이 비슷해 헷갈리지 않게 "_message"를 붙였다. 응답 필드 recent_equip_events와 같은 말(equip_event)을 쓴다.

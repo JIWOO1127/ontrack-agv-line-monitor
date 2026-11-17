@@ -85,7 +85,7 @@
 | `last_ts` / `last_received_at` | 마지막 메시지에 적힌 시각 / 서버가 받은 시각 |
 | `utilization` | 가동률 0~1 = RUN ÷ (RUN+IDLE+STOP+FAULT), 서버가 켜진 뒤 누적(decision D-024). 모르면 `null` |
 | `recent_events` | 상태가 바뀐 기록, 오래된 것부터 최근 20개. `from`이 `null`이면 처음 받은 상태 |
-| `values` | 마지막 설비 값(`equip/{id}/data`)의 `values` 그대로. 키는 설비마다 다르고 서버는 키를 검사하지 않는다(아래 예시). 받은 적 없으면 `null`. **DB에 저장하지 않으므로 서버를 다시 켜면 다음 data가 올 때까지(약 1초) `null`**. T3-47 |
+| `values` | 마지막 설비 값(`equip/{id}/data`)의 `values` 그대로. 키는 설비마다 다르고 서버는 키를 검사하지 않는다(아래 예시). 값이 `null`이면 그 태그를 못 읽은 것("값 모름")이다. 받은 적 없으면 `null`. **DB에 저장하지 않으므로 서버를 다시 켜면 다음 data가 올 때까지(약 1초) `null`**. T3-47 |
 | `values_ts` | 그 data 메시지의 `ts`. `values`가 `null`이면 `null`. 통신이 끊겨도 마지막 값은 남으므로 이 시각으로 오래된 값인지 본다 |
 | `recent_equip_events` | 설비가 보낸 이벤트(`equip/{id}/event`, 계약 §3.3). `ts` 순서로 오래된 것부터 최근 20개. `recent_events`(상태 변화)와 다른 목록이다. T3-47 |
 

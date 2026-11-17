@@ -85,7 +85,7 @@
 ```
 
 키는 영어 snake_case이고 설비마다 다르다(설비 DAS 매핑 `docs/design/das-mapping.md` §8). OnTrack은 키를 검사하지 않고 그대로 저장·전달한다.
-`values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자 중 하나다(객체·배열·`null`은 거부). OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
+`values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자·`null` 중 하나다. `null`은 "값 모름"(그 태그를 못 읽음)이다. 객체·배열은 거부한다. OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
 
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
 

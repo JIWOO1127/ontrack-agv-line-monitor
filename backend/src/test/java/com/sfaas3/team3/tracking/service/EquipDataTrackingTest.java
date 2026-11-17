@@ -115,10 +115,17 @@ class EquipDataTrackingTest {
     }
 
     @Test
-    void 값이_객체_배열_null이면_INVALID_VALUE() {
+    void 값이_객체_배열이면_INVALID_VALUE() {
         assertRejected(msg.equipData(PLC).withJson("values", "{\"d200\":{\"v\":1}}"), RejectReason.INVALID_VALUE);
         assertRejected(msg.equipData(PLC).withJson("values", "{\"d200\":[1,2]}"), RejectReason.INVALID_VALUE);
-        assertRejected(msg.equipData(PLC).withJson("values", "{\"d200\":null}"), RejectReason.INVALID_VALUE);
+    }
+
+    @Test
+    void 값이_null이면_값_모름으로_받는다() { // 태그 하나를 못 읽어도 나머지 값을 잃지 않게 (11/17 서지우)
+        accept(msg.equipData(PLC).withJson("values", "{\"d200\":null,\"count\":3}"));
+
+        assertThat(service.equipValues(PLC).orElseThrow().values())
+                .containsEntry("d200", null).containsEntry("count", 3).hasSize(2);
     }
 
     @Test
