@@ -367,6 +367,31 @@ class Factory:
                 self._line_state[zone] = (state, occ)
                 self.events.append(self._line_event(zone, state, occ))
 
+    def observation_snapshot(self):
+        """출력 어댑터용 독립 복사본. 사건 큐를 소비하지 않는다.
+
+        호출자는 tick/입력과 같은 single-writer 경계에서 읽어야 한다.
+        내부 관측 모델이며 OPC UA NodeId나 MQTT payload 계약이 아니다.
+        전체 기준정보를 관측하므로 실물/가상 발행 원천 필터는 어댑터 책임이다.
+        """
+        equipments = []
+        for zone in sorted(self.m.equipment_by_zone):
+            for equip_id, _ in sorted(self.m.equipment_by_zone[zone]):
+                state, body, alarm = self._compute_equip(zone, equip_id)
+                equipments.append({"equip_id": equip_id, "zone_id": zone,
+                                   "state": state, "current_body_no": body, "alarm_code": alarm})
+        equipments.sort(key=lambda row: row["equip_id"])
+        lines = []
+        for zone, (state, occupied) in sorted(self._line_state_of().items()):
+            event = self._line_event(zone, state, occupied)
+            lines.append({"zone_id": zone, "state": state, "occupied": occupied,
+                          "capacity": event.capacity, "stop_reason": event.stop_reason})
+        inventories = [{"cell_id": cell, "kit_code": kit, "stock": stock}
+                       for (cell, kit), stock in sorted(self.stock.items())]
+        return {"sim_time_s": self.now, "timestamp": self._clock().isoformat(timespec="milliseconds"),
+                "out_count": self.produced,
+                "equipments": equipments, "lines": lines, "inventories": inventories}
+
     def status_snapshot(self):
         """지금의 설비·라인 상태. 설비 DAS 처럼 1초마다 마지막 값을 다시 보낼 때 쓴다(없던 설비는 IDLE)."""
         out = []
