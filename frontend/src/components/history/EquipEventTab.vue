@@ -14,6 +14,10 @@ import {
   isFaultEvent,
 } from '@/domain/history'
 import EquipmentCard from '@/components/cards/EquipmentCard.vue'
+import { csvName, equipEventCsv } from '@/domain/historyExport'
+import { downloadText } from '@/components/plans/planTemplate'
+
+const exportCsv = () => downloadText(csvName('설비'), equipEventCsv(rows.value))
 
 const equipments = ref([])
 const loading = ref(false)
@@ -80,6 +84,15 @@ function toggle(equipId) {
           @click="load"
         >
           {{ loading ? '읽는 중…' : '새로 고침' }}
+        </button>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="!rows.length"
+          data-test="csv"
+          @click="exportCsv"
+        >
+          CSV 내보내기
         </button>
       </header>
 

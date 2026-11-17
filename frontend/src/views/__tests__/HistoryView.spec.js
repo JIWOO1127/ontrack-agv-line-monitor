@@ -202,3 +202,32 @@ describe('HistoryView', () => {
     expect(w.text()).toContain('투입된 차량이 없습니다.')
   })
 })
+
+describe('HistoryView 후속 (T3-49)', () => {
+  it('?body= 로 들어오면 그 차 상세를 바로 열고, 닫으면 주소에서 body를 지운다', async () => {
+    plantApi.fetchVehicle.mockImplementation(async (no) => vehicle({ bodyNo: no }))
+    const { w, router } = await mountAt('/history?tab=vehicles&body=PV5-261116-0002')
+    expect(plantApi.fetchVehicle).toHaveBeenCalledWith('PV5-261116-0002')
+    expect(w.get('[data-test="vehicle-detail"]').text()).toContain('PV5-261116-0002')
+    await w.get('[data-test="vehicle-detail"] .ov-close').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.body).toBeUndefined()
+    expect(router.currentRoute.value.query.tab).toBe('vehicles')
+  })
+
+  it('제목 옆 요약 줄 (경보·미확인·출고·재작업)', async () => {
+    const { w } = await mountAt()
+    const text = w.get('[data-test="history-summary"]').text()
+    expect(text).toContain('오늘 경보')
+    expect(text).toContain('미확인')
+    expect(text).toContain('재작업')
+  })
+
+  it('탭마다 CSV 내보내기 버튼, 행이 없으면 꺼짐', async () => {
+    const { w } = await mountAt('/history?tab=equipments')
+    expect(w.get('[data-test="csv"]').attributes('disabled')).toBeUndefined()
+    plantApi.fetchVehicles.mockResolvedValue([])
+    const v = await mountAt('/history?tab=vehicles')
+    expect(v.w.get('[data-test="csv"]').attributes('disabled')).toBeDefined()
+  })
+})

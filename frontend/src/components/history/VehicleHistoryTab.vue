@@ -1,7 +1,10 @@
 <script setup>
 // 차량 이력 (화면 설계서 §4, docs/api/input-history-frontend.md): 작업지시서 목록 → 행을 누르면 상세 타임라인.
 // 목록은 서버가 가진 차량 전부(GET /api/vehicles), 상세는 GET /api/vehicles/{body_no}. 거르기는 받은 목록 안에서만.
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { csvName, vehicleCsv } from '@/domain/historyExport'
+import { downloadText } from '@/components/plans/planTemplate'
 import { fetchVehicle, fetchVehicles } from '@/api/plant'
 import { fetchMasterSheets } from '@/api/masterData'
 import { buildLayout } from '@/domain/master/adapter'
@@ -49,10 +52,19 @@ async function load() {
     loading.value = false
   }
 }
+// ?body=바디번호 → 그 차 상세를 바로 연다 (관제 차량 카드 '이력에서 보기', T3-49)
+const route = useRoute()
+const router = useRouter()
+function openFromQuery() {
+  const no = route?.query?.body
+  if (typeof no === 'string' && no && no !== selectedNo.value) select(no)
+}
 onMounted(() => {
   load()
   ensureLayout()
+  openFromQuery()
 })
+watch(() => route?.query?.body, openFromQuery)
 
 // 빠르게 다른 행을 눌러도 마지막으로 누른 차량의 응답만 반영한다
 async function select(bodyNo) {
@@ -82,7 +94,13 @@ function close() {
   detail.value = null
   detailError.value = ''
   detailLoading.value = false
+  // 닫으면 주소의 body도 지운다 (새로 고침해도 다시 열리지 않게)
+  if (route?.query?.body) {
+    const rest = Object.fromEntries(Object.entries(route.query).filter(([k]) => k !== 'body'))
+    router?.replace({ query: rest })
+  }
 }
+const exportCsv = () => downloadText(csvName('차량'), vehicleCsv(rows.value))
 
 const rows = computed(() => filterVehicles(list.value, filter.value))
 const specs = computed(() => [...new Set(list.value.map((v) => v.spec).filter(Boolean))])
@@ -110,6 +128,15 @@ const stepText = (v) =>
           @click="load"
         >
           {{ loading ? '읽는 중…' : '새로 고침' }}
+        </button>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="!rows.length"
+          data-test="csv"
+          @click="exportCsv"
+        >
+          CSV 내보내기
         </button>
       </header>
 
