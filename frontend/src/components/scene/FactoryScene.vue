@@ -26,7 +26,15 @@ import { createAgvView, updateAgvView, disposeAgvView } from './agvMesh'
 import { createOverlays } from './overlays'
 import { createBodies } from './bodies'
 import { createZoneStatus } from './zoneStatus'
-import { disposeObject } from './sceneUtil'
+import { disposeObject, setClass, setText } from './sceneUtil'
+import {
+  advanceConveyors,
+  conveyorDrivers,
+  conveyorPick,
+  conveyorTargets,
+  driverText,
+  rampSpeeds,
+} from './conveyorMotion'
 
 const store = usePlantStore()
 const host = ref(null)
@@ -50,6 +58,13 @@ const views = new Map() // agvId → AGV 3D 객체
 let agvRoot
 let hitMeshes = []
 let zoneHits = []
+// 컨베이어 움직임 (T3-59): 구역별 슬랫, 그 구역을 움직이는 설비, 목표·지금 속도
+let conveyors = []
+let conveyorSigns = []
+let conveyorHits = []
+let drivers = new Map()
+let convTargets = new Map()
+const convSpeeds = new Map()
 let fitPoints = []
 let lastT = 0
 let ready = false
@@ -287,6 +302,9 @@ function disposeStatic() {
   }
   clearAgvViews()
   zoneHits = []
+  conveyors = []
+  conveyorSigns = []
+  conveyorHits = []
 }
 
 function buildStatic(layout) {
@@ -296,6 +314,14 @@ function buildStatic(layout) {
   staticRoot.name = 'static'
   const factory = buildFactory(S)
   zoneHits = factory.userData.zoneHits || []
+  conveyors = factory.userData.conveyors || []
+  conveyorSigns = factory.userData.conveyorSigns || []
+  conveyorHits = factory.userData.conveyorHits || []
+  // 상태 표지를 누르면 그 설비 카드
+  for (const s of conveyorSigns) s.el.onclick = () => store.select('equipment', s.id)
+  drivers = conveyorDrivers(S)
+  convSpeeds.clear()
+  statesDirty = true
   staticRoot.add(factory)
   scene.add(staticRoot)
   bodies = createBodies(staticRoot)
@@ -381,6 +407,9 @@ function pick() {
   if (agvHit) return { kind: 'agv', id: agvHit.object.userData.agvId }
   const bodyHit = bodies ? raycaster.intersectObjects(bodies.hits, false)[0] : null
   if (bodyHit) return { kind: 'vehicle', id: bodyHit.object.userData.bodyNo }
+  // 컨베이어 윗면: 구역 대표 설비보다 먼저 (검사 라인이면 Q-CV1 카드)
+  const convHit = raycaster.intersectObjects(conveyorHits, false)[0]
+  if (convHit) return conveyorPick(drivers, convHit.object.userData.conveyorZoneId)
   const zoneHit = raycaster.intersectObjects(zoneHits, false)[0]
   if (zoneHit) {
     const zoneId = zoneHit.object.userData.zoneId
@@ -437,8 +466,15 @@ function frame(t) {
   bodies.update(S, store.vehicles, store.agvs, views, sel?.kind === 'vehicle' ? sel.id : null, dt)
   if (statesDirty) {
     states = zoneStates(S, store.equipments, store.zones)
+    convTargets = conveyorTargets(S, store.equipments, store.zones, drivers)
+    for (const s of conveyorSigns) {
+      const { text, tone } = driverText(s.id, store.equipments?.[s.id])
+      setText(s.el, text)
+      setClass(s.el, `fs-cv is-${tone}`)
+    }
     statesDirty = false
   }
+  advanceConveyors(conveyors, rampSpeeds(convSpeeds, convTargets, dt), dt)
   zoneStatus.update(states, sel)
   if (marksDirty) {
     marks = alertMarks(S, store.alerts)
@@ -760,6 +796,41 @@ onBeforeUnmount(() => {
 }
 .fs-alarm.is-warning {
   color: var(--warning);
+}
+
+/* 컨베이어 설비 상태 표지 (T3-59): 가동 = 진한 바탕(채움), 정지 = 흰 바탕, 고장 빨강, 끊김·모름 회색 */
+.fs-cv {
+  padding: 3px 9px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  border: 1.5px solid var(--text);
+  border-radius: 3px;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.fs-cv.is-run {
+  color: var(--surface);
+  background: var(--text);
+}
+.fs-cv.is-stop {
+  color: var(--text);
+  background: var(--surface);
+}
+.fs-cv.is-critical {
+  color: var(--surface);
+  background: var(--critical);
+  border-color: var(--critical);
+}
+.fs-cv.is-unknown {
+  color: var(--text-2);
+  background: var(--surface);
+  border-color: var(--unknown);
+  border-style: dashed;
 }
 
 /* 구역 상태 태그 (항상 보임). 정상은 무채색, 정지·결품·막힘 주황, 고장 빨강, 모름 회색 */

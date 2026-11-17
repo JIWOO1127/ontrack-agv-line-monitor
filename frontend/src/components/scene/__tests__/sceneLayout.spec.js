@@ -111,9 +111,28 @@ describe('구역 상태', () => {
       tone: 'critical',
       units: { 'S2-EQ1': 'RUN', 'S2-EQ2': 'DOWN' },
     })
-    expect(m.get('Q2')).toMatchObject({ state: 'STOP', tone: 'warning' })
+    // 검사 컨베이어(Q-CV1) 정지는 계획 정지: 글자는 '정지', 색은 칠하지 않음 (T3-59)
+    expect(m.get('Q2')).toMatchObject({ state: 'STOP', tone: null, plannedStop: true })
     expect(m.get('BF')).toMatchObject({ state: 'BLOCKED', bufferUsed: 2, bufferCapacity: 2 })
     expect(m.has('S1')).toBe(false)
+  })
+  it('계획 정지보다 나쁜 상태가 있으면 그것을 글자·색으로', () => {
+    const q = (state) => ({ 'Q-CV1': { equipId: 'Q-CV1', zoneId: 'Q1~Q3', state } })
+    expect(zoneStates(S, q('DOWN')).get('Q1')).toMatchObject({ state: 'DOWN', tone: 'critical' })
+    expect(zoneStates(S, q('UNKNOWN')).get('Q1')).toMatchObject({ tone: 'unknown' })
+    const blocked = zoneStates(S, q('STOP'), { Q1: { zoneId: 'Q1', state: 'BLOCKED' } })
+    expect(blocked.get('Q1')).toMatchObject({
+      state: 'BLOCKED',
+      tone: 'warning',
+      plannedStop: false,
+    })
+    expect(blocked.get('Q2')).toMatchObject({ state: 'STOP', tone: null, plannedStop: true })
+    // 가동이면 계획 정지 아님
+    expect(zoneStates(S, q('RUN')).get('Q1')).toMatchObject({
+      state: 'RUN',
+      tone: null,
+      plannedStop: false,
+    })
   })
   it('빈 값·모르는 구역은 건너뜀', () => {
     expect(zoneStates(S, null, undefined).size).toBe(0)

@@ -108,22 +108,30 @@ export function pointOf(S, id) {
 // ---------------------------------------------------------------- 구역 상태
 
 // 구역별 상태: 그 구역 설비 상태 + 구역(라인) 상태 중 가장 나쁜 것
-// → Map zoneId → { state, tone, units: { unitId: state }, bufferUsed, bufferCapacity }
+// → Map zoneId → { state, tone, plannedStop, units: { unitId: state }, bufferUsed, bufferCapacity }
+// 계획 정지(T3-59): 컨베이어 설비(Q-CV1 등)의 STOP은 권고에 따라 작업자가 일부러 멈춘 것이라 이상이 아니다.
+//   상태 글자는 '정지'로 두되 색(tone)은 칠하지 않는다. 컨베이어가 흰색·멈춤으로 바뀌는 것이 잘 보이게.
+//   고장(DOWN)·통신 끊김·모름은 지금처럼 색을 칠한다.
 export function zoneStates(S, equipments, zones) {
   const out = new Map()
   const get = (zid) => {
     let z = out.get(zid)
     if (!z) {
-      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null }
+      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null, plannedStop: false }
       out.set(zid, z)
     }
     return z
   }
+  const conveyorIds = new Set(
+    (S.layout?.OTHER_DEVICES || []).filter((d) => /컨베이어/.test(d.type || '')).map((d) => d.id),
+  )
   for (const q of Object.values(equipments || {})) {
     if (!q?.equipId) continue
+    const planned = q.state === 'STOP' && conveyorIds.has(q.equipId)
     for (const zid of zonesOfEquipment(S.layout, q.equipId, q.zoneId)) {
       const z = get(zid)
-      if (q.state) z.states.push(q.state)
+      if (planned) z.plannedStop = true
+      else if (q.state) z.states.push(q.state)
       z.units[q.equipId] = q.state || null
     }
   }
@@ -135,10 +143,13 @@ export function zoneStates(S, equipments, zones) {
     z.bufferCapacity = zs.bufferCapacity ?? null
   }
   for (const [zid, z] of out) {
-    const state = worstState(z.states)
+    const worst = worstState(z.states)
+    // 더 나쁜 상태(고장 등)가 없을 때만 계획 정지를 글자로 보인다. 색은 worst를 따른다
+    const planned = z.plannedStop && !stateTone(worst)
     out.set(zid, {
-      state,
-      tone: stateTone(state),
+      state: planned ? 'STOP' : worst,
+      tone: stateTone(worst),
+      plannedStop: planned,
       units: z.units,
       bufferUsed: z.bufferUsed,
       bufferCapacity: z.bufferCapacity,
