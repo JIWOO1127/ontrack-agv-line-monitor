@@ -52,7 +52,20 @@ class ProductionNodeTest(unittest.TestCase):
         self.assertEqual(("PV5-261116-0001", "CARGO", "PLAN-1", 1),
                          (reg[0]["body_no"], reg[0]["spec"], reg[0]["plan_id"], reg[0]["plan_seq"]))
         self.assertEqual("2026-11-16T10:15:30.123+09:00", reg[0]["ts"], "시뮬레이션이 아니라 실제 시각")
-        self.assertTrue(all(m[2] == 1 and m[3] is False for m in out), "QoS 1, retained 아님")
+        self.assertTrue(all(m[2] == 1 and m[3] == m[0].endswith("/status") for m in out),
+                        "QoS 1, 상태만 retained")
+
+    def test_initial_status_is_retained_and_events_are_not(self):
+        node = make()
+        initial = node.initial_messages()
+        self.assertTrue(initial)
+        self.assertTrue(all(topic.endswith("/status") and qos == 1 and retain
+                            for topic, _, qos, retain in initial))
+        node.on_message(PLAN_TOPIC, plan_msg())
+        out = drive(node, 1)
+        events = [m for m in out if m[0].endswith("/event")]
+        self.assertTrue(events)
+        self.assertTrue(all(not m[3] for m in events))
 
     def test_same_plan_twice_makes_one_vehicle(self):
         node = make()

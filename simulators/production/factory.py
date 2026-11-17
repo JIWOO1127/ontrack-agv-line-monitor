@@ -4,7 +4,8 @@
 - AGV 가 하는 일(BF 에서 싣기, 셀·Q1 에 내리기)은 agv_picked_up / agv_delivered 로 알려 준다.
   운영에서는 `fms/task` 의 TO_DROPOFF·COMPLETED 가 이 호출이 된다(plan/T3-18.md §6.2).
 - 공정 순서·시간·셀 배정은 기준정보에서 읽고, 코드에 124 같은 숫자를 적지 않는다.
-- 결품은 아직 모델하지 않는다: 키트 재고는 세고 KIT_CONSUMED 도 내지만 0 이어도 멈추지 않는다(부품 AGV 공급은 FMS 쪽 미구현).
+- 결품은 enforce_stock 옵션으로 모델한다. 부품 AGV 공급은 FMS 쪽 미구현이다.
+- 메인 IN~M5 중 설비 고장은 메인 전체 작업·투입·이송을 동결한다. 셀·검사는 독립 진행한다.
 """
 import random
 from datetime import datetime, timedelta, timezone
@@ -97,8 +98,9 @@ class Factory:
 
     def _advance(self, dt):
         self.now += dt
-        self.since_register += dt
         self._run_schedule()
+        if not self._main_halted():
+            self.since_register += dt
         for body in list(self.bodies.values()):
             if body.state == "PROCESSING" and not self._halted(body.zone):  # 고장 난 공정은 시간이 멈춘다
                 body.left -= dt
@@ -128,7 +130,7 @@ class Factory:
             return False
         self.faults[equip_id] = alarm_code
         self.events.append(EquipEvent(self.now, equip_id, "FAULT", alarm_code=alarm_code))
-        self._equip_status(self._zone_of[equip_id])
+        self._refresh_fault_status(self._zone_of[equip_id])
         self._line_status()
         return True
 
@@ -137,7 +139,7 @@ class Factory:
             return False
         del self.faults[equip_id]
         self.events.append(EquipEvent(self.now, equip_id, "RECOVER"))
-        self._equip_status(self._zone_of[equip_id])
+        self._refresh_fault_status(self._zone_of[equip_id])
         self._line_status()
         return True
 
@@ -149,8 +151,17 @@ class Factory:
             self.events.append(EquipEvent(self.now, equip, "KIT_SUPPLIED", kit_code=kit_code, qty=int(qty),
                                           stock=self.stock[(zone, kit_code)]))
 
+    def _main_halted(self):
+        return any(self._zone_of.get(e) in MAIN for e in self.faults)
+
     def _halted(self, zone):
-        return any(self._zone_of.get(e) == zone for e in self.faults)
+        return (zone in MAIN and self._main_halted()) or any(
+            self._zone_of.get(e) == zone for e in self.faults)
+
+    def _refresh_fault_status(self, zone):
+        # 메인 공통 정지의 영향을 받는 다른 구역도 함께 갱신한다.
+        for affected in MAIN if zone in MAIN else [zone]:
+            self._equip_status(affected)
 
     def _needs_kit(self, body):
         zone = body.zone
@@ -166,7 +177,7 @@ class Factory:
 
     # ---- 투입 ----
     def _register(self):
-        if not self.queue or self.since_register < self.takt or self.occupancy.get("IN"):
+        if self._main_halted() or not self.queue or self.since_register < self.takt or self.occupancy.get("IN"):
             return
         key, plan_id, seq_unit, spec, planned_start = self.queue[0]
         if planned_start is not None and self.now < planned_start:
@@ -186,6 +197,8 @@ class Factory:
     def _move_downstream_first(self):
         order = ["Q3", "Q2", "Q1", "M5", "M4", "M3", "M2", "M1", "IN"]
         for zone in order:
+            if self._halted(zone):
+                continue
             for body in list(self.occupancy.get(zone, [])):
                 if body.state != "READY":
                     continue
@@ -323,15 +336,17 @@ class Factory:
                 self.events.append(EquipStatus(self.now, equip_id, state[0], state[1], state[2]))
 
     def _compute_equip(self, zone, equip_id):
-        body = next((b for b in self.occupancy.get(zone, []) if b.state == "PROCESSING"), None)
+        body = next(iter(self.occupancy.get(zone, [])), None)
         if equip_id in self.faults:
             return ("FAULT", body.body_no if body else None, self.faults[equip_id])
-        if body and not self._halted(zone):
+        if self._halted(zone):
+            return ("STOP", body.body_no if body else None, None)
+        if body and body.state == "PROCESSING":
             return ("RUN", body.body_no, None)
-        return ("IDLE", None, None)
+        return ("IDLE", body.body_no if body else None, None)
 
     def _line_state_of(self):
-        """라인 구역별 (상태, 점유 칸 수). 설비 고장 = STOP, M5 가 BF 만차로 못 비우면 BLOCKED."""
+        """메인 공통 고장 = IN~M5 STOP, BF 만차의 M5 막힘은 BLOCKED."""
         occupied = len(self.occupancy.get("BF", []))
         blocked = any(b.state == "READY" for b in self.occupancy.get("M5", [])) and occupied >= self.bf_capacity
         new = {"BF": ("RUN", occupied)}

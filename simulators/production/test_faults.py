@@ -62,7 +62,7 @@ class FaultTest(unittest.TestCase):
         self.assertEqual(("S2-EQ1", "FAULT", "JAM"), (fault.equip_id, fault.event_type, fault.alarm_code))
         st = {e.equip_id: e for e in ev if isinstance(e, EquipStatus)}
         self.assertEqual(("FAULT", "JAM"), (st["S2-EQ1"].state, st["S2-EQ1"].alarm_code))
-        self.assertEqual("IDLE", st["S2-EQ2"].state, "같은 셀의 다른 설비는 작업이 멈춰 대기")
+        self.assertEqual("STOP", st["S2-EQ2"].state, "같은 셀의 다른 설비는 고장 영향으로 정지")
         f.recover("S2-EQ1")
         ev = f.drain()
         self.assertEqual("RECOVER", [e for e in ev if isinstance(e, EquipEvent)][0].event_type)

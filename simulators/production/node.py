@@ -82,4 +82,4 @@ class ProductionNode:
     def _wire(self, event):
         ts = self.now_fn().astimezone(KST).isoformat(timespec="milliseconds")
         topic, body = to_message(event, self.f.start, ts=ts)
-        return (topic, json.dumps(body, ensure_ascii=False), 1, False)
+        return (topic, json.dumps(body, ensure_ascii=False), 1, topic.endswith("/status"))
