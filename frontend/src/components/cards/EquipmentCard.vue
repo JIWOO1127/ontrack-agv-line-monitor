@@ -8,7 +8,7 @@ import '../control/overlay.css'
 const props = defineProps({
   equipment: { type: Object, required: true },
 })
-const emit = defineEmits(['close', 'select'])
+const emit = defineEmits(['close', 'select', 'camera'])
 
 const SOURCE_LABEL = { REAL: '실물', VIRTUAL: '가상' }
 // 가짜 발생기는 이벤트 종류를, 서버(recent_events)는 바뀐 상태(to)를 type에 담는다
@@ -119,6 +119,16 @@ const events = computed(() =>
           <span class="ev-detail">{{ e.detail }}</span>
         </li>
       </ol>
+    </div>
+    <div class="ov-card-foot">
+      <button
+        type="button"
+        class="ov-btn primary"
+        data-test="act-focus"
+        @click="emit('camera', 'focus')"
+      >
+        <OvIcon name="focus" :size="13" /> 3D에서 보기
+      </button>
     </div>
   </aside>
 </template>

@@ -6,6 +6,7 @@
 // 배치(목업과 같음): 아래 서랍은 전체 폭, 좌우 서랍은 아래 서랍 위까지. 배너는 위 가운데, 선택 카드는 오른쪽 위.
 import './overlay.css'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { usePlantStore } from '@/stores/plant'
 import { useSessionStore } from '@/stores/session'
 import { fetchPlans } from '@/api/plans'
@@ -32,6 +33,7 @@ import SelectedCard from '../cards/SelectedCard.vue'
 const PLAN_POLL_MS = 30000 // 계획 진행률은 실시간 토픽이 없어 30초마다 다시 읽는다
 
 const plant = usePlantStore()
+const router = useRouter()
 const session = useSessionStore()
 
 // 서랍 열림 상태
@@ -123,6 +125,14 @@ watch(
 function onSelect(kind, id) {
   plant.select(kind, id)
 }
+// 카드 아래 버튼: 카메라(3D에서 보기·따라가기·전체 보기), 이력 화면(있을 때만)
+function onCardCamera(name) {
+  if (typeof plant.camera === 'function') plant.camera(name)
+}
+const canHistory = computed(() => router?.hasRoute?.('history') ?? false)
+function onCardHistory(bodyNo) {
+  router.push({ name: 'history', query: { tab: 'vehicles', body: bodyNo } })
+}
 
 // ---- 카메라 (스토어에 camera가 있을 때만 버튼을 보인다) ----
 const hasCamera = computed(() => typeof plant.camera === 'function')
@@ -194,8 +204,12 @@ onBeforeUnmount(() => {
         :stations="plant.layout?.STATIONS"
         :extra-vehicle="extraVehicle"
         :loading="vehicleLoading"
+        :can-history="canHistory"
+        :layout="plant.layout"
         @close="plant.clearSelection()"
         @select="onSelect"
+        @camera="onCardCamera"
+        @history="onCardHistory"
       />
     </div>
 

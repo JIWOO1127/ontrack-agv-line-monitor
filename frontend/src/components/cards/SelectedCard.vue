@@ -21,8 +21,10 @@ const props = defineProps({
   stations: { type: Object, default: () => ({}) }, // layout.STATIONS (입구 대기 판단)
   extraVehicle: { type: Object, default: null }, // 목록에 없어 따로 조회한 차량
   loading: { type: Boolean, default: false },
+  canHistory: { type: Boolean, default: false }, // 이력 화면이 있으면 차량 카드에 '이력에서 보기'
+  layout: { type: Object, default: null }, // buildLayout 결과 (차량 카드의 셀 이름)
 })
-const emit = defineEmits(['close', 'select'])
+const emit = defineEmits(['close', 'select', 'camera', 'history'])
 
 const kind = computed(() => props.selected?.kind || null)
 const id = computed(() => props.selected?.id ?? null)
@@ -36,6 +38,11 @@ const vehicle = computed(() => {
   const v = props.vehicles?.[id.value]
   if (v) return v
   return props.extraVehicle?.bodyNo === id.value ? props.extraVehicle : null
+})
+// 사양 → 셀 (기준정보 SPEC_CELL + 구역 이름)
+const vehicleCell = computed(() => {
+  const id = vehicle.value ? props.layout?.SPEC_CELL?.[vehicle.value.spec] : null
+  return id ? { id, name: props.layout?.zoneById?.[id]?.name || '' } : null
 })
 const vehicleWait = computed(() => entryWait(vehicle.value, props.tasks, props.stations))
 const zoneEquip = computed(() =>
@@ -61,6 +68,7 @@ const relay = (k, v) => emit('select', k, v)
     :task="agvTask"
     @close="emit('close')"
     @select="relay"
+    @camera="emit('camera', $event)"
   />
   <EquipmentCard
     v-else-if="equipment"
@@ -68,12 +76,19 @@ const relay = (k, v) => emit('select', k, v)
     :equipment="equipment"
     @close="emit('close')"
     @select="relay"
+    @camera="emit('camera', $event)"
   />
   <VehicleCard
     v-else-if="vehicle"
     :key="`v-${id}`"
     :vehicle="vehicle"
     :wait="vehicleWait"
+    :tasks="tasks"
+    :stations="stations"
+    :can-history="canHistory"
+    :cell="vehicleCell"
+    @camera="emit('camera', $event)"
+    @history="emit('history', $event)"
     @close="emit('close')"
     @select="relay"
   />
@@ -85,6 +100,7 @@ const relay = (k, v) => emit('select', k, v)
     :equipments="zoneEquip"
     @close="emit('close')"
     @select="relay"
+    @camera="emit('camera', $event)"
   />
   <aside v-else-if="missing" class="ov-card ov-panel" data-test="missing">
     <div class="ov-card-head">

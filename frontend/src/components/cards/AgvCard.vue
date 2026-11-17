@@ -19,7 +19,7 @@ const props = defineProps({
   agv: { type: Object, required: true },
   task: { type: Object, default: null }, // agv.taskId 의 Task (없으면 null)
 })
-const emit = defineEmits(['close', 'select'])
+const emit = defineEmits(['close', 'select', 'camera'])
 
 const BATTERY_LOW = 30 // 배터리 주의 표시 기준(%). 기준정보 운영 기준에 값이 생기면 그것을 쓴다
 const lost = computed(() => props.agv.comm === 'LOST')
@@ -82,7 +82,11 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         <span data-test="busy">{{ busy ? '작업 중' : lost || none ? '—' : '대기' }}</span>
         <span v-if="remainText" class="ov-muted"> ({{ remainText }})</span>
         <span class="ov-muted"> · {{ agv.driving ? '주행 중' : '정지' }}</span>
-        <span class="ov-muted"> · {{ agv.mode === 'MANUAL' ? '수동 (배차 제외)' : '자동' }}</span>
+      </dd>
+
+      <dt>운전 모드</dt>
+      <dd data-test="mode" :class="{ 'is-warning': agv.mode === 'MANUAL' }">
+        {{ agv.mode === 'MANUAL' ? '수동 (배차 제외)' : '자동' }}
       </dd>
 
       <dt>대기 원인</dt>
@@ -198,6 +202,24 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         >
       </dd>
     </dl>
+    <div class="ov-card-foot">
+      <button
+        type="button"
+        class="ov-btn primary"
+        data-test="act-follow"
+        @click="emit('camera', 'follow')"
+      >
+        <OvIcon name="follow" :size="13" /> 따라가기
+      </button>
+      <button
+        type="button"
+        class="ov-btn"
+        data-test="act-overview"
+        @click="emit('camera', 'overview')"
+      >
+        <OvIcon name="overview" :size="13" /> 전체 보기
+      </button>
+    </div>
   </aside>
 </template>
 

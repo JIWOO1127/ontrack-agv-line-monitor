@@ -419,3 +419,123 @@ describe('ZoneCard · SelectedCard', () => {
     expect(w.findComponent(VehicleCard).exists()).toBe(true)
   })
 })
+
+describe('카드 아래 버튼 · 차체 운반 줄 (T3-37)', () => {
+  const stations = { 'ST-S2-N': { zoneId: 'S2' }, 'ST-Q1-IN': { zoneId: 'Q1' } }
+  const leg = (o) => ({
+    taskId: 'L1',
+    type: 'BODY_TRANSFER',
+    status: 'COMPLETED',
+    bodyNo: makeVehicle().bodyNo,
+    toStation: 'ST-S2-N',
+    agvId: 'AGV-B01',
+    leg: 1,
+    updatedAt: T0,
+    ...o,
+  })
+
+  it('차량 카드: 도착 구역 단계 앞에 차체 AGV 이송 줄, AGV를 누르면 선택', async () => {
+    const tasks = {
+      L1: leg(),
+      L2: leg({
+        taskId: 'L2',
+        leg: 2,
+        toStation: 'ST-Q1-IN',
+        status: 'TO_DROPOFF',
+        agvId: 'AGV-B03',
+      }),
+      K: leg({ taskId: 'K', type: 'KIT_SUPPLY' }),
+      X: leg({ taskId: 'X', bodyNo: 'OTHER' }),
+    }
+    const w = mount(VehicleCard, { props: { vehicle: makeVehicle(), tasks, stations } })
+    const legs = w.findAll('[data-test="leg"]')
+    expect(legs).toHaveLength(2)
+    expect(legs[0].text()).toContain('→ S2')
+    expect(legs[1].text()).toContain('→ Q1')
+    expect(legs[1].classes()).toContain('cur')
+    // 줄 순서: S2 이송 줄 바로 다음이 S2 단계
+    const items = w.findAll('ol.tl > li')
+    const i = items.findIndex((li) => li.attributes('data-test') === 'leg')
+    expect(items[i + 1].text()).toContain('S2')
+    await legs[0].get('button').trigger('click')
+    expect(w.emitted('select')).toEqual([['agv', 'AGV-B01']])
+  })
+
+  it('차량 카드: 3D에서 보기, 이력에서 보기는 이력 화면이 있을 때만', async () => {
+    const w = mount(VehicleCard, { props: { vehicle: makeVehicle() } })
+    expect(w.find('[data-test="act-history"]').exists()).toBe(false)
+    await w.get('[data-test="act-focus"]').trigger('click')
+    expect(w.emitted('camera')).toEqual([['focus']])
+    const h = mount(VehicleCard, { props: { vehicle: makeVehicle(), canHistory: true } })
+    await h.get('[data-test="act-history"]').trigger('click')
+    expect(h.emitted('history')).toEqual([[makeVehicle().bodyNo]])
+  })
+
+  it('AGV 카드: 따라가기·전체 보기 / 설비·구역 카드: 3D에서 보기', async () => {
+    const a = mount(AgvCard, {
+      props: { agv: { agvId: 'AGV-B01', kind: 'BODY', comm: 'OK', loads: [], errors: [] } },
+    })
+    await a.get('[data-test="act-follow"]').trigger('click')
+    await a.get('[data-test="act-overview"]').trigger('click')
+    expect(a.emitted('camera')).toEqual([['follow'], ['overview']])
+    const e = mount(EquipmentCard, {
+      props: { equipment: { equipId: 'S2-EQ1', state: 'RUN', comm: 'OK', events: [] } },
+    })
+    await e.get('[data-test="act-focus"]').trigger('click')
+    expect(e.emitted('camera')).toEqual([['focus']])
+    const z = mount(ZoneCard, { props: { zoneId: 'S2', zone: null, equipments: [] } })
+    await z.get('[data-test="act-focus"]').trigger('click')
+    expect(z.emitted('camera')).toEqual([['focus']])
+  })
+
+  it('SelectedCard가 카드 버튼을 그대로 넘긴다', async () => {
+    const v = makeVehicle()
+    const w = mount(SelectedCard, {
+      props: {
+        selected: { kind: 'vehicle', id: v.bodyNo },
+        vehicles: { [v.bodyNo]: v },
+        canHistory: true,
+      },
+    })
+    await w.get('[data-test="act-focus"]').trigger('click')
+    await w.get('[data-test="act-history"]').trigger('click')
+    expect(w.emitted('camera')).toEqual([['focus']])
+    expect(w.emitted('history')).toEqual([[v.bodyNo]])
+  })
+})
+
+describe('차량 셀 · AGV 운전 모드 (T3-37)', () => {
+  it('차량 카드: 사양의 셀(누르면 구역 선택), 샤시캡은 셀 없음', async () => {
+    const w = mount(VehicleCard, {
+      props: { vehicle: makeVehicle(), cell: { id: 'S2', name: '카고 셀' } },
+    })
+    expect(w.get('[data-test="cell"]').text()).toContain('S2 카고 셀')
+    await w.get('[data-test="cell"] button').trigger('click')
+    expect(w.emitted('select')).toEqual([['zone', 'S2']])
+    const c = mount(VehicleCard, { props: { vehicle: makeVehicle({ spec: 'CHASSIS' }) } })
+    expect(c.get('[data-test="cell"]').text()).toContain('샤시캡은 셀 없음')
+  })
+
+  it('SelectedCard가 기준정보로 셀 이름을 찾는다', () => {
+    const v = makeVehicle()
+    const layout = { SPEC_CELL: { CARGO: 'S2' }, zoneById: { S2: { name: '카고 셀' } } }
+    const w = mount(SelectedCard, {
+      props: { selected: { kind: 'vehicle', id: v.bodyNo }, vehicles: { [v.bodyNo]: v }, layout },
+    })
+    expect(w.get('[data-test="cell"]').text()).toContain('S2 카고 셀')
+  })
+
+  it('AGV 카드: 운전 모드 따로 한 줄, 수동은 주의', () => {
+    const base = { agvId: 'AGV-B01', kind: 'BODY', comm: 'OK', loads: [], errors: [] }
+    expect(
+      mount(AgvCard, { props: { agv: base } })
+        .get('[data-test="mode"]')
+        .text(),
+    ).toBe('자동')
+    const m = mount(AgvCard, { props: { agv: { ...base, mode: 'MANUAL' } } }).get(
+      '[data-test="mode"]',
+    )
+    expect(m.text()).toBe('수동 (배차 제외)')
+    expect(m.classes()).toContain('is-warning')
+  })
+})

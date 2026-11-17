@@ -5,6 +5,7 @@
 import { computed, reactive } from 'vue'
 import {
   SPEC_LABEL,
+  TASK_STATUS_LABEL,
   VEHICLE_STATUS_LABEL,
   hms,
   label,
@@ -19,8 +20,12 @@ import '../control/overlay.css'
 const props = defineProps({
   vehicle: { type: Object, required: true },
   wait: { type: Object, default: null }, // 입구 대기 { zoneId, since } (domain/entryWait.js)
+  tasks: { type: Object, default: () => ({}) }, // 차체 운반 줄 (task의 도착 구역 단계 앞에 끼움)
+  stations: { type: Object, default: () => ({}) }, // layout.STATIONS
+  canHistory: { type: Boolean, default: false }, // 이력 화면이 있을 때만 '이력에서 보기'
+  cell: { type: Object, default: null }, // 이 사양의 셀 { id, name } (기준정보 사양 default_cell). 샤시캡은 null
 })
-const emit = defineEmits(['close', 'select'])
+const emit = defineEmits(['close', 'select', 'camera', 'history'])
 
 const open = reactive({}) // 펼친 재작업 단계 seq → true
 
@@ -43,6 +48,19 @@ const rows = computed(() =>
     }
   }),
 )
+// 차체 운반 task → 도착 구역(스테이션 zone_id)별 목록. 그 구역 단계 앞에 "차체 AGV 이송" 줄로 끼운다 (목업 FE-VEH-01)
+const transports = computed(() => {
+  const out = {}
+  for (const t of Object.values(props.tasks || {})) {
+    if (!t || t.bodyNo !== props.vehicle.bodyNo) continue
+    if (t.type && t.type !== 'BODY_TRANSFER') continue
+    const z = props.stations?.[t.toStation]?.zoneId
+    if (z) (out[z] ||= []).push(t)
+  }
+  for (const k of Object.keys(out))
+    out[k].sort((a, b) => (a.leg ?? 0) - (b.leg ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0))
+  return out
+})
 const total = computed(() => rows.value.length)
 const doneCount = computed(() => rows.value.filter((r) => r.state === 'done').length)
 const reworks = computed(() => reworkCount(props.vehicle))
@@ -107,6 +125,18 @@ function toggle(seq) {
           </button>
           <span v-else class="ov-muted">—</span>
         </dd>
+        <dt>셀</dt>
+        <dd data-test="cell">
+          <button
+            v-if="cell"
+            type="button"
+            class="ov-link"
+            @click="emit('select', 'zone', cell.id)"
+          >
+            <span class="mono">{{ cell.id }}</span> {{ cell.name }}
+          </button>
+          <span v-else class="ov-muted">{{ isChassis ? '— (샤시캡은 셀 없음)' : '—' }}</span>
+        </dd>
         <dt>진행</dt>
         <dd>
           <div class="prog">
@@ -140,63 +170,110 @@ function toggle(seq) {
       </div>
       <div v-if="!total" class="ov-empty">단계 정보 없음</div>
       <ol class="tl">
-        <li v-for="r in rows" :key="r.s.seq" :class="['step', r.state]" data-test="step">
-          <span class="mark" aria-hidden="true"
-            ><OvIcon v-if="r.state === 'done'" name="check" :size="12"
-          /></span>
-          <div class="st-main">
-            <div class="l1">
-              <span class="mono zone">{{ r.s.stepId }}</span>
-              <span class="lbl">{{ r.s.label }}</span>
-              <button
-                v-if="r.rework"
-                type="button"
-                class="ov-tag is-warning rw-btn"
-                data-test="rework-toggle"
-                :aria-expanded="!!open[r.s.seq]"
-                @click="toggle(r.s.seq)"
-              >
-                재작업 {{ r.rework }}회
-              </button>
-              <span
-                v-if="r.last?.result"
-                class="ov-tag"
-                :class="{ 'is-critical': r.last.result === 'NG' }"
-                >{{ r.last.result }}</span
-              >
-              <span v-else-if="r.state === 'cur'" class="ov-tag dark">{{
-                r.last?.startedAt != null ? '작업 중' : '대기'
-              }}</span>
-            </div>
-            <div v-if="r.state !== 'todo'" class="l2 mono">
-              <span
-                >{{ hms(r.arrivedAt)
-                }}<template v-if="r.last?.endedAt != null">
-                  → {{ hms(r.last.endedAt) }}</template
-                ></span
-              >
-              <span v-if="r.work != null">작업 {{ mss(r.work) }}</span>
-            </div>
-            <ol v-if="r.rework && open[r.s.seq]" class="rounds" data-test="rounds">
-              <li v-for="a in r.attempts" :key="a.round" data-test="round">
-                <b class="mono">{{ a.round }}차</b>
-                <span
-                  v-if="a.result"
-                  class="ov-tag"
-                  :class="{ 'is-critical': a.result === 'NG' }"
-                  >{{ a.result }}</span
+        <template v-for="r in rows" :key="r.s.seq">
+          <li
+            v-for="t in transports[r.s.stepId] || []"
+            :key="`t-${t.taskId}`"
+            class="leg"
+            :class="{ cur: t.status !== 'COMPLETED' }"
+            data-test="leg"
+          >
+            <span class="mark" aria-hidden="true" />
+            <div class="st-main">
+              <div class="l1">
+                <span class="lbl">차체 AGV 이송 → {{ r.s.stepId }}</span>
+                <button
+                  v-if="t.agvId"
+                  type="button"
+                  class="ov-link mono"
+                  @click="emit('select', 'agv', t.agvId)"
                 >
-                <span v-else class="ov-tag dark">진행</span>
-                <span v-if="a.ngCode" class="is-critical">{{ ngText(a.ngCode) }}</span>
-                <span class="mono ov-muted rd-time">
-                  {{ hms(a.startedAt ?? a.arrivedAt)
-                  }}<template v-if="a.endedAt != null"> → {{ hms(a.endedAt) }}</template>
-                </span>
-              </li>
-            </ol>
-          </div>
-        </li>
+                  {{ t.agvId }}
+                </button>
+              </div>
+              <div class="l2 mono">
+                <span>{{ t.taskId }}</span>
+                <span>{{ label(TASK_STATUS_LABEL, t.status) }} · {{ hms(t.updatedAt) }}</span>
+              </div>
+            </div>
+          </li>
+          <li :class="['step', r.state]" data-test="step">
+            <span class="mark" aria-hidden="true"
+              ><OvIcon v-if="r.state === 'done'" name="check" :size="12"
+            /></span>
+            <div class="st-main">
+              <div class="l1">
+                <span class="mono zone">{{ r.s.stepId }}</span>
+                <span class="lbl">{{ r.s.label }}</span>
+                <button
+                  v-if="r.rework"
+                  type="button"
+                  class="ov-tag is-warning rw-btn"
+                  data-test="rework-toggle"
+                  :aria-expanded="!!open[r.s.seq]"
+                  @click="toggle(r.s.seq)"
+                >
+                  재작업 {{ r.rework }}회
+                </button>
+                <span
+                  v-if="r.last?.result"
+                  class="ov-tag"
+                  :class="{ 'is-critical': r.last.result === 'NG' }"
+                  >{{ r.last.result }}</span
+                >
+                <span v-else-if="r.state === 'cur'" class="ov-tag dark">{{
+                  r.last?.startedAt != null ? '작업 중' : '대기'
+                }}</span>
+              </div>
+              <div v-if="r.state !== 'todo'" class="l2 mono">
+                <span
+                  >{{ hms(r.arrivedAt)
+                  }}<template v-if="r.last?.endedAt != null">
+                    → {{ hms(r.last.endedAt) }}</template
+                  ></span
+                >
+                <span v-if="r.work != null">작업 {{ mss(r.work) }}</span>
+              </div>
+              <ol v-if="r.rework && open[r.s.seq]" class="rounds" data-test="rounds">
+                <li v-for="a in r.attempts" :key="a.round" data-test="round">
+                  <b class="mono">{{ a.round }}차</b>
+                  <span
+                    v-if="a.result"
+                    class="ov-tag"
+                    :class="{ 'is-critical': a.result === 'NG' }"
+                    >{{ a.result }}</span
+                  >
+                  <span v-else class="ov-tag dark">진행</span>
+                  <span v-if="a.ngCode" class="is-critical">{{ ngText(a.ngCode) }}</span>
+                  <span class="mono ov-muted rd-time">
+                    {{ hms(a.startedAt ?? a.arrivedAt)
+                    }}<template v-if="a.endedAt != null"> → {{ hms(a.endedAt) }}</template>
+                  </span>
+                </li>
+              </ol>
+            </div>
+          </li>
+        </template>
       </ol>
+    </div>
+    <div class="ov-card-foot">
+      <button
+        type="button"
+        class="ov-btn primary"
+        data-test="act-focus"
+        @click="emit('camera', 'focus')"
+      >
+        <OvIcon name="focus" :size="13" /> 3D에서 보기
+      </button>
+      <button
+        v-if="canHistory"
+        type="button"
+        class="ov-btn"
+        data-test="act-history"
+        @click="emit('history', vehicle.bodyNo)"
+      >
+        <OvIcon name="history" :size="13" /> 이력에서 보기
+      </button>
     </div>
   </aside>
 </template>
@@ -257,6 +334,21 @@ function toggle(seq) {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.leg .mark {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  margin-right: 2px;
+  border-radius: 50%;
+}
+.leg.cur .mark {
+  border-color: var(--agv-body);
+  background: var(--agv-body);
+}
+.leg .lbl {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 .step.done .mark {
   border-color: var(--text-2);

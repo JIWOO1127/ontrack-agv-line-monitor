@@ -10,7 +10,7 @@ const props = defineProps({
   zone: { type: Object, default: null }, // Zone | null (라인 상태 신호가 없는 구역)
   equipments: { type: Array, default: () => [] }, // 이 구역 설비
 })
-const emit = defineEmits(['close', 'select'])
+const emit = defineEmits(['close', 'select', 'camera'])
 
 const full = computed(() => {
   const z = props.zone
@@ -69,6 +69,16 @@ const full = computed(() => {
       <span class="mono">{{ e.equipId }}</span>
       <b :class="stateClass(e.state)">{{ label(EQUIP_STATE_LABEL, e.state) }}</b>
     </button>
+    <div class="ov-card-foot">
+      <button
+        type="button"
+        class="ov-btn primary"
+        data-test="act-focus"
+        @click="emit('camera', 'focus')"
+      >
+        <OvIcon name="focus" :size="13" /> 3D에서 보기
+      </button>
+    </div>
   </aside>
 </template>
 

@@ -177,6 +177,23 @@ function followOffset(dist = FOLLOW_DIST) {
   return new THREE.Vector3().setFromSpherical(s)
 }
 
+// 고른 것의 바닥 위치 (월드). AGV·차량은 지금 위치, 구역은 가운데, 설비는 그 설비가 있는 구역 가운데
+function selectedWorld(sel) {
+  if (!sel) return null
+  if (sel.kind === 'agv' || sel.kind === 'vehicle') return followWorld(sel)
+  let zoneId = sel.kind === 'zone' ? sel.id : null
+  if (sel.kind === 'equipment') {
+    zoneId =
+      store.equipments?.[sel.id]?.zoneId ||
+      S.ZONES.find((z) => S.unitsOfZone(z.id).some((u) => u.id === sel.id))?.id ||
+      null
+  }
+  const e = zoneId ? S.zoneById[zoneId] : null
+  if (!e) return null
+  const w = S.toWorld(e.x + e.w / 2, e.y + e.d / 2)
+  return new THREE.Vector3(w.x, 0, w.z)
+}
+
 function startFollow(f) {
   const p = followWorld(f)
   if (!p) return false
@@ -194,6 +211,10 @@ function applyCamera(name) {
   } else if (name === 'follow') {
     const sel = store.selected
     if (sel?.kind === 'agv' || sel?.kind === 'vehicle') startFollow({ kind: sel.kind, id: sel.id })
+  } else if (name === 'focus') {
+    // 카드의 '3D에서 보기': 고른 것 쪽으로 한 번 옮긴다 (따라가지는 않음)
+    const p = selectedWorld(store.selected)
+    if (p) flyTo(p.clone().add(followOffset()), p)
   }
 }
 
