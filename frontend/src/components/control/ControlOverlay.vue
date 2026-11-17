@@ -26,6 +26,7 @@ import AlertBanner from './AlertBanner.vue'
 import AlertPanel from './AlertPanel.vue'
 import WorkPanel from './WorkPanel.vue'
 import KpiPanel from './KpiPanel.vue'
+import MapLegend from './MapLegend.vue'
 import SelectedCard from '../cards/SelectedCard.vue'
 
 const PLAN_POLL_MS = 30000 // 계획 진행률은 실시간 토픽이 없어 30초마다 다시 읽는다
@@ -35,7 +36,10 @@ const session = useSessionStore()
 
 // 서랍 열림 상태
 const LS_KEY = 'ontrack.control.drawers'
-const ui = reactive(lsGet(LS_KEY, { left: false, right: false, bottom: false }))
+const ui = reactive({
+  legend: true, // 범례는 처음에 펼침
+  ...lsGet(LS_KEY, { left: false, right: false, bottom: false }),
+})
 watch(ui, () => lsSet(LS_KEY, { ...ui }), { deep: true })
 
 // ---- 권고·경보 ----
@@ -173,6 +177,11 @@ onBeforeUnmount(() => {
       <AlertBanner :items="banner" @view="onBannerView" />
     </div>
 
+    <!-- 범례 (왼쪽 위, 왼쪽 서랍 오른쪽) -->
+    <div class="slot slot-legend">
+      <MapLegend :layout="plant.layout" :open="ui.legend" @toggle="ui.legend = !ui.legend" />
+    </div>
+
     <!-- 선택 카드 (오른쪽 위): 하나만 -->
     <div v-if="plant.selected" class="slot slot-card">
       <SelectedCard
@@ -290,6 +299,11 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: center;
   z-index: 30;
+}
+.slot-legend {
+  top: var(--ov-top);
+  left: var(--ov-left-occ-h);
+  z-index: 14;
 }
 .slot-card {
   top: var(--ov-card-top);
