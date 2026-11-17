@@ -143,15 +143,17 @@ class ProductionNodeTest(unittest.TestCase):
         third = node.tick(0.4, 0.4)  # 합쳐서 1.2 초 → 한 번 재전송
         status = lambda out: [m for m in out if "/status" in m[0]]
         self.assertEqual([], status(second))
-        equip_rows = sum(len(v) for v in M.equipment_by_zone.values())
-        self.assertEqual(equip_rows + 7, len(status(third)), "설비 전부 + 라인 7구역(IN, M1~M5, BF)")
+        equip_rows = 21  # 기준정보 23개에서 실물 S1-PLC1/Q-CV1 제외
+        self.assertEqual(equip_rows + 7, len(status(third)), "실물 제외 가상 설비 + 라인 7구역(IN, M1~M5, BF)")
         self.assertTrue(any(m[0] == "ontrack/v1/line/BF/status" for m in status(third)))
 
-    def test_initial_messages_show_every_equipment_idle(self):
+    def test_initial_messages_show_only_simulated_equipment_idle(self):
         out = make().initial_messages()
         equip = [json.loads(p) for t, p, _, _ in out if "/equip/" in t]
         self.assertEqual({"IDLE"}, {e["state"] for e in equip})
-        self.assertIn("S1-PLC1", {e["equip_id"] for e in equip})
+        self.assertNotIn("S1-PLC1", {e["equip_id"] for e in equip})
+        self.assertNotIn("Q-CV1", {e["equip_id"] for e in equip})
+        self.assertIn("S1-EQ1", {e["equip_id"] for e in equip})
 
     def test_time_scale_does_not_push_ts_into_the_future(self):
         node = make()

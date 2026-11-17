@@ -9,7 +9,8 @@ class ObservationSnapshotTest(unittest.TestCase):
     def test_initial_entities_and_inventory_come_from_master_data(self):
         f = Factory(M, START)
         s = f.observation_snapshot()
-        expected = sorted(e for items in M.equipment_by_zone.values() for e, _ in items)
+        expected = sorted(e for items in M.equipment_by_zone.values() for e, _ in items
+                          if e not in {"S1-PLC1", "Q-CV1"})
         self.assertEqual(expected, [e["equip_id"] for e in s["equipments"]])
         self.assertEqual({(r["cell_id"], r["kit_code"]): r["stock"] for r in s["inventories"]}, M.initial_stock)
         self.assertEqual(["BF", "IN", "M1", "M2", "M3", "M4", "M5"], [r["zone_id"] for r in s["lines"]])
