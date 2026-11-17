@@ -25,10 +25,20 @@ public final class Task {
     private String agvId;
     private TaskStatus suspendedStatus;
     private String blockCause;
-    private long revision = 1;
+    private long revision;
 
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
             String source, String destination) {
+        this(planId, planSeq, unit, leg, spec, priority, plannedStart, source, destination, 1);
+    }
+
+    /**
+     * @param startRevision 이 task 의 첫 revision. 처음 내보내는 메시지는 생성 기록이 한 번 더 올려서 startRevision+1 이다.
+     *                      재시작해도 이전 실행보다 크게 하려고 TaskBoard 가 시작 시각 기반 값을 준다.
+     */
+    Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
+            String source, String destination, long startRevision) {
+        this.revision = startRevision;
         this.planId = planId;
         this.planSeq = planSeq;
         this.unit = unit;
