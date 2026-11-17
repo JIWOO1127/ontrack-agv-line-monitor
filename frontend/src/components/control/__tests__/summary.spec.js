@@ -299,6 +299,38 @@ describe('왼쪽 서랍 AGV·설비 현황', () => {
     expect(groups[2].zones[0].zoneId).toBe('Q1~Q3')
     expect(equipmentGroups({}, {}, null)).toEqual([])
   })
+
+  it('설비: 실물 설비(PLC·인버터)는 마지막 묶음으로, 받은 상태·수신 시각을 붙인다', () => {
+    const layout = {
+      ...LAYOUT,
+      OTHER_DEVICES: [
+        { id: 'Q-CV1', name: '검사 라인 컨베이어', zoneId: 'Q1~Q3', dataSource: '실물' },
+        { id: 'S1-PLC1', name: '셀 1 제어반', zoneId: 'S1', dataSource: '실물' },
+        { id: 'CHA-EQ1', name: '충전기', zoneId: 'CH-A', dataSource: '테스트 데이터' },
+      ],
+    }
+    const groups = equipmentGroups(
+      { 'Q-CV1': { equipId: 'Q-CV1', state: 'RUN', comm: 'OK', updatedAt: 1234 } },
+      {},
+      layout,
+    )
+    const real = groups.at(-1)
+    expect(real).toMatchObject({ key: 'REAL', label: '실물 설비 (PLC·인버터)', zones: [] })
+    expect(real.devices.map((d) => d.id)).toEqual(['Q-CV1', 'S1-PLC1']) // 실물만
+    expect(real.devices[0]).toMatchObject({
+      zoneId: 'Q1~Q3',
+      state: 'RUN',
+      comm: 'OK',
+      updatedAt: 1234,
+    })
+    // 받은 적 없으면 모름·수신 없음
+    expect(real.devices[1]).toMatchObject({ state: 'UNKNOWN', comm: 'NONE', updatedAt: null })
+  })
+  it('설비: 실물 설비가 없으면 묶음을 만들지 않는다', () => {
+    expect(
+      equipmentGroups({}, {}, { ...LAYOUT, OTHER_DEVICES: [] }).map((g) => g.key),
+    ).not.toContain('REAL')
+  })
 })
 
 describe('설비·라인 작업 (구역별 지금 하는 일)', () => {

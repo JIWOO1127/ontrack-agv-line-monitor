@@ -287,12 +287,30 @@ export function equipmentGroups(equipments, vehicles, layout) {
     const i = zoneOrder.indexOf(id)
     return i < 0 ? zoneOrder.length : i
   }
-  return GROUPS.map((g) => ({
+  const out = GROUPS.map((g) => ({
     ...g,
     zones: [...zones.values()]
       .filter((z) => z.group === g.key)
       .sort((a, b) => pos(a.zoneId) - pos(b.zoneId) || a.zoneId.localeCompare(b.zoneId)),
   })).filter((g) => g.zones.length)
+
+  // 실물 설비(PLC·인버터): 3D 설비 단위가 아니라 구역 아래 못 넣는다 → 마지막에 따로 묶는다.
+  // 수신 시각은 받은 적 있을 때만(comm이 NONE이면 null)
+  const devices = (layout?.OTHER_DEVICES || [])
+    .filter((d) => d.dataSource === '실물')
+    .map((d) => {
+      const e = eqById[d.id]
+      return {
+        id: d.id,
+        name: d.name,
+        zoneId: d.zoneId,
+        state: e?.state ?? 'UNKNOWN',
+        comm: e?.comm ?? 'NONE',
+        updatedAt: e ? (e.updatedAt ?? null) : null,
+      }
+    })
+  if (devices.length) out.push({ key: 'REAL', label: '실물 설비 (PLC·인버터)', zones: [], devices })
+  return out
 }
 
 // 왼쪽 서랍 작업 탭 (T3-48, 목업 FE-FLT-01): 진행 중 / 대기 / 최근 완료 + 위 요약
