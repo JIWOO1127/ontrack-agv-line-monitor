@@ -35,6 +35,7 @@ class MasterDataTrackingProviderTest {
         assertThat(loaded.zoneIds()).isEqualTo(expected.zoneIds());       // 라인 status 구역 IN, M1~M5, BF
         assertThat(loaded.agvIds()).isEqualTo(expected.agvIds());         // AGV agv_id 6개
         assertThat(loaded.specCodes()).isEqualTo(expected.specCodes());   // 사양 spec_code 4개
+        assertThat(loaded.kitCodes()).isEqualTo(expected.kitCodes());     // 키트 kit_code 3개 (T3-47)
         assertThat(loaded.steps()).isEqualTo(expected.steps());
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
     }

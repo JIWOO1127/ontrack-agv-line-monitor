@@ -11,6 +11,7 @@ import java.util.Set;
  * 지금은 시험용 값을 넣고(plan.md Scope), 3단계에서 설정 파일로 채운다.
  * 기준정보 JSON(docs/design/master-data/)을 실행 중에 읽는 기능은 M7 담당이라 여기서 만들지 않는다.
  *
+ * @param kitCodes      키트 시트의 kit_code. 설비 이벤트 KIT_CONSUMED·KIT_SUPPLIED 검사에 쓴다 (T3-47)
  * @param steps         라우팅 공정. seq 순서로 정렬해 둔다 (같은 seq인 셀 S1~S4는 ID 순서)
  * @param commLostAfter 통신 끊김 판정 시간 (운영 기준 시트 "통신 끊김 판정 시간")
  */
@@ -19,6 +20,7 @@ public record MasterData(
         Set<String> zoneIds,
         Set<String> agvIds,
         Set<String> specCodes,
+        Set<String> kitCodes,
         List<StepDef> steps,
         Duration commLostAfter) {
 
@@ -28,6 +30,7 @@ public record MasterData(
         zoneIds = Set.copyOf(zoneIds);
         agvIds = Set.copyOf(agvIds);
         specCodes = Set.copyOf(specCodes);
+        kitCodes = Set.copyOf(kitCodes);
         // Map.copyOf·Set.copyOf는 순서를 지키지 않는다. 공정은 순서가 뜻이 있으므로 정렬한 List로 둔다 (decision D-031)
         steps = steps.stream()
                 .sorted(Comparator.comparingInt(StepDef::seq).thenComparing(StepDef::stepId))

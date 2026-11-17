@@ -1,6 +1,8 @@
 package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
@@ -11,6 +13,8 @@ import com.sfaas3.team3.tracking.domain.StateDurations;
 import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage;
+import com.sfaas3.team3.tracking.dto.EquipDataMessage;
+import com.sfaas3.team3.tracking.dto.EquipEventMessage;
 import com.sfaas3.team3.tracking.dto.EquipStatusMessage;
 import com.sfaas3.team3.tracking.dto.FmsAssignmentMessage;
 import com.sfaas3.team3.tracking.dto.FmsTaskMessage;
@@ -70,6 +74,7 @@ public class TrackingService {
     private final DuplicateFilter duplicates;
     private final VehicleTracker vehicles;
     private final EquipmentTracker equipments;
+    private final EquipReportTracker equipReports;
     private final LineTracker lines;
     private final AgvTracker agvs;
     private final TaskTracker tasks;
@@ -109,6 +114,7 @@ public class TrackingService {
         this.duplicates = duplicates;
         this.vehicles = new VehicleTracker(masterData, store);
         this.equipments = new EquipmentTracker(store);
+        this.equipReports = new EquipReportTracker(store);
         this.lines = new LineTracker(store);
         this.agvs = new AgvTracker(store);
         this.tasks = new TaskTracker(store);
@@ -184,6 +190,10 @@ public class TrackingService {
         TrackingSnapshot snapshot = repository.loadAll();
         Instant restoredAt = clock.instant();
         equipments.restore(snapshot.equipments(), snapshot.equipmentEvents(), restoredAt);
+        // 설비 이벤트: 설비별 최근 20개. 받은 msg_id는 중복 기억에도 넣는다 (T3-47). values는 DB에 없다
+        List<EquipEventEntry> equipEvents = repository.loadRecentEquipEvents(EquipReportTracker.RECENT_EVENTS);
+        equipReports.restore(equipEvents);
+        equipEvents.forEach(e -> duplicates.firstTime(e.msgId(), DUPLICATE_TTL));
         lines.restore(snapshot.lines(), restoredAt);
         agvs.restore(snapshot.agvs(), restoredAt);
         for (WorkOrderEvent event : snapshot.vehicleEvents()) {
@@ -194,9 +204,9 @@ public class TrackingService {
         TaskSnapshot taskSnapshot = repository.loadTasks(restoredAt.minus(TaskTracker.FINISHED_RETENTION));
         tasks.restore(taskSnapshot);
         taskSnapshot.assignments().forEach(a -> duplicates.firstTime(a.msgId(), DUPLICATE_TTL));
-        log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}", snapshot.equipments().size(),
-                snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size(),
-                taskSnapshot.tasks().size());
+        log.info("M8 복구: 설비 {}, 설비 이벤트 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}",
+                snapshot.equipments().size(), equipEvents.size(), snapshot.lines().size(), snapshot.agvs().size(),
+                snapshot.vehicleEvents().size(), taskSnapshot.tasks().size());
     }
 
     /**
@@ -222,6 +232,15 @@ public class TrackingService {
                 repository.saveEquipment(equipments.find(m.equipId()).orElseThrow(), event);
                 notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
             }
+            case EquipEventMessage m -> {
+                // 상태는 바꾸지 않는다(status로만). 기록만 하고 설비 1대 전체를 다시 보낸다 (T3-47, 11/17 결정)
+                EquipEventEntry entry = equipReports.applyEvent(m, ts, receivedAt);
+                repository.saveEquipEvent(entry);
+                notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
+            }
+            case EquipDataMessage m ->
+                // 저장·알림 없음: 1초마다 오는 status가 /topic/equipments로 나갈 때 최신 values가 같이 실린다
+                equipReports.applyData(m, ts, receivedAt);
             case LineStatusMessage m -> {
                 lines.apply(m, ts, receivedAt);
                 repository.saveLine(lines.find(m.zoneId()).orElseThrow());
@@ -341,6 +360,16 @@ public class TrackingService {
         return equipments.history(equipId);
     }
 
+    /** 설비가 보낸 이벤트. ts 순서로 오래된 것부터, 최근 20개 (T3-47) */
+    public List<EquipEventEntry> equipEvents(String equipId) {
+        return equipReports.events(equipId);
+    }
+
+    /** 설비의 마지막 값. 받은 적 없거나 재시작 뒤 아직 안 왔으면 비어 있다 (T3-47) */
+    public Optional<EquipValues> equipValues(String equipId) {
+        return equipReports.values(equipId);
+    }
+
     /** 메모리에 있는 FMS task 전부 (순서 없음) */
     public List<FmsTask> tasks() {
         return tasks.all();
@@ -378,6 +407,8 @@ public class TrackingService {
     private static String sourceOf(IncomingMessage message) {
         return switch (message) {
             case EquipStatusMessage m -> m.equipId();
+            case EquipEventMessage m -> m.equipId();
+            case EquipDataMessage m -> m.equipId();
             case LineStatusMessage m -> m.zoneId();
             case VehicleEventMessage m -> VEHICLE_EVENT_SOURCE;
             case AgvStateMessage m -> m.serialNumber();
@@ -394,6 +425,8 @@ public class TrackingService {
     private static String dedupKey(IncomingMessage message) {
         return switch (message) {
             case EquipStatusMessage m -> m.msgId();
+            case EquipEventMessage m -> m.msgId();
+            case EquipDataMessage m -> m.msgId();
             case LineStatusMessage m -> m.msgId();
             case VehicleEventMessage m -> m.msgId();
             case AgvStateMessage m -> "agv:" + m.serialNumber() + ":" + m.headerId() + ":" + m.timestamp();

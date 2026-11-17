@@ -2,6 +2,8 @@ package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
@@ -47,10 +49,12 @@ public class TrackingQueryService {
     }
 
     private EquipmentResponse toEquipment(String equipId) {
+        EquipValues values = tracking.equipValues(equipId).orElse(null); // data는 status와 따로 온다 (T3-47)
+        List<EquipEventEntry> equipEvents = tracking.equipEvents(equipId);
         return tracking.equipment(equipId)
                 .map(state -> EquipmentResponse.from(state, tracking.equipmentHistory(equipId),
-                        tracking.equipmentDurations(equipId).orElse(null)))
-                .orElseGet(() -> EquipmentResponse.unknown(equipId));
+                        tracking.equipmentDurations(equipId).orElse(null), values, equipEvents))
+                .orElseGet(() -> EquipmentResponse.unknown(equipId, values, equipEvents));
     }
 
     // ---- 구역 ----

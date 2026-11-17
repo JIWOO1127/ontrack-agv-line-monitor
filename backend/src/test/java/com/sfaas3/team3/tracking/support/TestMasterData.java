@@ -25,6 +25,7 @@ public final class TestMasterData {
                 Set.of("IN", "M1", "M2", "M3", "M4", "M5", "BF"), // line/{zone_id}/status를 보내는 구역 (계약 2장)
                 Set.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04", "AGV-P01", "AGV-P02"),
                 Set.of("CARGO", "PASSENGER", "WAV", "CHASSIS"),
+                Set.of("KIT-S1", "KIT-S2", "KIT-S3"), // kits.json kit_code (T3-47)
                 routing(),
                 Duration.ofSeconds(5));
     }

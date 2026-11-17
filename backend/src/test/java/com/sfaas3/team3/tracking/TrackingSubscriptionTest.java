@@ -64,9 +64,11 @@ class TrackingSubscriptionTest {
     }
 
     @Test
-    void M8이_받는_토픽_6종을_구독한다() { // FMS 2종은 T3-26
+    void M8이_받는_토픽_8종을_구독한다() { // FMS 2종은 T3-26, 설비 event·data는 T3-47
         assertThat(subscriber.topics).containsExactlyInAnyOrder(
                 "ontrack/v1/equip/+/status",
+                "ontrack/v1/equip/+/event",
+                "ontrack/v1/equip/+/data",
                 "ontrack/v1/line/+/status",
                 "ontrack/v1/vehicle/event",
                 "uagv/v2/ontrack/+/state",

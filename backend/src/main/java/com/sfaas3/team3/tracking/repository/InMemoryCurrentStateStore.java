@@ -1,6 +1,8 @@
 package com.sfaas3.team3.tracking.repository;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
@@ -22,6 +24,8 @@ public class InMemoryCurrentStateStore implements CurrentStateStore {
 
     private final Map<String, EquipmentState> equipments = new ConcurrentHashMap<>();
     private final Map<String, List<EquipmentEvent>> equipmentHistories = new ConcurrentHashMap<>();
+    private final Map<String, List<EquipEventEntry>> equipEvents = new ConcurrentHashMap<>();
+    private final Map<String, EquipValues> equipValues = new ConcurrentHashMap<>();
     private final Map<String, LineState> lines = new ConcurrentHashMap<>();
     private final Map<String, Vehicle> vehicles = new ConcurrentHashMap<>();
     private final Map<String, AgvStatus> agvs = new ConcurrentHashMap<>();
@@ -51,6 +55,26 @@ public class InMemoryCurrentStateStore implements CurrentStateStore {
     @Override
     public void putEquipmentHistory(String equipId, List<EquipmentEvent> events) {
         equipmentHistories.put(equipId, List.copyOf(events)); // 넘긴 리스트를 나중에 바꿔도 영향 없게
+    }
+
+    @Override
+    public List<EquipEventEntry> getEquipEvents(String equipId) {
+        return equipEvents.getOrDefault(equipId, List.of());
+    }
+
+    @Override
+    public void putEquipEvents(String equipId, List<EquipEventEntry> events) {
+        equipEvents.put(equipId, List.copyOf(events)); // 넘긴 리스트를 나중에 바꿔도 영향 없게
+    }
+
+    @Override
+    public Optional<EquipValues> getEquipValues(String equipId) {
+        return Optional.ofNullable(equipValues.get(equipId));
+    }
+
+    @Override
+    public void putEquipValues(EquipValues values) {
+        equipValues.put(values.equipId(), values);
     }
 
     @Override
