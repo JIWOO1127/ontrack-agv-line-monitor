@@ -2,6 +2,12 @@
 
 FMS가 보낸 VDA 5050 order(`uagv/v2/ontrack/{agv_id}/order`)를 받아 기준정보 좌표·간선 길이대로 움직이고, `state`(1초 + 바뀔 때)와 `connection`(retained)을 낸다. 실제 AGV를 대신한다. 근거: `docs/plan/T3-18.md` §3, `docs/design/interface.md` §3.9.
 
+## 출력 QoS
+
+state는 QoS0/retained=false, connection과 Last Will은 QoS1/retained=true다. [VDA 5050 v2.1.0 §6.2](https://www.vda.de/dam/jcr:f0c9c019-1506-4dee-998a-e92723fbf025/VDA5050-V2.1.0-2025-01.pdf)에 따른 출력이며 state 코드의 QoS를 1로 변경하지 않는다. interface.md §1 전체 QoS1 규칙의 VDA 예외는 PM이 계약에 반영할 항목이다. 명령 발행 QoS는 FMS 담당과 별도 확인한다.
+
+전체 필드·토픽: [현행 출력 명세](../../docs/design/simulator-output.md).
+
 ## 실행
 
 Python 3.11 이상.

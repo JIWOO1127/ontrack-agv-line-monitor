@@ -4,6 +4,15 @@
 
 **기본 출력은 OPC UA다.** 계획·FMS 픽업/배송 결과만 MQTT로 구독하고, 설비/라인 Snapshot과 사건 버퍼를 OPC UA로 제공한다. DAS(T3-9)가 이를 MQTT로 변환한다. `--output mqtt`는 명시적으로 선택하는 임시 직접 출력이며 DAS와 동시에 같은 토픽을 발행하지 않는다. 실제 Node-RED/실물 장비 공동 시험은 아직 하지 않았다.
 
+## DAS에 전달할 현행 출력 명세
+
+Confluence 「가상데이터 생성」 하단 명세는 [시뮬레이터 출력 명세](../../docs/design/simulator-output.md)로 이관했다. 공정/설비/재고 전체 목록, 실제 NodeId, 사건 필드, AGV MQTT 출력과 QoS를 이 문서에서 확인한다.
+
+- 변수 주소는 실제 NodeId 기준: `ns=<idx>;s=Equip.S2-EQ1.Snapshot`. `OnTrackFactory`는 Browse 루트이고 변수 식별자 접두사가 아니다.
+- `Factory.OutCount`/`Factory.SimTime`은 선택 점검용이며 DAS가 MQTT로 발행하지 않는다. 출고 처리는 기존 OUT END 사건을 사용한다.
+- AGV state는 VDA 5050 2.1.0 §6.2에 따라 QoS0, connection은 QoS1이다. 전체 QoS1 문구의 예외는 PM 계약 수정 대상이다.
+- 기존 [노드 연결 시험 안내](../../docs/design/opcua-state-preview.md)는 실행/시험 방법을 제공한다. 정식 MQTT 계약과 개인 ontrack-test 토픽은 구분한다.
+
 ## 역할 경계 (Stage3-2 확정)
 
 시뮬레이터는 실제 설비라고 가정한 가상 설비 동작·상태를 출력한다. 배차·목적지 선택·재배정·실물 상태 판단은 FMS 책임이다. 실물 PLC/인버터 status를 구독하거나 그 상태로 가상 S1/검사를 정지시키지 않는다. FMS 배송 결과 전에는 BF/셀에서 임의로 차량을 운송하지 않는다. 공정 cycle/점유/판정/가상 고장 재현은 가상 설비 자신의 동작이다. [최신 합의와 검증](../../docs/plan/T3-18-stage3-2.md)을 따른다.

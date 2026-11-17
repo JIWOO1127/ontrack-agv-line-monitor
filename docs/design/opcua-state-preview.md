@@ -1,5 +1,7 @@
 # T3-28 stage2 — 설비별 OPC UA 상태 연결 시험
 
+현행 출력 정본: [시뮬레이터 출력 명세](simulator-output.md). 변수 주소는 실제 NodeId(점으로 연결한 문자열) 기준이며 OnTrackFactory는 Browse 루트다.
+
 최신 역할 결정: [Stage3-2](../plan/T3-18-stage3-2.md). 실물 상태 구독/가상 코어 동결 없음.
 
 상태: T3-41 합의용 초안 v2(3f38d37, PR #52) 노드 안내. Stage2 미리보기 외에 [Stage3 MQTT 입력 실행 경로](../plan/T3-18-stage3.md)가 구현됐다. 실제 Node-RED/실물 공동 시험은 대기다.
@@ -63,8 +65,8 @@ $env:PYTHONPATH = 'simulators'
 | Line/BF/Occupied, Capacity | Int32 | 점유·용량 |
 | Cells/{cell}/Kits/{kit}/Stock | Int32 | 키트별 재고. 기존 코어 시험 모드의 음수도 그대로 관측 |
 | Cells/{cell}/Kits/{kit}/Revision | UInt64 | 키트별 순번 |
-| Factory/SimTime | Double | 가상 경과 초 |
-| Factory/OutCount | UInt64 | OUT 출고 수. 셀 조립 완료 수와 구분 |
+| Factory/SimTime | Double | 가상 경과 초. 선택 점검용, MQTT 발행 없음 |
+| Factory/OutCount | UInt64 | 실행별 OUT 출고 수. 선택 점검용, MQTT 발행 없음. 출고는 OUT END 사건으로 전달 |
 | Factory/Revision | UInt64 | Factory 관측 묶음 순번 |
 | Server/Heartbeat | UInt32 | 실제 경과 초 누적. UInt32 상한에서 순환 |
 | Server/PreviewOnly | Boolean | 미리보기=true, Stage3 MQTT 입력 실행=false |
