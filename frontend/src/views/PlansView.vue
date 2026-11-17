@@ -17,6 +17,8 @@ import PlanFileDrop from '@/components/plans/PlanFileDrop.vue'
 import PlanCheckResult from '@/components/plans/PlanCheckResult.vue'
 import PlanList from '@/components/plans/PlanList.vue'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
+import { planSummary } from '@/components/plans/planSummary'
+import { hms } from '@/components/control/format'
 import '@/components/plans/plans.css'
 
 const session = useSessionStore()
@@ -25,6 +27,9 @@ const canUpload = computed(() => session.can('planUpload'))
 const plans = ref([])
 const plansLoading = ref(false)
 const plansError = ref('')
+const loadedAt = ref(null) // 기준 시각 (목록을 마지막으로 읽은 때)
+const summary = computed(() => planSummary(plans.value))
+const dash = (v) => (v == null ? '—' : v)
 const check = ref(null)
 const fileName = ref('')
 const uploading = ref(false)
@@ -43,6 +48,7 @@ async function loadPlans() {
   try {
     plans.value = (await fetchPlans()) || []
     plansError.value = ''
+    loadedAt.value = Date.now()
   } catch (e) {
     plansError.value = `계획 목록을 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
   } finally {
@@ -118,6 +124,33 @@ onMounted(loadPlans)
   <div class="pv-page">
     <header class="page-head">
       <h1>투입 계획</h1>
+      <span v-if="loadedAt" class="asof mono">기준 시각 {{ hms(loadedAt) }}</span>
+      <dl class="sum" data-test="summary">
+        <div>
+          <dt>진행 중 계획</dt>
+          <dd class="mono">{{ summary.inProgress }}</dd>
+        </div>
+        <div>
+          <dt>발행</dt>
+          <dd class="mono">{{ summary.released }}</dd>
+        </div>
+        <div>
+          <dt>계획 대수</dt>
+          <dd class="mono">{{ summary.total }}대</dd>
+        </div>
+        <div title="서버가 진행률을 보내면 채워집니다">
+          <dt>계획 투입</dt>
+          <dd class="mono">{{ dash(summary.input) }}</dd>
+        </div>
+        <div title="서버가 진행률을 보내면 채워집니다">
+          <dt>계획 완료</dt>
+          <dd class="mono">{{ dash(summary.done) }}</dd>
+        </div>
+        <div>
+          <dt>검증 대기</dt>
+          <dd class="mono">{{ summary.validated }}</dd>
+        </div>
+      </dl>
       <button type="button" class="pv-btn" data-test="template" @click="downloadTemplate">
         CSV 양식 내려받기
       </button>
@@ -206,8 +239,30 @@ onMounted(loadPlans)
 }
 .page-head h1 {
   margin: 0;
-  margin-right: auto;
   font-size: var(--fs-xl);
+  font-weight: 600;
+}
+.asof {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.sum {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 auto 0 8px;
+}
+.sum > div {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.sum dt {
+  color: var(--text-2);
+}
+.sum dd {
+  margin: 0;
   font-weight: 600;
 }
 .info {

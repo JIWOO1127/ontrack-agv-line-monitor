@@ -49,6 +49,17 @@ describe('PlansView', () => {
     expect(rows[0].text()).toContain('2/13')
   })
 
+  it('제목 옆 요약 줄 (기준 시각·진행 중·발행·대수·투입·완료·검증 대기)', async () => {
+    const w = await mountView()
+    const t = w.get('[data-test="summary"]').text()
+    expect(t).toContain('진행 중 계획1')
+    expect(t).toContain('계획 대수13대')
+    expect(t).toContain('계획 투입4')
+    expect(t).toContain('계획 완료2')
+    expect(t).toContain('검증 대기0')
+    expect(w.text()).toMatch(/기준 시각 \d{2}:\d{2}:\d{2}/)
+  })
+
   it('틀린 행이 있으면 행·열·이유를 모두 표로, 발행 버튼은 꺼짐', async () => {
     api.uploadPlan.mockResolvedValue({
       ok: false,
