@@ -1,11 +1,13 @@
 <script setup>
-// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 바디번호 검색 · 라인 상태(관제 중) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
+// 공통 헤더 (48px, 목업 FE-COM-01·04): 로고·공장 이름 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 바디번호 검색 · 라인 상태·UPH(관제 중) · 데이터 모드 · 수신 상태(AGV·설비) · 시각 · 역할·사용자 · 로그아웃
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ROLE_LABEL, useSessionStore } from '@/stores/session'
 import { usePlantStore } from '@/stores/plant'
 import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
+import { hms } from '@/components/control/format'
+import { agvFeed, ageText, equipFeed } from '@/domain/feedStatus'
 
 const session = useSessionStore()
 const plant = usePlantStore()
@@ -13,6 +15,8 @@ const route = useRoute()
 const router = useRouter()
 
 const isFake = apiMode() !== 'server'
+// 기준정보에 공장 이름 칸이 없어 목업 문구를 둔다 (빌드 때 VITE_SITE_NAME으로 바꿀 수 있음)
+const SITE_NAME = import.meta.env.VITE_SITE_NAME || 'EVO East 의장 · PV5'
 
 // 실시간 연결 상태. 관제 화면을 떠나면 연결을 닫으므로 그때의 closed는 '꺼짐'(경보 아님)
 const conn = computed(() => {
@@ -89,7 +93,11 @@ onMounted(() => {
   timer = setInterval(() => (now.value = new Date()), 1000)
 })
 onUnmounted(() => clearInterval(timer))
-const clock = computed(() => now.value.toLocaleTimeString('ko-KR', { hour12: false }))
+const clock = computed(() => hms(now.value.getTime()))
+
+const agv = computed(() => agvFeed(plant.agvs, now.value.getTime()))
+const eq = computed(() => equipFeed(plant.equipments))
+const TONE_CLS = { warning: 'is-warning', critical: 'is-critical', unknown: 'is-off' }
 
 const busy = ref(false)
 async function onLogout() {
@@ -110,6 +118,7 @@ async function onLogout() {
   <header class="hdr">
     <div class="hdr-left">
       <RouterLink to="/" class="brand">OnTrack</RouterLink>
+      <span class="site" data-test="site">{{ SITE_NAME }}</span>
       <nav class="tabs" aria-label="메뉴">
         <RouterLink to="/" class="tab" exact-active-class="is-active">관제</RouterLink>
         <RouterLink to="/plans" class="tab" active-class="is-active">투입 계획</RouterLink>
@@ -163,14 +172,37 @@ async function onLogout() {
           ></span
         >
       </span>
-      <span class="item conn" :class="conn.cls" data-test="conn">
+      <template v-if="live">
+        <span
+          class="item conn"
+          :class="TONE_CLS[agv.tone]"
+          data-test="feed-agv"
+          :title="`${conn.text} · AGV 마지막 수신 (5초 이상 지연, 10초 이상 끊김)`"
+        >
+          <span class="dot" aria-hidden="true" />
+          AGV <span class="mono">{{ ageText(agv.ageS) }}</span>
+        </span>
+        <span
+          class="item conn"
+          :class="TONE_CLS[eq.tone]"
+          data-test="feed-eq"
+          title="설비는 상태가 바뀔 때만 보내므로 통신 끊김 대수로 봅니다"
+        >
+          <span class="dot" aria-hidden="true" />
+          설비
+          <span class="mono">{{ eq.lost ? `끊김 ${eq.lost}` : eq.total ? '정상' : '—' }}</span>
+        </span>
+      </template>
+      <span v-else class="item conn" :class="conn.cls" data-test="conn">
         <span class="dot" aria-hidden="true" />
         {{ conn.text }}
       </span>
-      <span class="item num clock">{{ clock }}</span>
+      <span class="item mono clock" data-test="clock">{{ clock }}</span>
       <span v-if="session.user" class="item user">
+        <span class="role" :title="ROLE_LABEL[session.role] ?? session.role">{{
+          session.role
+        }}</span>
         <span class="name">{{ session.user.name }}</span>
-        <span class="role">{{ ROLE_LABEL[session.role] ?? session.role }}</span>
       </span>
       <button type="button" class="logout" :disabled="busy" @click="onLogout">로그아웃</button>
     </div>
@@ -243,6 +275,11 @@ async function onLogout() {
   text-decoration: none;
   letter-spacing: 0.02em;
 }
+.site {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
 .tabs {
   display: flex;
   height: var(--header-h);
@@ -303,27 +340,35 @@ async function onLogout() {
 }
 .clock {
   color: var(--text);
+  font-size: var(--fs-lg);
 }
 .user .name {
   color: var(--text);
 }
 .user .role {
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  color: var(--text-3);
+  line-height: 18px;
+  color: var(--text-2);
 }
 .logout {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 .logout:hover {
-  background: var(--surface-2);
+  color: var(--text-2);
 }
 @media (max-width: 1100px) {
-  .clock {
+  .clock,
+  .site {
     display: none;
   }
 }
