@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
 
     <!-- 아래 서랍: 생산 현황 -->
     <OvDrawer side="bottom" :open="ui.bottom" label="생산 현황" @toggle="ui.bottom = !ui.bottom">
-      <KpiPanel :kpi="kpi" />
+      <KpiPanel :kpi="kpi" :settings="plant.layout?.SETTINGS" />
       <template #handle>
         <b>생산 현황</b>
         <span class="h-num"
