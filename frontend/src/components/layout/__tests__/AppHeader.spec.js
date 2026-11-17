@@ -32,6 +32,7 @@ describe('AppHeader', () => {
     expect(text).toContain('OnTrack')
     expect(text).toContain('관제')
     expect(text).toContain('투입 계획')
+    expect(wrapper.find('[data-test="nav-history"]').attributes('href')).toBe('/history')
     expect(text).toContain('가짜 데이터')
     expect(text).toContain('관제 요원 1116')
   })

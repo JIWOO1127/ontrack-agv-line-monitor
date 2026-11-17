@@ -1,0 +1,204 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+
+// API·권한은 가짜로 바꾼다 (화면 흐름만 본다)
+const hist = vi.hoisted(() => ({ fetchAlertHistory: vi.fn() }))
+vi.mock('@/api/history', () => hist)
+const plantApi = vi.hoisted(() => ({
+  fetchVehicles: vi.fn(),
+  fetchVehicle: vi.fn(),
+  fetchEquipments: vi.fn(),
+}))
+vi.mock('@/api/plant', () => plantApi)
+const master = vi.hoisted(() => ({ fetchMasterSheets: vi.fn() }))
+vi.mock('@/api/masterData', () => master)
+const perms = vi.hoisted(() => ({ set: new Set() }))
+vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ can: (a) => perms.set.has(a) }) }))
+
+import HistoryView from '../HistoryView.vue'
+
+const T = Date.parse('2026-11-16T10:00:00+09:00')
+const alert = (o) => ({
+  id: '1',
+  kind: 'EQUIP_FAULT',
+  level: 'CRITICAL',
+  state: 'CLEARED',
+  target: 'M1-EQ1',
+  openedAt: T,
+  updatedAt: T,
+  clearedAt: null,
+  ackedBy: null,
+  ackedAt: null,
+  marginSec: null,
+  marginState: null,
+  causes: [],
+  suggestions: [],
+  ...o,
+})
+const vehicle = (o) => ({
+  bodyNo: 'PV5-261116-0001',
+  spec: 'CARGO',
+  planId: 'PLAN-261116-01',
+  planSeq: 1,
+  status: 'IN_PROGRESS',
+  currentZone: 'M1',
+  currentPhase: 'END',
+  outOfOrder: false,
+  reworkCount: null,
+  createdAt: T,
+  finishedAt: null,
+  steps: [],
+  ...o,
+})
+
+async function mountAt(path = '/history') {
+  setActivePinia(createPinia())
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/history', name: 'history', component: HistoryView }],
+  })
+  await router.push(path)
+  const w = mount(HistoryView, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return { w, router }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  perms.set = new Set()
+  document.body.innerHTML = ''
+  master.fetchMasterSheets.mockRejectedValue(new Error('없음'))
+  hist.fetchAlertHistory.mockResolvedValue([
+    alert({ id: 'a', state: 'OPEN', openedAt: T + 10_000, target: 'BF', kind: 'LINE_STOP_RISK' }),
+    alert({
+      id: 'b',
+      clearedAt: T + 125_000,
+      ackedBy: '20261116',
+      ackedAt: T + 30_000,
+      causes: ['M1-EQ1 고장'],
+    }),
+  ])
+  plantApi.fetchVehicles.mockResolvedValue([
+    vehicle(),
+    vehicle({ bodyNo: 'PV5-261116-0002', planId: null, reworkCount: 1, createdAt: T + 1 }),
+  ])
+  plantApi.fetchEquipments.mockResolvedValue([
+    {
+      equipId: 'M1-EQ1',
+      zoneId: 'M1',
+      state: 'DOWN',
+      recentEvents: [{ ts: T, type: 'FAULT', detail: 'RUN → FAULT · E-102' }],
+    },
+  ])
+})
+
+describe('HistoryView', () => {
+  it('처음은 경보 탭: 최신순, 해제된 것은 해소 시간, 열린 것은 진행 중', async () => {
+    const { w } = await mountAt()
+    const rows = w.findAll('[data-test="alert-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('BF')
+    expect(rows[0].find('[data-test="resolve"]').text()).toBe('진행 중')
+    expect(rows[1].find('[data-test="resolve"]').text()).toBe('2분 05초')
+    expect(rows[1].text()).toContain('20261116')
+    expect(w.find('[data-test="avg-resolve"]').text()).toBe('2분 05초')
+  })
+
+  it('경보 행을 누르면 원인과 함께 상세, 다시 누르면 닫힘', async () => {
+    const { w } = await mountAt()
+    await w.findAll('[data-test="alert-row"]')[1].trigger('click')
+    expect(w.find('[data-test="alert-detail"]').text()).toContain('M1-EQ1 고장')
+    await w.findAll('[data-test="alert-row"]')[1].trigger('click')
+    expect(w.find('[data-test="alert-detail"]').exists()).toBe(false)
+  })
+
+  it('경보 상태 거르기, 조회 실패는 안내', async () => {
+    const { w } = await mountAt()
+    await w.find('[data-test="f-state"]').setValue('OPEN')
+    expect(w.findAll('[data-test="alert-row"]')).toHaveLength(1)
+
+    hist.fetchAlertHistory.mockRejectedValueOnce(new Error('네트워크'))
+    await w.find('[data-test="reload"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="error"]').text()).toContain('네트워크')
+  })
+
+  it('탭을 바꾸면 주소 ?tab= 이 바뀌고, 감사 로그는 권한이 있어야 보인다', async () => {
+    const { w, router } = await mountAt()
+    expect(w.find('[data-test="tab-audit"]').exists()).toBe(false)
+    await w.find('[data-test="tab-equipments"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('equipments')
+    const row = w.find('[data-test="equip-row"]')
+    expect(row.text()).toContain('고장')
+    expect(row.text()).toContain('E-102')
+
+    perms.set = new Set(['auditLog'])
+    const again = await mountAt('/history?tab=audit')
+    expect(again.w.find('[data-test="not-ready"]').exists()).toBe(true)
+  })
+
+  it('설비 구역은 기준정보에서 채우고, 구역으로 거른다', async () => {
+    master.fetchMasterSheets.mockResolvedValue({
+      equipment: { rows: [{ equip_id: 'Q-CV1', zone_id: 'Q1' }] },
+    })
+    plantApi.fetchEquipments.mockResolvedValue([
+      { equipId: 'Q-CV1', recentEvents: [{ ts: T, type: 'STOP', detail: 'RUN → STOP' }] },
+      { equipId: 'M9-EQ1', recentEvents: [{ ts: T, type: 'RUN', detail: '처음 RUN' }] },
+    ])
+    const { w } = await mountAt('/history?tab=equipments')
+    expect(w.findAll('[data-test="equip-row"]')).toHaveLength(2)
+    await w.find('[data-test="f-zone"]').setValue('Q1')
+    const rows = w.findAll('[data-test="equip-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('Q1')
+  })
+
+  it('권한 없는 탭을 주소로 열면 경보 탭', async () => {
+    const { w } = await mountAt('/history?tab=audit')
+    expect(w.find('[data-test="not-ready"]').exists()).toBe(false)
+    expect(w.findAll('[data-test="alert-row"]')).toHaveLength(2)
+  })
+
+  it('차량 탭: 투입 최신순, 계획 연결 없음·재작업 표시', async () => {
+    const { w } = await mountAt('/history?tab=vehicles')
+    const rows = w.findAll('[data-test="vehicle-row"]')
+    expect(rows[0].text()).toContain('PV5-261116-0002')
+    expect(rows[0].text()).toContain('계획 연결 없음')
+    expect(rows[0].find('[data-test="rework"]').text()).toBe('1회')
+    expect(rows[1].text()).toContain('PLAN-261116-01 #1')
+  })
+
+  it('차량을 빠르게 바꿔 눌러도 마지막 차량 상세만 보인다', async () => {
+    let resolveFirst
+    plantApi.fetchVehicle
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockImplementationOnce(async (no) => vehicle({ bodyNo: no }))
+    const { w } = await mountAt('/history?tab=vehicles')
+    const rows = w.findAll('[data-test="vehicle-row"]')
+    await rows[0].trigger('click')
+    await rows[1].trigger('click')
+    await flushPromises()
+    resolveFirst(vehicle({ bodyNo: 'PV5-261116-0002' }))
+    await flushPromises()
+    const detail = w.find('[data-test="vehicle-detail"]')
+    expect(detail.text()).toContain('PV5-261116-0001')
+    expect(detail.text()).not.toContain('PV5-261116-0002')
+  })
+
+  it('차량 상세 404는 찾을 수 없다는 안내', async () => {
+    plantApi.fetchVehicle.mockRejectedValue({ status: 404, message: 'x' })
+    const { w } = await mountAt('/history?tab=vehicles')
+    await w.findAll('[data-test="vehicle-row"]')[0].trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="detail-error"]').text()).toContain('찾을 수 없습니다')
+  })
+
+  it('목록이 비면 빈 안내', async () => {
+    plantApi.fetchVehicles.mockResolvedValue([])
+    const { w } = await mountAt('/history?tab=vehicles')
+    expect(w.text()).toContain('투입된 차량이 없습니다.')
+  })
+})

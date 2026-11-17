@@ -5,7 +5,7 @@ import { safeRedirect } from './redirect'
 
 export { safeRedirect }
 
-// 이번 범위: 로그인 · 관제(3D, 기본) · 투입 계획 · 관리(ADMIN) (화면 설계서 §1)
+// 이번 범위: 로그인 · 관제(3D, 기본) · 투입 계획 · 이력 · 관리(ADMIN) (화면 설계서 §1)
 // meta.action: 이 권한(session.can)이 없으면 관제로 보낸다. 막는 것은 서버(interface.md §5), 화면은 길만 막는다.
 export const routes = [
   { path: '/login', name: 'login', component: LoginView, meta: { title: '로그인', public: true } },
@@ -20,6 +20,12 @@ export const routes = [
     name: 'plans',
     component: () => import('@/views/PlansView.vue'),
     meta: { title: '투입 계획' },
+  },
+  {
+    path: '/history',
+    name: 'history',
+    component: () => import('@/views/HistoryView.vue'),
+    meta: { title: '이력' },
   },
   {
     path: '/admin',

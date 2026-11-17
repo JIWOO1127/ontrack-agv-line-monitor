@@ -9,6 +9,7 @@ import * as auth from '@/api/auth'
 // 관제·계획 화면 본체(3D 등)는 이 테스트와 상관없으므로 빈 컴포넌트로 바꾼다
 vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
 vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
+vi.mock('@/views/HistoryView.vue', () => ({ default: { template: '<div>history</div>' } }))
 vi.mock('@/views/AdminView.vue', () => ({ default: { template: '<div>admin</div>' } }))
 
 describe('라우터 가드', () => {
@@ -40,6 +41,9 @@ describe('라우터 가드', () => {
     await r.push('/plans')
     expect(r.currentRoute.value.name).toBe('plans')
     expect(document.title).toBe('투입 계획 · OnTrack')
+    await r.push('/history?tab=vehicles')
+    expect(r.currentRoute.value.name).toBe('history')
+    expect(document.title).toBe('이력 · OnTrack')
   })
 
   it('로그인한 사람이 /login 에 오면 redirect(앱 안 경로만)로 보낸다', async () => {

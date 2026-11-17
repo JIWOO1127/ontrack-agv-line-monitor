@@ -1,5 +1,5 @@
 <script setup>
-// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 관리는 ADMIN만) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
+// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
@@ -53,6 +53,9 @@ async function onLogout() {
       <nav class="tabs" aria-label="메뉴">
         <RouterLink to="/" class="tab" exact-active-class="is-active">관제</RouterLink>
         <RouterLink to="/plans" class="tab" active-class="is-active">투입 계획</RouterLink>
+        <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history"
+          >이력</RouterLink
+        >
         <RouterLink
           v-if="session.can('admin')"
           to="/admin"

@@ -29,6 +29,7 @@ export const DEFAULT_CONFIG = {
   warmupMs: 300000, // 시작 전에 미리 돌려 두는 시간(화면이 비어 있지 않게)
   maxDoneVehicles: 20,
   keepClosedMs: 60000,
+  keepPastAlerts: 50, // 관제 목록에서 지운 해제 경보를 이력용으로 남기는 수 (서버 "최근 해제 50건"과 같게)
 }
 
 const ACTIVE_TASK = new Set(['ASSIGNED', 'TO_PICKUP', 'LOADING', 'TO_DROPOFF', 'UNLOADING'])
@@ -167,6 +168,7 @@ export function createGenerator(sheets, opts = {}) {
   const vehicles = new Map()
   const tasks = new Map()
   const alerts = new Map()
+  const pastAlerts = [] // 관제 목록에서 지운 해제 경보, 최근 것이 앞
   const counters = { vehicle: 0, task: 0, alert: 0, kit: 0 }
   const planStats = new Map() // planId → {registered, done}
 
@@ -335,6 +337,7 @@ export function createGenerator(sheets, opts = {}) {
       qcvState: null,
       ackedBy: null,
       ackedAt: null,
+      clearedAt: null,
       ...fields,
     }
     alerts.set(a.id, a)
@@ -350,7 +353,7 @@ export function createGenerator(sheets, opts = {}) {
     }
     emit('alert', pubAlert(a))
   }
-  const clearAlert = (a) => updateAlert(a, { state: 'CLEARED' })
+  const clearAlert = (a) => updateAlert(a, { state: 'CLEARED', clearedAt: now })
 
   /* ───────── 구역 점유 ───────── */
   const capacityOf = (z) => (z === 'BF' ? bfCapacity : /^Q\d|^OUT$/.test(z) ? Infinity : 1)
@@ -1051,7 +1054,11 @@ export function createGenerator(sheets, opts = {}) {
     for (const [id, t] of tasks)
       if (t.closedAt && now - t.closedAt > cfg.keepClosedMs) tasks.delete(id)
     for (const [id, a] of alerts)
-      if (a.state === 'CLEARED' && now - a.updatedAt > cfg.keepClosedMs) alerts.delete(id)
+      if (a.state === 'CLEARED' && now - a.updatedAt > cfg.keepClosedMs) {
+        alerts.delete(id)
+        pastAlerts.unshift(a)
+      }
+    if (pastAlerts.length > cfg.keepPastAlerts) pastAlerts.length = cfg.keepPastAlerts
   }
 
   let nextTaskRefresh = now + cfg.taskRefreshMs
@@ -1139,6 +1146,12 @@ export function createGenerator(sheets, opts = {}) {
         tasks: [...tasks.values()].map(pubTask),
         alerts: [...alerts.values()].map(pubAlert),
       }
+    },
+    /** 이력 화면용 경보 전부: 지금 목록 + 지운 해제 경보. 마지막으로 바뀐 것이 앞. */
+    alertHistory() {
+      return [...alerts.values(), ...pastAlerts]
+        .map(pubAlert)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
     },
     /** 권고 확인. 없는 id면 null. */
     ack(id, by = null) {

@@ -19,6 +19,12 @@ export function mdhm(ms) {
   return `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
 }
 
+// ms → 'MM-DD HH:MM:SS' (한국 시간). 이력 화면용
+export function mdhms(ms) {
+  if (!isNum(ms)) return '—'
+  return `${mdhm(ms)}:${pad(new Date(ms + KST).getUTCSeconds())}`
+}
+
 // 초 → 'm:ss'. 음수면 앞에 '−' (여유가 모자란 경우)
 export function mss(sec) {
   if (!isNum(sec)) return '—'
