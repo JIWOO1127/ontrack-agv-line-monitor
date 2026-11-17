@@ -10,11 +10,40 @@ import { validateMaster } from '@/domain/master/validate'
 import { SHEET_NAME } from '@/domain/master/sheetDefs'
 import { OPTIONAL_SHEETS } from '@/api/masterData'
 import { masterStats, mergeSheets, nodeBreakdown, parseSheetFiles } from '@/domain/master/preview'
+import { applyMasterJson, canApplyJson } from '@/api/masterAdmin'
 import LayoutPlan from './LayoutPlan.vue'
 
 const props = defineProps({
   sheets: { type: Object, default: null },
 })
+const emit = defineEmits(['applied'])
+
+// ---- 적용 (가짜 모드 시연, T3-50). 서버 모드는 Excel 올리기로만 반영
+const applicable = canApplyJson()
+const applying = ref(false)
+const applyError = ref('')
+async function onApply() {
+  const u = upload.value
+  if (!applicable || !u?.keys.length || u.errors.length || applying.value) return
+  applying.value = true
+  applyError.value = ''
+  try {
+    const r = await applyMasterJson(u.sheets, u.keys)
+    upload.value = null
+    emit('applied', {
+      ...r,
+      text: `JSON 적용 (${u.keys.map((k) => SHEET_NAME[k] ?? k).join(', ')})`,
+    })
+  } catch (e) {
+    applyError.value = `적용하지 못했습니다: ${
+      e?.errors?.length
+        ? e.errors.map((x) => x.reason).join(' / ')
+        : e?.message || '알 수 없는 오류'
+    }`
+  } finally {
+    applying.value = false
+  }
+}
 
 function layoutOf(sheets) {
   try {
@@ -108,7 +137,11 @@ function nodeText(layout) {
       <h2>JSON으로 미리보기</h2>
       <span class="sub"
         >팀 <span class="mono">docs/design/master-data</span> 형식(zones.json …). 올린 시트만 바꿔
-        검사·배치를 미리 봅니다. <b>반영하지 않습니다</b> (반영은 Excel 올리기)</span
+        검사·배치를 미리 봅니다.
+        <template v-if="applicable"
+          >가짜 모드에서는 [적용]으로 3D까지 바꿔 볼 수 있습니다(새로 고치면 원래대로).</template
+        >
+        <template v-else><b>반영하지 않습니다</b> (반영은 Excel 올리기)</template></span
       >
     </header>
     <div class="pv-card-body">
@@ -132,6 +165,17 @@ function nodeText(layout) {
           @change="onPick"
         />
         <button
+          v-if="applicable && upload?.keys.length"
+          type="button"
+          class="pv-btn primary"
+          data-test="json-apply"
+          :disabled="!!upload.errors.length || applying"
+          :title="upload.errors.length ? '틀린 곳을 고쳐야 적용할 수 있습니다' : ''"
+          @click="onApply"
+        >
+          {{ applying ? '적용하는 중…' : '적용' }}
+        </button>
+        <button
           v-if="upload"
           type="button"
           class="pv-btn"
@@ -141,6 +185,9 @@ function nodeText(layout) {
           올린 것 버리기
         </button>
       </div>
+      <p v-if="applyError" class="ad-err" role="alert" data-test="json-apply-error">
+        {{ applyError }}
+      </p>
       <template v-if="upload">
         <p class="ad-dim" data-test="json-summary">
           올린 시트 {{ upload.keys.length }}개<template v-if="upload.keys.length">
