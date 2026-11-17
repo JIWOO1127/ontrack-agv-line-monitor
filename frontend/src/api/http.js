@@ -135,17 +135,18 @@ export function toApiError(status, body) {
  * 서버를 부르고 본문을 돌려준다(JSON이면 객체, 204면 null).
  * @param {string} method 'GET' | 'POST' | ...
  * @param {string} url '/api/...'
- * @param {{ json?: any, form?: FormData, query?: object, skipAuthRedirect?: boolean, signal?: AbortSignal }} [opts]
+ * @param {{ json?: any, form?: FormData, query?: object, headers?: object, skipAuthRedirect?: boolean, signal?: AbortSignal }} [opts]
+ *   headers: 더 붙일 헤더 (예: If-Match)
  */
 export async function request(method, url, opts = {}) {
-  const { json, form, query, skipAuthRedirect = false, signal } = opts
+  const { json, form, query, headers, skipAuthRedirect = false, signal } = opts
   const m = String(method).toUpperCase()
-  return send(m, url, { json, form, query, skipAuthRedirect, signal }, true)
+  return send(m, url, { json, form, query, headers, skipAuthRedirect, signal }, true)
 }
 
 async function send(m, url, opts, retryCsrf) {
   const { json, form, query, skipAuthRedirect, signal } = opts
-  const headers = { Accept: 'application/json' }
+  const headers = { Accept: 'application/json', ...opts.headers }
   let body
   if (form !== undefined)
     body = form // Content-Type(경계값)은 브라우저가 붙인다
@@ -184,6 +185,31 @@ async function send(m, url, opts, retryCsrf) {
   }
   if (err.status === 401 && !skipAuthRedirect && unauthorizedHandler) unauthorizedHandler(err)
   throw err
+}
+
+/**
+ * 파일 내려받기(GET). 성공하면 {blob, filename}, 실패하면 JSON 오류 본문을 ApiError로 던진다.
+ * filename은 Content-Disposition에서 읽고, 없으면 fallbackName.
+ */
+export async function requestBlob(
+  url,
+  { fallbackName = 'download', skipAuthRedirect = false } = {},
+) {
+  let res
+  try {
+    res = await fetch(url, { method: 'GET', credentials: 'same-origin' })
+  } catch {
+    throw new ApiError({ status: 0, code: 'NETWORK_ERROR', message: '서버에 연결할 수 없습니다.' })
+  }
+  if (!res.ok) {
+    const err = toApiError(res.status, await readBody(res))
+    if (err.status === 401 && !skipAuthRedirect && unauthorizedHandler) unauthorizedHandler(err)
+    throw err
+  }
+  const cd = res.headers?.get?.('content-disposition') || ''
+  const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd)
+  const filename = m ? decodeURIComponent(m[1] || m[2]) : fallbackName
+  return { blob: await res.blob(), filename }
 }
 
 // 목록 응답 {items, total} 또는 배열 → 배열
