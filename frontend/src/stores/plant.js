@@ -98,6 +98,14 @@ export const usePlantStore = defineStore('plant', () => {
   function complete(kind, item, prev) {
     if (kind === 'vehicle') return withRouteSteps(item, layout.value)
     if (kind === 'agv') return withAgvPosition(item, layout.value, prev)
+    // 늦게 온 옛 task(revision이 더 작음)는 새 값을 덮지 않는다 (docs/api/tracking.md revision)
+    if (
+      kind === 'task' &&
+      prev?.revision != null &&
+      item?.revision != null &&
+      item.revision < prev.revision
+    )
+      return prev
     return item
   }
 

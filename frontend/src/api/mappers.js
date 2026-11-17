@@ -273,6 +273,18 @@ export function mapVehicle(s) {
 
 /* ───────── 운송 작업(task) ─────────
  * fms/task 메시지(계약 3.7)와 같은 이름: task_id, type, status, body_no, from_station, to_station, agv_id, eta_s */
+// 마지막 배정 (fms/assignment, docs/api/tracking.md "FMS task"). 받은 적 없으면 null
+function mapAssignment(a) {
+  if (!a || typeof a !== 'object') return null
+  return {
+    agvId: pick(a, 'agv_id', 'agvId') ?? null,
+    prevAgvId: pick(a, 'prev_agv_id', 'prevAgvId') ?? null,
+    reason: a.reason ?? null,
+    detail: a.detail ?? '',
+    assignedAt: toMs(pick(a, 'assigned_at', 'assignedAt')),
+  }
+}
+
 export function mapTask(s) {
   if (!s) return null
   return {
@@ -284,6 +296,13 @@ export function mapTask(s) {
     toStation: pick(s, 'to_station', 'toStation') ?? null,
     agvId: pick(s, 'agv_id', 'agvId') ?? null,
     etaS: num(pick(s, 'eta_s', 'etaS')),
+    planId: pick(s, 'plan_id', 'planId') ?? null,
+    planSeq: num(pick(s, 'plan_seq', 'planSeq')),
+    spec: s.spec ?? null,
+    leg: num(s.leg),
+    blockCause: pick(s, 'block_cause', 'blockCause') ?? null,
+    revision: num(s.revision),
+    assignment: mapAssignment(s.assignment),
     updatedAt: toMs(pick(s, 'updated_at', 'updatedAt') ?? s.ts) ?? Date.now(),
   }
 }

@@ -89,6 +89,37 @@ describe('WorkPanel', () => {
   })
 })
 
+describe('WorkPanel 작업 탭 FMS 필드', () => {
+  it('막힘 이유와 운반 구간을 보인다', async () => {
+    const w = mount(WorkPanel, {
+      props: {
+        plans: [],
+        tasks: {
+          a: {
+            taskId: 'T-A',
+            type: 'BODY_TRANSFER',
+            status: 'BLOCKED',
+            agvId: 'AGV-B01',
+            blockCause: '목적 셀 고장',
+            updatedAt: 1,
+          },
+          b: {
+            taskId: 'T-B',
+            type: 'BODY_TRANSFER',
+            status: 'PLANNED',
+            agvId: null,
+            leg: 2,
+            updatedAt: 2,
+          },
+        },
+      },
+    })
+    await w.findAll('[role="tab"]')[1].trigger('click')
+    expect(w.get('[data-test="task-active"] [data-test="block-cause"]').text()).toBe('목적 셀 고장')
+    expect(w.get('[data-test="task-waiting"]').text()).toContain('셀 → 검사')
+  })
+})
+
 describe('KpiPanel', () => {
   it('계산 못 하는 값은 —', () => {
     const w = mount(KpiPanel, { props: { kpi: kpis({}) } })

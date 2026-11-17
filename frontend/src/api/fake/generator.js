@@ -291,6 +291,13 @@ export function createGenerator(sheets, opts = {}) {
     toStation: t.toStation,
     agvId: t.agvId,
     etaS: t.etaS,
+    planId: t.planId,
+    planSeq: t.planSeq,
+    spec: t.spec,
+    leg: t.leg,
+    blockCause: t.blockCause,
+    revision: t.revision,
+    assignment: t.assignment ? { ...t.assignment } : null,
     updatedAt: t.updatedAt,
   })
   const pubAlert = (a) => ({ ...a, causes: [...a.causes], suggestions: [...a.suggestions] })
@@ -507,6 +514,12 @@ export function createGenerator(sheets, opts = {}) {
     if (!from || !to) return
     v.target = target
     const t = newTask('BODY_TRANSFER', from, to, v.bodyNo)
+    Object.assign(t, {
+      planId: v.planId ?? null,
+      planSeq: v.planSeq ?? null,
+      spec: v.spec,
+      leg: next._kind === 'CELL' ? 1 : 2, // BF → 셀 / 셀 → 검사
+    })
     v.taskId = t.taskId
   }
 
@@ -562,6 +575,13 @@ export function createGenerator(sheets, opts = {}) {
       toStation,
       agvId: null,
       etaS: null,
+      planId: null,
+      planSeq: null,
+      spec: null,
+      leg: null,
+      blockCause: null,
+      revision: 1,
+      assignment: null,
       updatedAt: now,
       kitId: null,
       closedAt: null,
@@ -572,6 +592,7 @@ export function createGenerator(sheets, opts = {}) {
   }
   function setTaskStatus(t, status) {
     t.status = status
+    t.revision += 1
     t.updatedAt = now
     if (status === 'COMPLETED' || status === 'CANCELLED' || status === 'FAILED') {
       t.closedAt = now
@@ -618,6 +639,13 @@ export function createGenerator(sheets, opts = {}) {
       }
       if (!best) continue
       t.agvId = best.agvId
+      t.assignment = {
+        agvId: best.agvId,
+        prevAgvId: null,
+        reason: 'NEAREST',
+        detail: `가장 가까운 쉬는 AGV (${bestLen.toFixed(1)} m)`,
+        assignedAt: now,
+      }
       setTaskStatus(t, 'ASSIGNED')
       best.mission = { stage: 'TO_PICKUP', taskId: t.taskId, until: 0 }
       routeTo(best, pickNode)

@@ -102,6 +102,15 @@ export const PLAN_STATUS_LABEL = {
   DONE: '완료',
   CANCELLED: '취소',
 }
+// FMS 배정 이유 (docs/api/tracking.md assignment.reason)
+export const ASSIGN_REASON_LABEL = {
+  NEAREST: '가장 가까움',
+  REASSIGN_CELL_FAULT: '셀 고장 재배정',
+  REASSIGN_AGV_LOST: '통신 끊김 재배정',
+  MANUAL: '수동 배정',
+}
+// 차체 운반 구간 (task.leg)
+export const LEG_LABEL = { 1: 'BF → 셀', 2: '셀 → 검사' }
 export const AGV_KIND_LABEL = { BODY: '차체 AGV', PART: '부품 AGV' }
 export const LOAD_TYPE_LABEL = { BODY: '차체', KIT: '키트' }
 

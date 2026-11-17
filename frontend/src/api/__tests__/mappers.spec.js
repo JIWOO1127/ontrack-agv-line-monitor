@@ -111,6 +111,46 @@ describe('mappers', () => {
     })
   })
 
+  it('task: 서버(T3-26) 계획·구간·막힘·revision·배정', () => {
+    const t = mapTask({
+      task_id: 'PLAN-261116-01-1-2-L1',
+      type: 'BODY_TRANSFER',
+      status: 'BLOCKED',
+      body_no: 'PV5-261116-0003',
+      plan_id: 'PLAN-261116-01',
+      plan_seq: 1,
+      spec: 'CARGO',
+      leg: 1,
+      from_station: 'ST-BF-OUT',
+      to_station: null,
+      agv_id: 'AGV-B01',
+      eta_s: null,
+      block_cause: '목적 셀 고장',
+      revision: 3,
+      assignment: {
+        agv_id: 'AGV-B01',
+        prev_agv_id: null,
+        reason: 'NEAREST',
+        detail: '가장 가까운 쉬는 AGV (21.5 m)',
+        assigned_at: '2026-11-16T10:15:30.12+09:00',
+      },
+      updated_at: '2026-11-16T10:15:31.5+09:00',
+    })
+    expect(t).toMatchObject({
+      planId: 'PLAN-261116-01',
+      planSeq: 1,
+      spec: 'CARGO',
+      leg: 1,
+      toStation: null,
+      blockCause: '목적 셀 고장',
+      revision: 3,
+      assignment: { agvId: 'AGV-B01', prevAgvId: null, reason: 'NEAREST' },
+    })
+    expect(t.assignment.assignedAt).toBe(Date.parse('2026-11-16T10:15:30.12+09:00'))
+    expect(mapTask({ task_id: 'T', assignment: null }).assignment).toBeNull()
+    expect(mapTask({ task_id: 'T' })).toMatchObject({ leg: null, revision: null, blockCause: null })
+  })
+
   it('차량: 회차가 2개 이상이면 rework=true', () => {
     const v = mapVehicle({
       body_no: 'PV5-1',

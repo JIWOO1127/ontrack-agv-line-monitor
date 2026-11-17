@@ -209,6 +209,22 @@ describe('applyMessage — 200ms 갱신 제한', () => {
     expect(seen.length).toBeGreaterThanOrEqual(1000 / FLUSH_MS - 1)
   })
 
+  it('task: 늦게 온 옛 revision은 새 값을 덮지 않음, 같거나 큰 revision은 반영', () => {
+    const s = usePlantStore()
+    const t = (status, revision) => ({ taskId: 'T-1', status, revision })
+    s.applyMessage('task', t('TO_DROPOFF', 3))
+    vi.advanceTimersByTime(FLUSH_MS)
+    s.applyMessage('task', t('ASSIGNED', 1))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.tasks['T-1'].status).toBe('TO_DROPOFF')
+    s.applyMessage('task', t('UNLOADING', 4))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.tasks['T-1'].status).toBe('UNLOADING')
+    s.applyMessage('task', { taskId: 'T-1', status: 'COMPLETED', revision: null })
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.tasks['T-1'].status).toBe('COMPLETED')
+  })
+
   it('같은 값이 두 번 와도 결과 같음', () => {
     const s = usePlantStore()
     const a = alert('R1')

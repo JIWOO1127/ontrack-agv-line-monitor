@@ -2,7 +2,15 @@
 // 왼쪽 서랍 "차량 · 작업": 계획 진행률(B14) · 재공 차량(현재 공정, 재작업 표시) · AGV task(진행·대기)
 // 줄을 누르면 상세 카드(select). 계산은 summary.js.
 import { computed, ref } from 'vue'
-import { SPEC_LABEL, TASK_STATUS_LABEL, TASK_TYPE_LABEL, label, mss, pct } from './format'
+import {
+  LEG_LABEL,
+  SPEC_LABEL,
+  TASK_STATUS_LABEL,
+  TASK_TYPE_LABEL,
+  label,
+  mss,
+  pct,
+} from './format'
 import { currentStep, groupTasks, planProgress, reworkCount, wipVehicles } from './summary'
 
 const props = defineProps({
@@ -126,6 +134,7 @@ const prog = computed(() => planProgress(props.plans))
               · <span class="mono">{{ mss(t.etaS) }}</span></template
             ></span
           >
+          <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
         </span>
       </button>
 
@@ -147,15 +156,23 @@ const prog = computed(() => planProgress(props.plans))
           ><span class="mono">{{ t.fromStation || '—' }}</span> →
           <span class="mono">{{ t.toStation || '—' }}</span></span
         >
-        <span class="tail" :class="{ 'is-warning': t.status === 'BLOCKED' }">{{
-          label(TASK_STATUS_LABEL, t.status)
-        }}</span>
+        <span class="tail" :class="{ 'is-warning': t.status === 'BLOCKED' }">
+          <span>{{ label(TASK_STATUS_LABEL, t.status) }}</span>
+          <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
+          <span v-else-if="t.leg" class="ov-faint">{{ LEG_LABEL[t.leg] }}</span>
+        </span>
       </div>
     </template>
   </div>
 </template>
 
 <style scoped>
+.cause {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--warning);
+}
 .ov-head .ov-seg {
   margin-left: auto;
 }

@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import {
   AGV_KIND_LABEL,
+  ASSIGN_REASON_LABEL,
   LOAD_TYPE_LABEL,
   TASK_STATUS_LABEL,
   TASK_TYPE_LABEL,
@@ -35,6 +36,21 @@ const currentTaskId = computed(() => (busy.value ? props.agv.taskId : null))
 const remainText = computed(() => {
   const n = props.agv.remainingNodes
   return busy.value && n != null ? `남은 노드 ${n}` : ''
+})
+// 도착 예상: FMS는 eta_s를 배정 때 한 번만 계산한다(tracking.md) → 배정 시각 + eta_s 를 시각으로 보인다.
+// 배정 시각이 없으면 남은 시간을 그대로(배정 때 값). 끝난 작업(0·null)은 숨긴다
+// 내려놓는 중·끝난 작업은 이미 도착했으므로 숨긴다. 예상 시각이 지났는데 아직 가는 중이면 '지남'
+const ARRIVED = new Set(['UNLOADING', 'COMPLETED', 'CANCELLED', 'FAILED'])
+const eta = computed(() => {
+  const t = props.task
+  if (!t || !(t.etaS > 0) || ARRIVED.has(t.status)) return null
+  const at = t.assignment?.assignedAt
+  if (typeof at === 'number' && Number.isFinite(at)) {
+    const when = at + t.etaS * 1000
+    // 다시 계산 시점: task·AGV 값이 바뀔 때 (AGV state는 1초마다 옴)
+    return { kind: 'at', text: hms(when), late: when < Date.now() }
+  }
+  return { kind: 'left', text: mss(t.etaS) }
 })
 const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType === 'BODY') || null)
 </script>
@@ -102,8 +118,10 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
       <dd data-test="dest">
         <template v-if="task?.toStation">
           <span class="mono">{{ task.toStation }}</span>
-          <span v-if="task.etaS != null" class="ov-muted">
-            · 도착 예상 <span class="mono">{{ mss(task.etaS) }}</span></span
+          <span v-if="eta" class="ov-muted" data-test="eta">
+            · 도착 예상 <span class="mono">{{ eta.text }}</span
+            ><template v-if="eta.kind === 'left'"> 남음(배정 때 계산)</template
+            ><b v-if="eta.late" class="is-warning" data-test="eta-late"> 지남</b></span
           >
         </template>
         <span v-else-if="currentTaskId" class="ov-muted">작업 정보 준비 중</span>
@@ -135,6 +153,15 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
               <template v-if="task.bodyNo && !bodyLoad">
                 · 차체 <span class="mono">{{ task.bodyNo }}</span></template
               >
+            </div>
+            <div v-if="task.blockCause" class="ov-hint is-warning" data-test="task-block">
+              막힘 · {{ task.blockCause }}
+            </div>
+            <div v-if="task.assignment?.reason" class="ov-hint" data-test="task-assign">
+              배정 · {{ label(ASSIGN_REASON_LABEL, task.assignment.reason) }}
+              <template v-if="task.assignment.prevAgvId">
+                (<span class="mono">{{ task.assignment.prevAgvId }}</span> → 이 AGV)</template
+              ><template v-if="task.assignment.detail"> · {{ task.assignment.detail }}</template>
             </div>
           </template>
           <div v-else class="ov-hint" data-test="task-pending">

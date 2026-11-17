@@ -228,6 +228,67 @@ describe('AgvCard', () => {
     expect(done.find('[data-test="task-pending"]').exists()).toBe(false)
   })
 
+  it('현재 작업의 막힘 이유와 배정 이유(재배정이면 이전 AGV)', () => {
+    const w = mount(AgvCard, {
+      props: {
+        agv: agv({ remainingNodes: 2, remainingEdges: 1 }),
+        task: {
+          ...task,
+          status: 'BLOCKED',
+          blockCause: '목적 셀 고장',
+          assignment: {
+            agvId: 'AGV-B01',
+            prevAgvId: 'AGV-B03',
+            reason: 'REASSIGN_AGV_LOST',
+            detail: 'AGV-B03 통신 끊김',
+          },
+        },
+      },
+    })
+    expect(w.get('[data-test="task-block"]').text()).toContain('목적 셀 고장')
+    const as = w.get('[data-test="task-assign"]').text()
+    expect(as).toContain('통신 끊김 재배정')
+    expect(as).toContain('AGV-B03')
+  })
+
+  it('도착 예상은 배정 시각 + eta_s 시각, 배정 시각 없으면 남은 시간, 끝나면 숨김', () => {
+    const at = Date.parse('2026-11-16T10:00:00+09:00')
+    const w = mount(AgvCard, {
+      props: {
+        agv: agv(),
+        task: { ...task, etaS: 90, assignment: { agvId: 'AGV-B01', assignedAt: at } },
+      },
+    })
+    expect(w.get('[data-test="eta"]').text()).toContain('10:01:30')
+    const left = mount(AgvCard, { props: { agv: agv(), task } })
+    expect(left.get('[data-test="eta"]').text()).toContain('0:48')
+    expect(left.get('[data-test="eta"]').text()).toContain('배정 때 계산')
+    const done = mount(AgvCard, { props: { agv: agv(), task: { ...task, etaS: 0 } } })
+    expect(done.find('[data-test="eta"]').exists()).toBe(false)
+    expect(done.get('[data-test="dest"]').text()).toContain('ST-S2-N')
+  })
+
+  it('도착 예상: 내려놓는 중·끝난 작업은 숨김, 시각이 지났는데 가는 중이면 지남', () => {
+    const past = {
+      ...task,
+      etaS: 30,
+      assignment: { agvId: 'AGV-B01', assignedAt: Date.now() - 600_000 },
+    }
+    const late = mount(AgvCard, { props: { agv: agv(), task: past } })
+    expect(late.get('[data-test="eta-late"]').text()).toBe('지남')
+    const soon = { ...past, assignment: { agvId: 'AGV-B01', assignedAt: Date.now() } }
+    expect(
+      mount(AgvCard, { props: { agv: agv(), task: soon } })
+        .find('[data-test="eta-late"]')
+        .exists(),
+    ).toBe(false)
+    const unloading = mount(AgvCard, {
+      props: { agv: agv(), task: { ...past, status: 'UNLOADING' } },
+    })
+    expect(unloading.find('[data-test="eta"]').exists()).toBe(false)
+    expect(unloading.get('[data-test="dest"]').text()).toContain('ST-S2-N')
+  })
+
   it('작업 번호만 있고 작업 정보가 아직 없으면 준비 중 안내', () => {
     const w = mount(AgvCard, { props: { agv: agv(), task: null } })
     expect(w.get('[data-test="task"]').text()).toContain('T-000123')
