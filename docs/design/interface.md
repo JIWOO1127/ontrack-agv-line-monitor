@@ -50,7 +50,7 @@
 | `ontrack/v1/line/{zone_id}/status` | 설비 DAS | OnTrack, FMS | 예 | 바뀔 때 + 1초 |
 | `ontrack/v1/vehicle/event` | 설비 DAS | OnTrack, FMS | 아니오 | 생길 때 |
 | `ontrack/v1/plan/released` | OnTrack | FMS, 생산 시뮬레이터 | 예 | 계획 발행 때 |
-| `ontrack/v1/fms/task` | FMS | OnTrack | 아니오 | task 상태가 바뀔 때 |
+| `ontrack/v1/fms/task` | FMS | OnTrack, 생산 시뮬레이터 | 아니오 | task 상태가 바뀔 때 |
 | `ontrack/v1/fms/assignment` | FMS | OnTrack | 아니오 | 배정·재배정 때 |
 | `uagv/v2/ontrack/{agv_id}/order`, `/instantActions` | FMS | AGV 시뮬레이터 | 아니오 | 보낼 때 |
 | `uagv/v2/ontrack/{agv_id}/state`, `/connection` | AGV 시뮬레이터 | FMS, OnTrack | state 아니오, connection 예 | state 1초 + 바뀔 때 |
@@ -58,7 +58,7 @@
 - `equip_id`: 기준정보 설비 시트의 ID (`S1-PLC1`, `S2-EQ1`, `S4-EQ2`, `Q-CV1`(검사 라인 인버터), `BF-EQ1` 등).
 - `zone_id`: 메인 라인과 버퍼 구역 (`IN`, `M1`~`M5`, `BF`). 메인 라인은 합의대로 가볍게 둔다: 라인 상태(가동·정지·막힘)와 STEP 이벤트만 보낸다.
 - `agv_id`: 기준정보 AGV 시트의 ID. 기본은 `AGV-B01`~`AGV-B04`(차체 4대), `AGV-P01`, `AGV-P02`(부품 2대)이고, 시트에 행을 더하면 코드 수정 없이 늘어난다. VDA 5050의 manufacturer는 `ontrack`, serialNumber는 `agv_id`.
-- 생산 시뮬레이터는 MQTT를 발행하지 않는다. OPC UA 노드에 값을 쓰고, 설비 DAS가 읽어 위 토픽으로 바꾼다. 실물 PLC·인버터와 같은 길이다.
+- 생산 시뮬레이터는 MQTT를 발행하지 않는다. OPC UA 노드에 값을 쓰고, 설비 DAS가 읽어 위 토픽으로 바꾼다. 실물 PLC·인버터와 같은 길이다. 설비 DAS가 붙기 전의 통합 시험에서는 예외로 생산 시뮬레이터가 `vehicle/event`, `equip/*/status`·`event`, `line/*/status`를 MQTT로 직접 발행할 수 있다(`--output mqtt`, 기본). DAS를 붙이면 `--output opcua`로 바꿔 같은 토픽을 두 곳에서 보내지 않는다. 생산 시뮬레이터는 `fms/task`를 구독해 `TO_DROPOFF`(AGV가 실음)이면 BF·셀에서 차를 빼고, `COMPLETED`(AGV가 내림)이면 목적지 공정(셀, CHASSIS는 Q1)에 넣는다.
 - 통신 끊김: OnTrack은 `status`나 AGV `state`가 5초 동안 안 오면 `COMM_LOST`로 본다 (기준정보 운영 기준).
 
 ## 3. 메시지 형식
@@ -85,15 +85,29 @@
 
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
 
-`event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
+`event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용), `KIT_SUPPLIED`(키트 보충) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
+
+| `event_type` | 추가 필드 |
+| --- | --- |
+| `JUDGMENT` | `body_no`, `result`(`OK`/`NG`), `ng_code`(OK면 `null`) |
+| `FAULT` | `alarm_code`(같은 설비 `status`의 `alarm_code`와 같은 값) |
+| `RECOVER` | `alarm_code`는 `null` |
+| `KIT_CONSUMED` | `body_no`, `kit_code`(기준정보 키트 시트), `stock` |
+| `KIT_SUPPLIED` | `kit_code`, `qty`(이번에 보충한 수량), `stock` |
 
 ```json
 {"msg_id":"...","ts":"...","equip_id":"S2-EQ2","event_type":"JUDGMENT","body_no":"PV5-261116-0003","result":"NG","ng_code":"NG03"}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"FAULT","alarm_code":"EQ_FAULT"}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"RECOVER","alarm_code":null}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_CONSUMED","body_no":"PV5-261116-0003","kit_code":"KIT-S2","stock":5}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_SUPPLIED","kit_code":"KIT-S2","qty":3,"stock":8}
 ```
+
+모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수)**이다. `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다.
 
 ### 3.4 라인 상태 `line/{zone_id}/status`
 
-`state`는 `RUN`(가동), `STOP`(정지), `BLOCKED`(막힘) 중 하나. BF는 점유 칸 수도 보낸다.
+`state`는 `RUN`(가동), `STOP`(정지), `BLOCKED`(막힘) 중 하나. BF는 점유 칸 수도 보낸다. `STOP`은 그 구역의 설비가 고장일 때, `BLOCKED`는 다음 구역·버퍼가 가득 차 못 내보낼 때다. 원인은 `stop_reason`에 사람이 읽는 말로 적는다(예: `설비`, `물류(BF 만차)`).
 
 ```json
 {"msg_id":"...","ts":"...","zone_id":"BF","state":"RUN","occupied":1,"capacity":2,"stop_reason":null}
