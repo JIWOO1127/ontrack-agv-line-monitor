@@ -6,6 +6,7 @@ import { toList } from '../control/summary'
 import AgvCard from './AgvCard.vue'
 import EquipmentCard from './EquipmentCard.vue'
 import VehicleCard from './VehicleCard.vue'
+import { entryWait } from '@/domain/entryWait'
 import ZoneCard from './ZoneCard.vue'
 import OvIcon from '../control/OvIcon.vue'
 import '../control/overlay.css'
@@ -17,6 +18,7 @@ const props = defineProps({
   zones: { type: Object, default: () => ({}) },
   vehicles: { type: Object, default: () => ({}) },
   tasks: { type: Object, default: () => ({}) },
+  stations: { type: Object, default: () => ({}) }, // layout.STATIONS (입구 대기 판단)
   extraVehicle: { type: Object, default: null }, // 목록에 없어 따로 조회한 차량
   loading: { type: Boolean, default: false },
 })
@@ -35,6 +37,7 @@ const vehicle = computed(() => {
   if (v) return v
   return props.extraVehicle?.bodyNo === id.value ? props.extraVehicle : null
 })
+const vehicleWait = computed(() => entryWait(vehicle.value, props.tasks, props.stations))
 const zoneEquip = computed(() =>
   kind.value === 'zone'
     ? toList(props.equipments)
@@ -70,6 +73,7 @@ const relay = (k, v) => emit('select', k, v)
     v-else-if="vehicle"
     :key="`v-${id}`"
     :vehicle="vehicle"
+    :wait="vehicleWait"
     @close="emit('close')"
     @select="relay"
   />

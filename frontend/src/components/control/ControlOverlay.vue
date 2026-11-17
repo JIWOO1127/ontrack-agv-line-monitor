@@ -182,6 +182,7 @@ onBeforeUnmount(() => {
         :zones="plant.zones"
         :vehicles="plant.vehicles"
         :tasks="plant.tasks"
+        :stations="plant.layout?.STATIONS"
         :extra-vehicle="extraVehicle"
         :loading="vehicleLoading"
         @close="plant.clearSelection()"

@@ -18,6 +18,7 @@ import '../control/overlay.css'
 
 const props = defineProps({
   vehicle: { type: Object, required: true },
+  wait: { type: Object, default: null }, // 입구 대기 { zoneId, since } (domain/entryWait.js)
 })
 const emit = defineEmits(['close', 'select'])
 
@@ -63,6 +64,16 @@ function toggle(seq) {
           <span class="ov-tag" :class="{ dark: !isDone }">{{
             label(VEHICLE_STATUS_LABEL, vehicle.status)
           }}</span>
+          <span
+            v-if="wait"
+            class="ov-tag is-warning"
+            data-test="entry-wait"
+            :title="`운반은 끝났는데 ${wait.zoneId} 진입(ARRIVE)이 아직 없음`"
+          >
+            {{ wait.zoneId }} 입구 대기<template v-if="wait.since != null">
+              · {{ hms(wait.since) }}부터</template
+            >
+          </span>
           <span v-if="reworks || vehicle.rework" class="ov-tag is-warning" data-test="rework-tag">
             {{ reworks ? `재작업 ${reworks}회` : '재작업' }}
           </span>

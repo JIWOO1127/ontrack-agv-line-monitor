@@ -81,6 +81,17 @@ function makeVehicle({ spec = 'CARGO', doneUpTo = 9, rework = true } = {}) {
 }
 
 describe('VehicleCard', () => {
+  it('입구 대기 태그 (구역·시작 시각), 없으면 안 보임', () => {
+    const at = Date.parse('2026-11-17T10:00:00+09:00')
+    const w = mount(VehicleCard, {
+      props: { vehicle: makeVehicle(), wait: { zoneId: 'Q1', since: at } },
+    })
+    expect(w.get('[data-test="entry-wait"]').text()).toContain('Q1 입구 대기')
+    expect(w.get('[data-test="entry-wait"]').text()).toContain('10:00:00')
+    const none = mount(VehicleCard, { props: { vehicle: makeVehicle() } })
+    expect(none.find('[data-test="entry-wait"]').exists()).toBe(false)
+  })
+
   it('일반 사양은 12단계, 끝난 단계 수와 지금 단계', () => {
     const w = mount(VehicleCard, { props: { vehicle: makeVehicle() } })
     expect(w.get('[data-test="step-count"]').text()).toContain('12단계')
