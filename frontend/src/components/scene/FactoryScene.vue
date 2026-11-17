@@ -363,7 +363,10 @@ function syncAgvs(now) {
     updateAgvView(v, agv, {
       now,
       toWorld: S.toWorld,
-      cargo: cargoOf(S.layout, agv.loads),
+      cargo: cargoOf(S.layout, agv.loads, {
+        vehicles: store.vehicles,
+        task: taskOfAgv(agv, store.tasks),
+      }),
       tag: agvTag(agv, S.layout),
       hovered: hoveredId === agv.agvId,
       selected: sel?.kind === 'agv' && sel.id === agv.agvId,

@@ -210,12 +210,32 @@ export function placeVehicles(S, vehicles, agvs) {
 
 // ---------------------------------------------------------------- AGV
 
-// AGV 운송물 → { family: 'BODY'|'SEAT'|'CARGO'|'WAV'|…|'KIT', color } | null
-export function cargoOf(layout, loads) {
+// 차체를 어떤 모양으로 그릴까 (T3-60). 늘 모양 코드를 돌려준다(공통 밴은 쓰지 않음)
+// - 셀 작업 전 공통 차체 = 운전석 + 프레임(샤시캡 모양, BASE_SHAPE). 메인 라인·BF·BF → 셀 운반이 모두 이 모양
+// - 셀에서 사양별 뒷부분을 단 뒤 검사로 갈 때부터 그 사양 모양:
+//   AGV가 싣고 가는 중이면 그 task 목적지 스테이션이 검사 흐름 구역(Q1 투입구)일 때,
+//   라인 위면 지금 구역이 검사 흐름(Q1~Q3) 안일 때
+// - 샤시캡 사양은 셀을 거치지 않으므로(BF → Q1) 끝까지 샤시캡. 사양을 모르면 공통 차체
+export const BASE_SHAPE = 'CHASSIS'
+export function bodyShapeSpec(layout, vehicle, task = null) {
+  const spec = vehicle?.spec
+  if (!spec || spec === BASE_SHAPE) return BASE_SHAPE
+  const flow = layout?.INSPECTION_FLOW || []
+  const zid = task ? layout?.STATIONS?.[task.toStation]?.zoneId : vehicle.currentZone
+  return zid && flow.includes(zid) ? spec : BASE_SHAPE
+}
+
+// AGV 운송물 → { family: 'BODY'|'SEAT'|'CARGO'|'WAV'|…|'KIT', color, spec? } | null
+// ctx = { vehicles, task } 를 주면 차체 운반물에 사양(spec)을 붙인다 (bodyShapeSpec 규칙)
+export function cargoOf(layout, loads, ctx = null) {
   const l = (loads || []).find((x) => x && x.loadType)
   if (!l) return null
   const fam = layout?.PART_FAMILIES || {}
-  if (l.loadType === 'BODY') return { family: 'BODY', color: fam.BODY?.color || '#A08ED0' }
+  if (l.loadType === 'BODY') {
+    const v = ctx?.vehicles?.[l.loadId] ?? null
+    const spec = bodyShapeSpec(layout, v, ctx?.task ?? null)
+    return { family: 'BODY', color: fam.BODY?.color || '#A08ED0', ...(spec ? { spec } : {}) }
+  }
   const parts = layout?.PARTS || {}
   const id = String(l.loadId || '')
   const code = parts[id] ? id : Object.keys(parts).find((k) => k !== 'BIW' && id.startsWith(k))
