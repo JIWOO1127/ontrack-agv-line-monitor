@@ -83,6 +83,8 @@
 {"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"output_hz":45.2,"output_a":1.8,"run":true,"trip":false}}
 ```
 
+`values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자 중 하나다(객체·배열·`null`은 거부). OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
+
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
 
 `event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용), `KIT_SUPPLIED`(키트 보충) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
