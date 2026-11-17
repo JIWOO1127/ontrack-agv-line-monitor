@@ -8,6 +8,14 @@
 import { unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
+import { ALERT_KIND_LABEL } from '../control/format'
+
+// 지도 경보 글자: 제목 → 없으면 종류 이름(한국어) + 대상. 서버 기본 경보는 title이 비어 올 수 있다(COMM_LOST 등)
+function markText(a) {
+  if (a.title) return a.title
+  const kind = ALERT_KIND_LABEL[a.kind] || a.kind || '경보'
+  return a.target ? `${kind} · ${a.target}` : kind
+}
 
 export const BED_W = 3.0 // 라인 컨베이어 폭
 export const BED_H = 0.5 // 라인 컨베이어 높이 (차체가 올라가는 높이)
@@ -286,7 +294,7 @@ export function alertMarks(S, alerts) {
     if (!p) continue
     const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [] }
     if (LEVEL_RANK[a.level] < LEVEL_RANK[m.level]) m.level = a.level
-    m.rows.push(a.title || a.kind)
+    m.rows.push(markText(a))
     byPoint.set(key, m)
   }
   return [...byPoint.values()]

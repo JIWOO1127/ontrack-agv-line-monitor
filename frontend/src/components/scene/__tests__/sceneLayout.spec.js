@@ -216,4 +216,12 @@ describe('경보 표시', () => {
     expect(marks.find((m) => m.key === 'Q1')).toBeTruthy()
     expect(alertMarks(S, null)).toEqual([])
   })
+
+  it('제목이 비면 종류 이름(한국어) + 대상, 영어 코드를 그대로 쓰지 않는다', () => {
+    const marks = alertMarks(S, {
+      1: { id: '1', level: 'WARNING', state: 'OPEN', target: 'M1', kind: 'COMM_LOST', title: '' },
+      2: { id: '2', level: 'WARNING', state: 'OPEN', target: 'M1', kind: 'NEW_KIND' },
+    })
+    expect(marks[0].rows).toEqual(['통신 끊김 · M1', 'NEW_KIND · M1'])
+  })
 })
