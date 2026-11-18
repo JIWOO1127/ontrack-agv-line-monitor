@@ -18,7 +18,7 @@ FE 화면에 있는데 서버에 아직 없거나 모양이 확정되지 않은 
 
 `x-owner` = 담당·Jira 이슈, `x-fe-code` = 응답을 받는 FE 코드(필드 이름이 바뀌면 여기만 고친다).
 
-## 담당별 요청 (0.1.3)
+## 담당별 요청 (0.1.4)
 
 SwaggerHub 왼쪽 목록도 담당자 태그로 묶었다. 같은 표가 YAML `info.description`에 있다.
 
@@ -40,7 +40,7 @@ SwaggerHub 왼쪽 목록도 담당자 태그로 묶었다. 같은 표가 YAML `i
 | requested | 키트 lot: 차량 `steps[].kit_lots`, 설비 이벤트 `lot_no`, `GET /api/kit-lots/{lot_no}`(역추적) |
 | requested | 이력 기간 조회: 경보 `GET /api/alerts/history`, 차량 `GET /api/vehicles?from&to…`, 설비 이벤트 `GET /api/equipment-events`, AGV 이벤트 `GET /api/agv-events` |
 | requested | 기준정보 `GET /api/master-data/versions`, 행 `POST`·`PATCH` (master-data-admin.md 초안 중 남은 것) |
-| requested | 권고 확인 응답 모양 확인 (본문 Alert인지 204인지) |
+| implemented (11/18 확인) | 권고 확인 응답 = 200 + 경보 한 건 — 다음 버전에서 뺀다 |
 | fe-todo | 감사 로그 `GET /api/audit-logs` (+ 계획 발행·사용자 변경 action 추가 요청) |
 | MQTT | `KIT_SUPPLIED`·`KIT_CONSUMED`에 `lot_no`, FMS KIT_SUPPLY `load_id` = lot — **interface.md 변경이라 PM 합의 필요** |
 
@@ -57,7 +57,7 @@ SwaggerHub 왼쪽 목록도 담당자 태그로 묶었다. 같은 표가 YAML `i
 원본은 이 저장소 파일이다. SwaggerHub(조직 `student-fe3-e57`)는 보여 주고 댓글 받는 곳이다.
 
 1. **처음:** SwaggerHub › Create New › Import and Document API › 이 YAML 파일 선택
-   - 이름 `OnTrack-FE-Requests`, 버전은 `info.version`(지금 `0.1.3`)
+   - 이름 `OnTrack-FE-Requests`, 버전은 `info.version`(지금 `0.1.4`)
    - **Visibility는 Private으로** (팀 내부 문서). 서버 주소·계정·사번은 넣지 않는다
 2. **바뀌면:** 이 파일을 PR로 고치고 `info.version`을 올린 뒤, SwaggerHub에서 새 버전으로 붙여 넣는다
 3. SwaggerHub 댓글로 합의한 내용은 이 파일에 반영(PR)하고 `x-status`를 바꾼다

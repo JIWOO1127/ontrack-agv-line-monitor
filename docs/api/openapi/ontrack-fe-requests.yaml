@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OnTrack FE 요청 API
-  version: 0.1.3
+  version: 0.1.4
   license:
     name: 팀 내부 문서 (sfaas3-team3)
   description: |
@@ -16,7 +16,7 @@ info:
     - 공통: 세션 쿠키 로그인, 변경 요청은 `X-XSRF-TOKEN` 헤더(auth.md). 목록은 `{items, total}`. 시각은 ISO-8601(+09:00). 오류는 `Error`.
     - 키트 lot은 **키팅 1회 공급분 = lot 1개**. 형식 `{kit_code}-{YYMMDD}-{seq3}`(초기 재고 `-000`). 키트 lot ↔ 부품 lot 대응은 범위 밖(창고 시스템).
 
-    ## 담당별 요청 (0.1.3, 11/18)
+    ## 담당별 요청 (0.1.4, 11/18)
     왼쪽 목록은 **담당자별 태그**로 묶었다. HTTP가 아닌 MQTT 변경은 파일 끝 `x-mqtt-requests`.
 
     | 담당 | 할 일 |
@@ -395,7 +395,8 @@ paths:
       summary: 감사 로그 (서버 있음, FE 연결만 남음)
       description: |
         master-data-admin.md "감사 이력 조회". 서버는 구현돼 있고 FE 이력 › 감사 로그 탭이 아직 "준비 중"이다 → FE 할 일.
-        추가 요청: 계획 발행·사용자 변경도 같은 목록에 (지금은 기준정보 업로드·행 삭제만), 기간·페이지 쿼리.
+        11/18 main 확인: `GET /api/audit-logs`는 쿼리 없이 전체 목록(`AuditLogController`).
+        추가 요청: 계획 발행·사용자 변경도 같은 목록에 (지금은 기준정보 업로드·행 삭제만), 기간·페이지 쿼리(`from`·`to`·`page`·`size`).
       operationId: listAuditLogs
       x-status: fe-todo
       x-owner: 성재원 (FE 연결), 서지우 (추가 action)
@@ -407,19 +408,18 @@ paths:
   /api/recommendations/{id}/acknowledgements:
     post:
       tags: [서지우 · 백엔드]
-      summary: 권고 확인 — 응답 본문 확인
+      summary: 권고 확인 — 응답 본문 확인 (확인됨, 200 + 경보)
       description: |
-        FE는 "확인된 Alert 본문, 본문이 없으면(204) null"로 **추정**해서 받는다(plant.js ackRecommendation).
-        어느 쪽인지 alerts.md에 적어 주면 추정을 지운다.
+        11/18 main(`AlertController.acknowledge`) 확인: **200 + 확인된 경보 한 건(AlertResponse)**.
+        FE `plant.js ackRecommendation`은 본문을 그대로 쓴다(204 대비 처리는 남겨 둠). 다음 버전에서 뺀다.
       operationId: ackRecommendation
-      x-status: requested
-      x-owner: 서지우 (M9 경보, 확인만)
+      x-status: implemented
+      x-owner: 서지우 (M9 경보) — 11/18 main 확인: 200 + 경보 본문
       x-fe-code: frontend/src/api/plant.js ackRecommendation
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
-        '200': { description: 확인된 경보 한 건 (alerts.md) — 이 쪽이면 FE는 바로 갱신 }
-        '204': { description: 본문 없음 — 이 쪽이면 FE는 /topic/alerts로 갱신을 기다림 }
+        '200': { description: 확인된 경보 한 건 (alerts.md). FE는 바로 갱신 }
         '404': { $ref: '#/components/responses/NotFound' }
 
 components:
@@ -599,7 +599,7 @@ security:
 
 x-mqtt-requests:
   description: |
-    HTTP가 아닌 계약 변경 요청 (interface.md §3.3 equip/{equip_id}/event). OpenAPI로 표현할 수 없어 여기에 적는다.
+    HTTP가 아닌 계약 변경 요청 (interface.md §3.3 `ontrack/v1/equip/{equip_id}/event`). OpenAPI로 표현할 수 없어 여기에 적는다.
     PM 합의 후 interface.md·simulator-output.md에 반영. 담당: 최승재(시뮬레이터 lot_no), 조성원(백엔드 lot 저장), 정예림(FMS load_id), 서지우(PM 합의).
   changes:
     - event_type: KIT_SUPPLIED
@@ -610,6 +610,6 @@ x-mqtt-requests:
       add_field: lot_no
       rule: '먼저 들어온 lot부터 사용(FIFO). 초기 재고는 {kit_code}-{YYMMDD}-000'
       example: '{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_CONSUMED","body_no":"PV5-261118-0003","kit_code":"KIT-S2","stock":5,"lot_no":"KIT-S2-261118-006"}'
-    - topic: fms/task (KIT_SUPPLY)
+    - topic: ontrack/v1/fms/task (KIT_SUPPLY)
       add_field: load_id = lot_no
       rule: 부품 AGV가 싣고 가는 lot이 AGV 카드·운송 이력에 보이게
