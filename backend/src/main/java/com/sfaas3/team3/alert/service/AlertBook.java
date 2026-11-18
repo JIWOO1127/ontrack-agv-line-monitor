@@ -33,11 +33,17 @@ public class AlertBook {
 
     /** 열려 있지 않으면 새로 열고, 열려 있으면 단계·원인을 갱신한다. 바뀐 것이 없으면 empty */
     public Optional<Alert> ensureOpen(Alert.Key key, AlertLevel level, List<AlertNote> causes, Instant now) {
+        return ensureOpen(key, level, causes, List.of(), now);
+    }
+
+    /** 조치 제안도 함께 둔다 (AGV 통신 끊김의 현장 확인 안내, T3-61) */
+    public Optional<Alert> ensureOpen(Alert.Key key, AlertLevel level, List<AlertNote> causes,
+                                      List<AlertNote> actions, Instant now) {
         Alert current = active.get(key);
         if (current == null) {
-            return Optional.of(Alert.open(key, level, null, null, causes, List.of(), now));
+            return Optional.of(Alert.open(key, level, null, null, causes, actions, now));
         }
-        Alert next = current.update(level, null, null, causes, List.of(), now);
+        Alert next = current.update(level, null, null, causes, actions, now);
         return next == current ? Optional.empty() : Optional.of(next);
     }
 

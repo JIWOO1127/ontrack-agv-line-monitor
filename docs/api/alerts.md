@@ -64,7 +64,7 @@
 | `LINE_BLOCKED` | 막힌 구역 (ZONE) | CRITICAL | 라인 상태 `BLOCKED` → 열림, 다른 상태 → 해제. M5·BF가 막히면 그동안 `LINE_STOP_RISK`는 해제된다(권고가 아니라 실제 정지) |
 | `EQUIP_FAULT` | 설비 (EQUIPMENT) | CRITICAL | 설비 상태 `FAULT` → 열림, 다른 상태 → 해제 |
 | `INV_TRIP` | 인버터 설비 (EQUIPMENT) | CRITICAL | 인버터 설비(지금은 `Q-CV1`)가 `FAULT`면 `EQUIP_FAULT` 대신 이것 |
-| `COMM_LOST` | 설비·구역·AGV | WARNING | M8이 통신 끊김으로 판정 → 열림, 다시 받으면 해제 |
+| `COMM_LOST` | 설비·구역·AGV | WARNING | M8이 통신 끊김으로 판정 → 열림, 다시 받으면 해제. AGV는 끊기기 직전 위치·작업·적재와 현장 확인 안내가 붙는다(아래 "AGV 통신 끊김 원인·조치") |
 
 ### 원인·조치 코드 (정지 권고)
 
@@ -79,6 +79,69 @@
 | --- | --- |
 | `PRIORITIZE_IDLE_AGV` | 유휴 차체 AGV를 BF에 우선 배정 |
 | `USE_S4` | S4(유연 셀) 대체 투입 |
+
+### AGV 통신 끊김 원인·조치 (T3-61)
+
+AGV `COMM_LOST`는 응답 모양을 바꾸지 않고 `causes`·`actions` 줄로 상황을 알려준다. **모두 통신이 끊기기 직전에 서버가 가진 정보다.** 설비·구역 `COMM_LOST`는 그대로(`causes` 1줄 "… 신호 없음", `actions` 빈 목록).
+
+- `causes`는 항상 아래 순서로 4줄이다. 3번째 줄의 `code`로 운반 중인지 구분한다.
+
+| 순서 | `causes[].code` | `message` 예 | 뜻 |
+| --- | --- | --- | --- |
+| 1 | `COMM_LOST` | `AGV-B01 신호 없음 · 서버 마지막 수신 18:00:01` | **서버가 그 AGV의 state를 마지막으로 받은 시각**(AGV 응답 `last_received_at`, KST `HH:mm:ss`). AGV가 보낸 시각(`last_ts`)이나 경보 시각(`opened_at`)이 아니다. 받은 기록이 없으면 `기록 없음` |
+| 2 | `AGV_LAST_NODE` | `끊기기 직전 위치: 노드 N-BF-OUT` | 마지막 확인 노드(`last_node_id`). 노드가 없고 좌표만 있으면 `노드 모름 (좌표 x=30.0 y=38.8)`, 둘 다 없으면 `모름` |
+| 3 | `AGV_TRANSFER` | `끊기기 직전 작업: 운반 중 T-000123 · 단계 TO_DROPOFF · 남은 노드 2 · 작업 차체 PV5-261116-0003` | 운반 중이던 작업: FMS `task_id`, 단계(`status`), 남은 노드, 작업 차체(task `body_no`, 모르면 `모름`) |
+| 3 | `AGV_NO_TRANSFER` | `끊기기 직전 작업: 운반 중 아님 (마지막 작업 T-000123 COMPLETED)` | 운반 중이 아니었다. 주문 없음, 또는 남은 `order_id`의 작업이 끝남 |
+| 3 | `AGV_TASK_UNKNOWN` | `끊기기 직전 작업: 확인 불가 (주문 T-000999의 FMS 작업 정보 없음 · 남은 노드 모름)` | 운반 중인지 판단할 수 없다(아래 표). **운반 중으로 보지 않는다** |
+| 4 | `AGV_LOAD` | `끊기기 직전 적재(AGV 보고): 차체 PV5-261116-0003` | AGV state `loads`(AGV가 싣고 있다고 보고한 것). 없으면 `없음`. `BODY` → 차체, `KIT` → 키트 |
+
+- **작업 차체와 적재는 뜻이 다르다.** "작업 차체"는 FMS task가 운반하기로 한 차(`TO_PICKUP`이면 아직 싣기 전), "적재(AGV 보고)"는 AGV가 실제로 싣고 있다고 보고한 것이다. 둘을 합치지 않고 각각 쓴다.
+- **운반 중 판단.** `order_id`는 작업을 끝내도 AGV state에 남는다(VDA 5050). 그래서 `order_id`로 FMS task를 찾고 남은 노드(`remaining_nodes`)와 함께 본다.
+
+| AGV `order_id` | FMS task(`task_id` = `order_id`) | `remaining_nodes` | 3번째 줄 |
+| --- | --- | --- | --- |
+| 없음 | — | — | `AGV_NO_TRANSFER` (AGV가 받은 주문 없음) |
+| 있음 | 끝남(`COMPLETED`·`CANCELLED`·`FAILED`) | 아무 값 | `AGV_NO_TRANSFER` (마지막 작업 끝남) |
+| 있음 | 없음(받은 적 없음, 끝난 뒤 보관 시간이 지나 빠짐) | `0` | `AGV_NO_TRANSFER` (노드를 모두 지남) |
+| 있음 | 없음 | `null` 또는 1 이상 | `AGV_TASK_UNKNOWN` (FMS 작업 정보 없음) |
+| 있음 | 진행 중이지만 다른 AGV에 배정 | 아무 값 | `AGV_TASK_UNKNOWN` (다른 AGV에 배정됨) |
+| 있음 | 진행 중 | `null` 또는 `0` | `AGV_TASK_UNKNOWN` (진행 여부 확인 불가: 남은 노드 모름 / 노드를 모두 지남. 내리는 중일 수 있다) |
+| 있음 | 진행 중, 이 AGV에 배정 | 1 이상 | `AGV_TRANSFER` |
+
+- `actions`는 1줄, `code`는 `FIELD_CHECK`(현장 확인 필요). 위치·작업에 따라 문구가 바뀐다.
+  - 운반 중: `현장 확인 필요: AGV-B01을(를) 노드 N-BF-OUT 부근에서 확인 · 작업 T-000123 운반 상태와 차체 적재 확인`
+  - 위치·작업 모름: `현장 확인 필요: AGV-B01 마지막 위치 모름 · 현장에서 AGV를 찾아 확인 · 운반 작업 진행 여부 확인`
+  - 운반 중 아님: `현장 확인 필요: AGV-B01을(를) 노드 D_S2 부근에서 확인` (적재 보고가 있으면 ` · 적재물 확인`)
+- **원인·조치는 경보를 열 때 한 번 만든다.** 열려 있는 동안(확인했어도) 끊김 판정이 다시 와도 바꾸지 않고 보내지 않는다. 끊긴 뒤 FMS가 task를 바꿔도(재배정·취소) "직전" 문구를 덮어쓰지 않는다. 지금 task 상태는 `GET /api/tasks/{task_id}`로 본다. 정상 state를 다시 받으면 해제된다(`CLEARED`).
+- 문구는 쉼표(`,`)를 쓰지 않고 ` · `로 나눈다(화면이 줄을 쉼표로 이어 붙여도 읽히게).
+
+```json
+{
+  "id": 31,
+  "type": "COMM_LOST",
+  "level": "WARNING",
+  "status": "OPEN",
+  "target": "AGV-B01",
+  "target_kind": "AGV",
+  "margin_s": null,
+  "margin_state": null,
+  "calc": null,
+  "causes": [
+    {"code": "COMM_LOST", "message": "AGV-B01 신호 없음 · 서버 마지막 수신 18:00:01"},
+    {"code": "AGV_LAST_NODE", "message": "끊기기 직전 위치: 노드 N-BF-OUT"},
+    {"code": "AGV_TRANSFER", "message": "끊기기 직전 작업: 운반 중 T-000123 · 단계 TO_DROPOFF · 남은 노드 2 · 작업 차체 PV5-261116-0003"},
+    {"code": "AGV_LOAD", "message": "끊기기 직전 적재(AGV 보고): 차체 PV5-261116-0003"}
+  ],
+  "actions": [
+    {"code": "FIELD_CHECK", "message": "현장 확인 필요: AGV-B01을(를) 노드 N-BF-OUT 부근에서 확인 · 작업 T-000123 운반 상태와 차체 적재 확인"}
+  ],
+  "opened_at": "2026-11-16T18:00:06+09:00",
+  "updated_at": "2026-11-16T18:00:06+09:00",
+  "acked_by": null,
+  "acked_at": null,
+  "cleared_at": null
+}
+```
 
 - 같은 종류·같은 대상은 **열린 것이 하나뿐**이다. 단계·원인·여유가 바뀌면 새로 만들지 않고 그 한 건을 갱신한다(`updated_at`이 바뀜).
 - 확인한(`ACKED`) 권고가 WARNING에서 CRITICAL로 올라가면 다시 `OPEN`이 되고 `acked_by`·`acked_at`이 비워진다(다시 확인 필요). 확인 기록은 서버 이력에 남는다.
