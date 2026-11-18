@@ -414,7 +414,7 @@ paths:
         FE `plant.js ackRecommendation`은 본문을 그대로 쓴다(204 대비 처리는 남겨 둠). 다음 버전에서 뺀다.
       operationId: ackRecommendation
       x-status: implemented
-      x-owner: 서지우 (M9 경보) — 11/18 main 확인: 200 + 경보 본문
+      x-owner: 서지우 (M9 경보) — 11/18 main 확인, 200 + 경보 본문
       x-fe-code: frontend/src/api/plant.js ackRecommendation
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

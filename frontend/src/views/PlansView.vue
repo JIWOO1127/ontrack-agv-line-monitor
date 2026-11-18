@@ -1,8 +1,8 @@
 <script setup>
 // 투입 계획 화면 (/plans, 화면 설계서 §5)
-// CSV 고르기·끌어다 놓기 → uploadPlan(서버 검증) → 결과 표(행·열·이유) → [발행] 화면 안 확인 → releasePlan → 목록·진행률.
+// 계획 시트에 적기·엑셀 표 붙여넣기(T3-66, CSV로 바꿈) 또는 CSV 고르기·끌어다 놓기 → uploadPlan(서버 검증) → 결과 표(행·열·이유) → [발행] 화면 안 확인 → releasePlan → 목록·진행률.
 // 올리기·발행 버튼은 can('planUpload')일 때만 보인다 (막는 것은 서버, interface.md §5).
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { fetchPlans, releasePlan, uploadPlan } from '@/api/plans'
 import {
@@ -13,7 +13,9 @@ import {
   planTemplateCsv,
   toCheck,
 } from '@/components/plans/planTemplate'
+import { isTypingTarget, sheetFile } from '@/components/plans/planPaste'
 import PlanFileDrop from '@/components/plans/PlanFileDrop.vue'
+import PlanSheet from '@/components/plans/PlanSheet.vue'
 import PlanCheckResult from '@/components/plans/PlanCheckResult.vue'
 import PlanList from '@/components/plans/PlanList.vue'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
@@ -37,6 +39,8 @@ const message = ref('')
 const messageBad = ref(false)
 const confirmId = ref(null)
 const releasing = ref(false)
+const sheet = ref(null) // PlanSheet (loadText)
+const checkFromSheet = ref(false) // 지금 검증 결과가 시트로 올린 것인지 (틀린 칸 표시용)
 
 function say(text, bad = false) {
   message.value = text
@@ -56,15 +60,19 @@ async function loadPlans() {
   }
 }
 
-async function onFile(file) {
+async function onFile(file, label = '') {
   if (!canUpload.value || uploading.value) return
   say('')
+  checkFromSheet.value = false
   if (!isCsvFile(file)) {
-    say('CSV 파일만 올릴 수 있습니다. 엑셀은 "CSV UTF-8"로 저장해서 올리세요.', true)
+    say(
+      'CSV 파일만 올릴 수 있습니다. 엑셀 표는 복사(Ctrl+C)해 위 계획 시트에 붙여 넣으세요(Ctrl+V).',
+      true,
+    )
     return
   }
   uploading.value = true
-  fileName.value = file.name || ''
+  fileName.value = label || file.name || ''
   try {
     check.value = toCheck(await uploadPlan(file))
   } catch (e) {
@@ -76,6 +84,21 @@ async function onFile(file) {
   }
   loadPlans()
 }
+
+// 엑셀에서 Ctrl+C → 이 화면 아무 곳에서 Ctrl+V → 계획 시트로 (글자 입력 칸 안은 시트가 직접 받음)
+function onPaste(e) {
+  if (!canUpload.value || uploading.value || isTypingTarget(e.target)) return
+  const text = e.clipboardData?.getData('text/plain') || ''
+  if (!text.trim() || !sheet.value) return
+  e.preventDefault()
+  say('')
+  sheet.value.loadText(text)
+}
+async function uploadSheet(rows) {
+  await onFile(sheetFile(rows), `계획 시트 · ${rows.length}행`)
+  checkFromSheet.value = !!check.value
+}
+const sheetErrors = computed(() => (checkFromSheet.value && check.value?.errors) || [])
 
 // 같은 계획이 이미 발행됐는지 (목록 기준)
 const releasedAlready = computed(() => {
@@ -117,7 +140,11 @@ function downloadTemplate() {
   downloadText(TEMPLATE_FILENAME, planTemplateCsv())
 }
 
-onMounted(loadPlans)
+onMounted(() => {
+  loadPlans()
+  document.addEventListener('paste', onPaste)
+})
+onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 </script>
 
 <template>
@@ -171,12 +198,21 @@ onMounted(loadPlans)
     <section v-if="canUpload" class="pv-card" aria-label="계획 올리기" data-test="upload">
       <header class="pv-card-head">
         <h2>계획 올리기</h2>
-        <span class="sub">CSV 1개 · 올리면 서버가 검증만 하고, 발행은 [발행]을 눌러야 합니다</span>
+        <span class="sub"
+          >칸에 바로 적거나 엑셀 표를 붙여 넣고 [검증하기] · 발행은 검증 뒤 [발행]</span
+        >
       </header>
       <div class="pv-card-body">
+        <p class="paste-hint" data-test="paste-hint">
+          엑셀에서 계획 표를 골라 <kbd>Ctrl</kbd>+<kbd>C</kbd> → 시트 칸을 누르고
+          <kbd>Ctrl</kbd>+<kbd>V</kbd>. 머리줄(열 이름)까지 복사하면 열 순서가 달라도 맞춰 넣습니다.
+          <b class="star">*</b> 표시 열은 꼭 적어야 합니다.
+        </p>
+        <PlanSheet ref="sheet" :errors="sheetErrors" :busy="uploading" @upload="uploadSheet" />
         <PlanFileDrop
+          compact
           :disabled="uploading"
-          :label="uploading ? '검증하는 중…' : undefined"
+          :label="uploading ? '검증하는 중…' : 'CSV 파일로 올리기 — 끌어다 놓거나 눌러서 고르세요'"
           @file="onFile"
         />
       </div>
@@ -285,6 +321,23 @@ onMounted(loadPlans)
   border-left-color: var(--critical);
   background: var(--critical-bg);
   color: var(--critical);
+}
+.paste-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.paste-hint .star {
+  color: var(--critical);
+}
+.paste-hint kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
 }
 .dlg-text {
   margin: 0 0 6px;
