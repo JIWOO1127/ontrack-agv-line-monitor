@@ -1,8 +1,9 @@
 <script setup>
-// 기준정보 탭: 시트 보기 · Excel 내보내기(서버만) · Excel 올리기 · 버전 목록
+// 기준정보 탭: 시트 보기 · Excel 내보내기(가짜 모드는 화면에서 만듦) · Excel 올리기 · 버전 목록
 // 올리기는 16개 시트를 통째로 반영한다. 실패하면 시트·행·열·이유 표를 보여 주고 아무것도 바뀌지 않는다.
 import { computed, ref } from 'vue'
-import { canExport, exportWorkbook, importWorkbook } from '@/api/masterAdmin'
+import { exportWorkbook, importWorkbook } from '@/api/masterAdmin'
+import { apiMode } from '@/api/mode'
 import { SHEET_KEYS, SHEET_NAME } from '@/domain/master/sheetDefs'
 import { mdhm } from '@/components/control/format'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
@@ -25,7 +26,7 @@ const body = computed(() => props.sheets?.[current.value] ?? null)
 const show = (v) => (v === null || v === undefined || v === '' ? '' : v)
 
 /* ───────── 내보내기 ───────── */
-const exportable = canExport()
+const fakeMode = apiMode() !== 'server'
 const exporting = ref(false)
 const message = ref('')
 const messageBad = ref(false)
@@ -122,10 +123,8 @@ async function doImport() {
             type="button"
             class="pv-btn"
             data-test="export"
-            :disabled="!exportable || exporting"
-            :title="
-              exportable ? '' : '가짜 데이터 모드에서는 내보낼 수 없습니다 (서버 모드에서 사용)'
-            "
+            :disabled="exporting"
+            :title="fakeMode ? '지금 화면의 기준정보로 Excel 파일을 만듭니다' : ''"
             @click="onExport"
           >
             {{ exporting ? '만드는 중…' : 'Excel 내보내기' }}
@@ -147,8 +146,8 @@ async function doImport() {
             data-test="import-file"
             @change="onPick"
           />
-          <span v-if="!exportable" class="ad-dim"
-            >가짜 모드: 내보내기 없음, 올리기는 버전만 올림</span
+          <span v-if="fakeMode" class="ad-dim"
+            >가짜 모드: 내보내기는 지금 기준정보로 만듦, 올리기는 버전만 올림</span
           >
         </div>
         <div v-if="importErrors.length" data-test="import-errors">

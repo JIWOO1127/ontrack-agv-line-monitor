@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   addRow,
-  canExport,
   deleteRow,
   exportWorkbook,
   fetchVersions,
@@ -147,9 +146,17 @@ describe('기준정보 관리 (fake 모드)', () => {
     expect((await fetchVersions())[0]).toMatchObject({ source: 'IMPORT' })
   })
 
-  it('가짜 모드에서는 내보내기 불가', async () => {
-    expect(canExport()).toBe(false)
-    expect(await rejects(exportWorkbook())).toMatchObject({ code: 'NOT_AVAILABLE' })
+  it('가짜 모드 내보내기: 지금 사본(고친 행 포함)으로 xlsx를 만든다', async () => {
+    const before = await exportWorkbook()
+    expect(before.filename).toBe('ontrack-master-data.xlsx')
+    expect(before.blob.type).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    const bytes = new Uint8Array(await before.blob.arrayBuffer())
+    expect([...bytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]) // ZIP
+    const text = new TextDecoder().decode(bytes)
+    expect(text).toContain('name="구역" sheetId="1"')
+    expect(text).toContain('AGV-B01')
   })
 
   it('고칠 수 없는 시트는 400', async () => {
@@ -254,7 +261,6 @@ describe('기준정보 관리 (server 모드)', () => {
   })
 
   it('내보내기는 파일 이름을 헤더에서 읽는다', async () => {
-    expect(canExport()).toBe(true)
     const { blob, filename } = await exportWorkbook()
     expect(filename).toBe('ontrack-master-data.xlsx')
     expect(await blob.text()).toBe('xlsx')

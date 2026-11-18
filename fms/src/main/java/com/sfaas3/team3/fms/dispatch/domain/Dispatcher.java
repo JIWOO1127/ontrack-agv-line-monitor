@@ -38,9 +38,12 @@ public final class Dispatcher {
      * @param nodePath      AGV 현재 노드 → 출발지 → 도착지 전체 경로(order 의 노드 목록 근거)
      * @param pickupDistanceM AGV 현재 위치에서 출발지까지 거리(ETA 계산 근거)
      * @param cellId        leg 1 이면 선택된 셀, leg 2 는 null
+     * @param offsetsM      nodePath 의 각 노드까지 누적 거리(m). 남은 시간 계산(RemainingTime)에 쓴다
+     * @param pickupIndex   nodePath 에서 출발지 노드의 위치
      */
     public record Assignment(Task task, String agvId, AssignmentReason reason, List<String> nodePath,
-                             double pickupDistanceM, String cellId, double dropDistanceM) {}
+                             double pickupDistanceM, String cellId, double dropDistanceM,
+                             List<Double> offsetsM, int pickupIndex) {}
 
     public static final String NO_IDLE_AGV = "NO_IDLE_AGV";
     public static final String NO_ROUTE = "NO_ROUTE";
@@ -164,7 +167,12 @@ public final class Dispatcher {
                 if (chosenCell != null) {
                     reserved.add(chosenCell);
                 }
-                assignments.add(new Assignment(t, best, reason, path, bestToPickup.lengthM(), chosenCell, toDrop.lengthM()));
+                List<Double> offsets = new ArrayList<>(bestToPickup.offsetsM());
+                for (double d : toDrop.offsetsM().subList(1, toDrop.offsetsM().size())) {
+                    offsets.add(bestToPickup.lengthM() + d);
+                }
+                assignments.add(new Assignment(t, best, reason, path, bestToPickup.lengthM(), chosenCell,
+                        toDrop.lengthM(), offsets, bestToPickup.nodePath().size() - 1));
             } catch (RuntimeException e) { // 이 task 만 대기로 남기고 다음 task 로 간다
                 waiting.add(new Waiting(t.taskId(), INTERNAL_ERROR));
             }

@@ -1,9 +1,11 @@
 <script setup>
 // 차량 이력 (화면 설계서 §4, docs/api/input-history-frontend.md): 작업지시서 목록 → 행을 누르면 상세 타임라인.
 // 목록은 서버가 가진 차량 전부(GET /api/vehicles), 상세는 GET /api/vehicles/{body_no}. 거르기는 받은 목록 안에서만.
+// 내려받기(T3-68): 목록 요약 CSV · 공정별 상세 CSV(거른 차량 × 공정 × 회차) · 상세의 차체별 이력카드 CSV
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { csvName, vehicleCsv } from '@/domain/historyExport'
+import { cardFileName, vehicleCardCsv, vehicleStepsCsv } from '@/domain/vehicleExport'
 import { downloadText } from '@/components/plans/planTemplate'
 import { fetchVehicle, fetchVehicles } from '@/api/plant'
 import { fetchMasterSheets } from '@/api/masterData'
@@ -101,6 +103,11 @@ function close() {
   }
 }
 const exportCsv = () => downloadText(csvName('차량'), vehicleCsv(rows.value))
+const exportSteps = () =>
+  downloadText(csvName('차량공정'), vehicleStepsCsv(rows.value, layout.value))
+const exportCard = () =>
+  detail.value &&
+  downloadText(cardFileName(detail.value.bodyNo), vehicleCardCsv(detail.value, layout.value))
 
 const rows = computed(() => filterVehicles(list.value, filter.value))
 const specs = computed(() => [...new Set(list.value.map((v) => v.spec).filter(Boolean))])
@@ -134,9 +141,20 @@ const stepText = (v) =>
           class="pv-btn"
           :disabled="!rows.length"
           data-test="csv"
+          title="차량 한 대에 한 줄 (요약)"
           @click="exportCsv"
         >
-          CSV 내보내기
+          요약 CSV
+        </button>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="!rows.length"
+          data-test="csv-steps"
+          title="거른 차량의 공정 기록을 차체 × 공정 × 회차 한 줄씩"
+          @click="exportSteps"
+        >
+          공정별 CSV
         </button>
       </header>
 
@@ -233,6 +251,17 @@ const stepText = (v) =>
     </section>
 
     <div v-if="selectedNo" class="hs-detail" data-test="vehicle-detail">
+      <div v-if="card" class="hs-detail-bar">
+        <button
+          type="button"
+          class="pv-btn small"
+          data-test="card-csv"
+          title="이 차체의 공정 기록 전체 (머리 + 공정 표)"
+          @click="exportCard"
+        >
+          이력카드 내려받기 (CSV)
+        </button>
+      </div>
       <VehicleCard v-if="card" :vehicle="card" @close="close" />
       <aside v-else class="ov-panel hs-panel">
         <header class="pv-card-head">

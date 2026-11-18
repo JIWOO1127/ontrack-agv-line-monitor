@@ -158,6 +158,72 @@ python tools/replay/replay.py tools/replay/scenarios/integration.jsonl --hold 30
 - BF 점유는 보내지 않는다. ⑦이 BF 상태를 1초마다 다시 보내서 손으로 보낸 값은 덮어써진다(`--now`가 거부한다).
 - 성공: 곧 `ontrack/v1/fms/assignment`에 그 차의 2구간 배정, `uagv/.../order`가 보이고, AGV가 셀 → Q1로 움직인다.
 
+## 2-A. main의 생산 시뮬레이터 + 정식 OPC UA/DAS 경로 (T3-18)
+
+PR #31이 main에 병합된 뒤의 현재 실행 절차다. 이전 이 절의 직접 MQTT/배속 명령을 대체한다. 생산은 가상 설비 상태를 출력하고 FMS가 배차/목적지/재배정을 판단한다. 실물 PLC/인버터 상태로 가상 코어를 정지시키지 않는다.
+
+```text
+계획·FMS 픽업/배송 → 생산 시뮬레이터 → OPC UA → 설비 DAS → MQTT → OnTrack/FMS
+FMS order/instantActions → AGV 시뮬레이터 → 개별 VDA MQTT state/connection
+실물 PLC/인버터 → DAS → MQTT → OnTrack/FMS (가상 코어로 되먹임 없음)
+```
+
+### 실행 순서
+
+1. 최신 main을 받고 ① 브로커, ② OnTrack, ③ FMS, ④ AGV를 준비한다. ⑤ 화면을 연다.
+2. **⑦ 재생기와 ⑨ 수동 셀 작업은 실행하지 않는다.** 같은 토픽의 발행자가 겹치지 않도록 한다. 이전 실행의 retained 계획/설비 상태와 FMS 메모리 정리는 팀 시험 절차에 맞춰 함께 확인한다.
+3. 저장소 루트에서 생산 OPC UA 서버를 실행한다.
+
+```powershell
+python -m venv .venv-opcua
+.\.venv-opcua\Scripts\python.exe -m pip install -r simulators/requirements.txt -r simulators/requirements-opcua.txt
+$env:PYTHONPATH = 'simulators'
+.\.venv-opcua\Scripts\python.exe -B -m production --output opcua --host localhost --port 1883 --opcua-endpoint opc.tcp://127.0.0.1:4840/ontrack/
+```
+
+venv/설치가준비된 상태이면 설치는 생략한다. 서버 PC/컨테이너가 다르면 endpoint/broker 주소를 실제 환경으로 맞춘다. 정식 OPC UA는 **time-scale=1만 허용**한다. 기존의 옵션 없는 `--time-scale 20` 명령은 현재 기본 opcua 경로에서 오류가 나므로 사용하지 않는다.
+
+4. PM의 설비 DAS를 연결한다. 실제 NodeId/타입/필드는 [출력 명세](../design/simulator-output.md)를 따른다. namespace URI로 index를 찾고 Snapshot 및 사건 RunId/LastSeq/Buffer를 수집한다. 개인 ontrack-test 토픽을 정식 Spring Boot 입력으로 혼용하지 않는다.
+5. DAS가 계약 `ontrack/v1/equip/...`, `line/...`, `vehicle/event`로 정상 발행하는지 확인한 후 ⑥ 계획을 발행한다. 사건 버퍼/커서가 아직 미완성이면 전체 연동 통과로 기록하지 않는다.
+6. BF 도착→FMS 배차→픽업·배송→셀 판정→검사·OUT을 확인한다. 계획/FMS 입력은 MQTT로 받고 생산 출력의 MQTT 발행자는 DAS 하나다.
+
+### 물리 PLC 중복 발행 점검
+
+- 정식 `--output opcua`와 `opcua_preview`는 **S1-PLC1/Q-CV1 상태 노드가 없고**, 생산 MQTT status도 직접 발행하지 않는다.
+- S1-EQ1/EQ2 가상 Snapshot은 별개다. DAS의 실물 state/alarm + 가상 current_body_no 합치기와 단절 정책은 PM 담당이다.
+- **기존 `--output mqtt` 시험 모드는 기준정보 전체 상태를 직접 발행하여 S1-PLC1/Q-CV1/충전기 가짜 IDLE도 포함할 수 있다.** 실물 DAS와 동시에 실행하지 않는다.
+- 기존 ⑦ 재생기도 S1-PLC1 상태를 발행할 수 있다. 실물 시연에서는 위 실행 순서대로 재생기를 끄고, 과거 retained 상태/중복 생산 프로세스도 확인한다.
+- 실물 PLC STOP인데 화면이 IDLE이면 먼저 `ontrack/v1/equip/S1-PLC1/status` 실제 수신값을 확인하고, S1-EQ1/EQ2도 함께 비교한다. 이 값이 STOP인데 화면이 IDLE인 경우와 MQTT부터 IDLE인 경우를 구분한다. 실제 발행자 확인 전 원인을 시뮬레이터로 단정하지 않는다.
+
+### 계획 예정 시각 점검
+
+현재 큐는 priority 내림차순 → planned_start(없음은 뒤) → seq 순으로 정렬한다. 맨 앞 항목이 미래 시각이면 등록을 기다리며 뒤 항목을 건너뛰지 않는다. **건너뛰기 도입은 계획 순서 정책 변경**이다. 시뮬레이터가 임의 재배정하는 방식으로 수정하지 않고 PM/계획 담당과 순서 의미를 합의한 뒤 별도 변경한다. 재현 시 plan_id/seq/priority/planned_start와 서버 시작 시각을 함께 기록한다.
+
+### 가상 시나리오 옵션
+
+| 장면 | 생산 명령에 추가 | 확인 |
+| --- | --- | --- |
+| 가상 S2 고장 | `--fault S2-EQ1@100+0` | S2 FAULT/상태가 DAS를 통해 FMS에 전달되는지 확인. 실제 재배정 결과는 FMS 공동 시험 |
+| 가상 복구 | `--fault S2-EQ1@120+300` | 가상 고장 후 300초 뒤 복구 |
+| 결품/보충 | `--enforce-stock --stock S2:KIT-S2=0 --supply S2:KIT-S2@600+2` | ARRIVE 뒤 START 대기, 재고 보충 후 시작 |
+| NG 재작업 | `--ng-rate 0.3 --seed 7` | 같은 공정 START/END 반복, result/ng_code 보존 |
+
+배속으로 개인 OPC UA 연결만 확인할 때는 별도 `production.opcua_preview`를 사용한다. 이는 가짜 AGV 경로이며 실제 FMS 연동 증거가 아니다. FMS/생산을 재시작해 시험할 때 차량 번호 0001 재사용과 FMS 기억 충돌을 확인한다.
+
+### 확인 항목 (정식 OPC UA/DAS 조합)
+
+| # | 성공 기준 | 결과 |
+| --- | --- | --- |
+| A1 | 계획 등록/STEP의 body_no/spec/plan_id/plan_seq가 DAS 경유 후 유지됨 | NOT_RUN |
+| A2 | BF 도착 후 FMS 1구간 픽업/배송 결과로 지정 셀에 도착 | NOT_RUN |
+| A3 | 셀 END OK 이후 FMS 2구간→Q1 배송 | NOT_RUN |
+| A4 | Q1~Q3 및 OUT END까지 진행 | NOT_RUN |
+| A5 | 설비/라인 상태 변경+1초, retained 정책, S1 실물 필드 합치기 정상 | NOT_RUN |
+| A6 | 사건 누락/중복/배열 순서, 파일 컨텍스트·재접속/gap 확인 | NOT_RUN |
+| A7 | 실물 PLC STOP이 MQTT 및 화면에서 STOP, 가짜 PLC 발행자 없음 | NOT_RUN |
+
+기존 11/16의 MQTT 직접 발행+FMS 시험 결과를 현재 OPC UA/DAS 경로의 결과로 사용하지 않는다. 이번 정리는 문서 갱신이며 위 실제 공동 시험을 실행하지 않았다. 로컬 코어/소켓 결과는 [Stage3-2](T3-18-stage3-2.md)에서 구분한다.
+
 ## 3. 확인 항목
 
 시각은 ⑦ 재생 시작 기준 **추정**이다(이동 시간 = `route_matrix` 빈 차 1.2 m/s, 실은 차 1.0 m/s + 시뮬레이터 정지 5초). 몇 초 어긋나는 것은 정상이다.

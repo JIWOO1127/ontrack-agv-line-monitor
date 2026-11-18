@@ -2,6 +2,7 @@ package com.sfaas3.team3.fms.task.domain;
 
 import com.sfaas3.team3.fms.task.domain.Plan.PlanItem;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -51,6 +52,17 @@ public final class TaskBoard {
     private final List<TaskEvent> events = new ArrayList<>();
     private final Set<Task> touched = new LinkedHashSet<>();
     private long eventSeq = 0;
+    private final long startRevision;
+
+    /**
+     * 시작 시각(밀리초 epoch)을 revision 시작값으로 쓴다. 다음 시작 때는 지난 시간(ms)만큼 더 커서, 이전 실행이 한 task 를
+     * 그 시간(ms)보다 적게 바꿨다면 새 값이 항상 더 크다. 초 단위(epoch초×1000)와 값의 크기는 같지만 같은 초 안의
+     * 재시작도 구별한다. 약 1.8e12 라 DB bigint·JSON 정수·JavaScript 안전 정수(9e15) 안이다.
+     * <b>시스템 시계가 뒤로 가면(NTP 보정 등) 이전 실행보다 작아질 수 있다.</b>
+     */
+    public static long startRevisionAt(Instant at) {
+        return at.toEpochMilli();
+    }
 
     public TaskBoard(Clock clock, String bufferStation, String inspectionStation,
             Function<String, Optional<String>> nodeOfStation) {
@@ -59,6 +71,18 @@ public final class TaskBoard {
 
     public TaskBoard(Clock clock, String bufferStation, String inspectionStation,
             Function<String, Optional<String>> nodeOfStation, Predicate<String> hasCellStage) {
+        this(clock, bufferStation, inspectionStation, nodeOfStation, hasCellStage, 1);
+    }
+
+    /**
+     * 재시작해도 OnTrack 이 같은 task_id 의 새 메시지를 받아 주려면 revision 이 이전 실행의 마지막 값보다 커야 한다
+     * (OnTrack·DB 는 받은 것 이하의 revision 을 버린다). 실제 실행은 {@link #startRevisionAt(Instant)} 값을 넘긴다.
+     *
+     * @param startRevision 모든 task 의 첫 revision(기본 1). 첫 발행은 startRevision+1, 이후 바뀔 때마다 1씩 오른다
+     */
+    public TaskBoard(Clock clock, String bufferStation, String inspectionStation,
+            Function<String, Optional<String>> nodeOfStation, Predicate<String> hasCellStage, long startRevision) {
+        this.startRevision = startRevision;
         this.hasCellStage = hasCellStage;
         this.clock = clock;
         this.bufferStation = bufferStation;
@@ -156,10 +180,10 @@ public final class TaskBoard {
                 boolean cell = hasCellStage.test(it.spec());
                 if (pair == null) {
                     Task l1 = new Task(p.planId(), it.seq(), u, 1, it.spec(), it.priority(), it.plannedStart(),
-                            bufferStation, cell ? null : inspectionStation);
+                            bufferStation, cell ? null : inspectionStation, startRevision);
                     Task[] made = cell
                             ? new Task[] {l1, new Task(p.planId(), it.seq(), u, 2, it.spec(), it.priority(),
-                                    it.plannedStart(), null, inspectionStation)}
+                                    it.plannedStart(), null, inspectionStation, startRevision)}
                             : new Task[] {l1};
                     units.put(uk, made);
                     for (Task t : made) {
@@ -407,6 +431,15 @@ public final class TaskBoard {
         }
         transition(t, TaskStatus.FAILED, "TASK_FAILED", reason);
         return t;
+    }
+
+    /**
+     * 남은 시간(eta_s)만 달라져 같은 task 를 다시 내보내야 할 때 부른다. 상태는 그대로 두고 revision 을 올려서
+     * OnTrack 이 "받은 것 이하의 revision 은 반영하지 않는다"는 규칙으로 이 갱신을 버리지 않게 한다.
+     */
+    public void markEtaChanged(String taskId) {
+        Task t = require(taskId);
+        emit(t, "ETA_UPDATED", t.status(), "eta_s changed");
     }
 
     // ------------------------------------------------------------------ 내부

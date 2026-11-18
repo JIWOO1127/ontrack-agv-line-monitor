@@ -7,6 +7,7 @@ import com.sfaas3.team3.alert.domain.AlertType;
 import com.sfaas3.team3.alert.domain.TargetKind;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.domain.LineState;
 import java.time.Instant;
@@ -77,12 +78,20 @@ public class BasicAlertRules {
         return changed;
     }
 
-    public List<Alert> onAgv(AgvStatus s, Instant now) {
+    /**
+     * AGV 통신 끊김 → COMM_LOST(WARNING). 원인·조치는 끊기기 직전 정보로 한 번 만든다(T3-61, AgvCommLostNotes).
+     * 이미 열려 있으면(확인했어도) 그대로 둔다: 끊긴 뒤 바뀐 FMS 정보로 "직전" 문구를 덮어쓰지 않고, 다시 보내지도 않는다.
+     *
+     * @param task s.orderId()로 찾은 FMS task. 없으면 null
+     */
+    public List<Alert> onAgv(AgvStatus s, FmsTask task, Instant now) {
         List<Alert> changed = new ArrayList<>();
         Alert.Key comm = new Alert.Key(AlertType.COMM_LOST, TargetKind.AGV, s.agvId());
         if (s.commLost()) {
-            add(changed, book.ensureOpen(comm, AlertLevel.WARNING,
-                    List.of(new AlertNote(AlertType.COMM_LOST.name(), s.agvId() + " 신호 없음")), now));
+            if (book.active(comm).isEmpty()) {
+                add(changed, book.ensureOpen(comm, AlertLevel.WARNING, AgvCommLostNotes.causes(s, task),
+                        AgvCommLostNotes.actions(s, task), now));
+            }
         } else {
             add(changed, book.ensureCleared(comm, now));
         }

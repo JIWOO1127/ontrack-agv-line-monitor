@@ -42,12 +42,12 @@ beforeEach(() => {
 })
 
 describe('AdminView', () => {
-  it('기본은 기준정보 탭: 시트 표, 버전 v1, 가짜 모드는 내보내기 꺼짐', async () => {
+  it('기본은 기준정보 탭: 시트 표, 버전 v1, 가짜 모드도 내보내기 켜짐', async () => {
     const { w } = await setup()
     expect(w.find('[data-test="current-version"]').text()).toBe('기준정보 v1')
     expect(w.find('[data-test="sheet-table"]').text()).toContain('AGV-B01')
     expect(w.findAll('[data-test="version-row"]')).toHaveLength(1)
-    expect(w.find('[data-test="export"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="export"]').attributes('disabled')).toBeUndefined()
   })
 
   it('탭을 누르면 주소(?tab=)가 바뀐다', async () => {

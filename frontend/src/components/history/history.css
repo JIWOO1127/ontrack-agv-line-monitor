@@ -82,6 +82,16 @@
   flex: none;
   max-height: calc(100vh - var(--header-h, 48px) - 140px);
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hs-detail > :last-child {
+  min-height: 0;
+}
+/* 상세 위 내려받기 줄 (T3-68) */
+.hs-detail-bar {
+  display: flex;
+  justify-content: flex-end;
 }
 .hs-tbl {
   max-height: calc(100vh - var(--header-h, 48px) - 260px);
