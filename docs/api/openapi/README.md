@@ -18,6 +18,19 @@ FE 화면에 있는데 서버에 아직 없거나 모양이 확정되지 않은 
 
 `x-owner` = 담당·Jira 이슈, `x-fe-code` = 응답을 받는 FE 코드(필드 이름이 바뀌면 여기만 고친다).
 
+## 담당별 요청 (0.1.1)
+
+SwaggerHub 왼쪽 목록도 담당자 태그로 묶었다. 같은 표가 YAML `info.description`에 있다.
+
+| 담당 | 할 일 |
+| --- | --- |
+| 서지우 (PM·기준정보·수집/경보 서버) | 키트 재고 API·토픽, AGV `charging` (T3-64) · 설비 상세 (T3-47) · 설비 이벤트 기간 조회 · 경보 기간 조회 · 권고 확인 응답 확인 · 기준정보 버전 목록, 행 추가·수정 · 감사 로그 action 추가 · **PM: lot 계약 합의, 미정 항목 배정** |
+| 조성원 (부품 lot) | lot 저장 · 차량 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · `GET /api/kit-lots/{lot_no}` |
+| 최승재 (생산 시뮬레이터) | `KIT_SUPPLIED`·`KIT_CONSUMED`에 `lot_no` (공급 1회 = lot 1개, FIFO) |
+| 정예림 (FMS) | KIT_SUPPLY task `load_id` = lot_no · AGV 배정·재배정 사건 |
+| 성재원 (FE) | 감사 로그 화면 연결 · 키트 lot 화면 |
+| 미정 (PM 배정) | 차량 목록 기간·상태·페이지 쿼리 · AGV 이벤트 기간 조회(백엔드) |
+
 ## 11/18 요약
 
 | 상태 | 항목 |
@@ -43,7 +56,7 @@ FE 화면에 있는데 서버에 아직 없거나 모양이 확정되지 않은 
 원본은 이 저장소 파일이다. SwaggerHub(조직 `student-fe3-e57`)는 보여 주고 댓글 받는 곳이다.
 
 1. **처음:** SwaggerHub › Create New › Import and Document API › 이 YAML 파일 선택
-   - 이름 `OnTrack-FE-Requests`, 버전은 `info.version`(지금 `0.1.0`)
+   - 이름 `OnTrack-FE-Requests`, 버전은 `info.version`(지금 `0.1.1`)
    - **Visibility는 Private으로** (팀 내부 문서). 서버 주소·계정·사번은 넣지 않는다
 2. **바뀌면:** 이 파일을 PR로 고치고 `info.version`을 올린 뒤, SwaggerHub에서 새 버전으로 붙여 넣는다
 3. SwaggerHub 댓글로 합의한 내용은 이 파일에 반영(PR)하고 `x-status`를 바꾼다
