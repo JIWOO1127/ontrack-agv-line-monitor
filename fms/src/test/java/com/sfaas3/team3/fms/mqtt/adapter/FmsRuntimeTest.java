@@ -61,6 +61,7 @@ class FmsRuntimeTest {
     @Test
     void mqttPlanToOrderAndFmsTaskThroughTheRealAssembly() throws Exception {
         String run = run();
+        long startedAfter = System.currentTimeMillis();
         FmsRuntime fms = new FmsRuntime(config("fms-rt-" + run, Duration.ofMillis(100)), Clock.systemUTC());
         PahoMessageBus peer = new PahoMessageBus(PahoMessageBus.Config.of(broker.url(), "peer-rt-" + run));
         try {
@@ -82,6 +83,12 @@ class FmsRuntimeTest {
                     + "\",\"ts\":\"2026-11-16T10:00:00+09:00\",\"plan_id\":\"PLAN-RT\",\"version\":1,"
                     + "\"items\":[{\"seq\":1,\"spec\":\"CARGO\",\"qty\":1,\"planned_start\":null,\"priority\":0}]}");
             assertTrue(await(() -> tasks.size() >= 2, 5000), "계획이 fms/task 로 나온다");
+            // 재시작해도 OnTrack 이 받도록 revision 은 시작 시각(밀리초)보다 크게 시작한다
+            for (String t : tasks) {
+                var m = java.util.regex.Pattern.compile("\"revision\":([0-9]+)").matcher(t);
+                assertTrue(m.find(), t);
+                assertTrue(Long.parseLong(m.group(1)) > startedAfter, "revision 이 시작 시각 기반이 아니다: " + t);
+            }
 
             // 차체 AGV 4대가 대기 위치에서 쉬고 있다
             for (String agv : List.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04")) {
