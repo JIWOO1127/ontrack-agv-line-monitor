@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OnTrack FE 요청 API
-  version: 0.1.2
+  version: 0.1.3
   license:
     name: 팀 내부 문서 (sfaas3-team3)
   description: |
@@ -16,13 +16,13 @@ info:
     - 공통: 세션 쿠키 로그인, 변경 요청은 `X-XSRF-TOKEN` 헤더(auth.md). 목록은 `{items, total}`. 시각은 ISO-8601(+09:00). 오류는 `Error`.
     - 키트 lot은 **키팅 1회 공급분 = lot 1개**. 형식 `{kit_code}-{YYMMDD}-{seq3}`(초기 재고 `-000`). 키트 lot ↔ 부품 lot 대응은 범위 밖(창고 시스템).
 
-    ## 담당별 요청 (0.1.2, 11/18)
+    ## 담당별 요청 (0.1.3, 11/18)
     왼쪽 목록은 **담당자별 태그**로 묶었다. HTTP가 아닌 MQTT 변경은 파일 끝 `x-mqtt-requests`.
 
     | 담당 | 할 일 |
     | --- | --- |
     | 서지우 (PM·기준정보·수집/경보 서버) | 설비 상세 `values`·`recent_equip_events` (T3-47) · 설비 이벤트 기간 조회 · 경보 기간 조회 · 권고 확인 응답 확인 · 기준정보 버전 목록, 행 추가·수정 · 감사 로그 action 추가 · **PM: lot 계약(interface.md) 합의, AGV `charging` 포함 여부 결정, 미정 항목 배정** |
-    | 조성원 (키트 재고·부품 lot) | 키트 재고 `GET /api/kit-stocks`·`/topic/kit-stocks` (T3-64, T3-47 위에서 진행) · `KIT_SUPPLIED`·`KIT_CONSUMED`의 `lot_no` 저장 · 차량 상세 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · lot 역추적 `GET /api/kit-lots/{lot_no}` |
+    | 조성원 (키트 재고·부품 lot) | 키트 재고 API·토픽 (T3-64, **#72 머지됨**) · `KIT_SUPPLIED`·`KIT_CONSUMED`의 `lot_no` 저장 · 차량 상세 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · lot 역추적 `GET /api/kit-lots/{lot_no}` |
     | 최승재 (생산 시뮬레이터) | `KIT_SUPPLIED`·`KIT_CONSUMED`에 `lot_no` 넣기 (공급 1회 = lot 1개, 사용은 FIFO) |
     | 정예림 (FMS) | KIT_SUPPLY task `load_id` = lot_no · AGV 배정·재배정 사건 제공 |
     | 성재원 (FE) | 감사 로그 화면 연결 · 키트 lot 화면(차량 카드·이력·CSV) |
@@ -44,14 +44,14 @@ paths:
   /api/kit-stocks:
     get:
       tags: [조성원 · 키트 재고·lot]
-      summary: 셀 키트 재고 목록
+      summary: 셀 키트 재고 목록 (구현됨, #72)
       description: |
         셀·키트마다 한 행(S4는 KIT-S1·S2·S3 세 행). `qty`는 시뮬레이터 `equip/event`의
         `KIT_CONSUMED`·`KIT_SUPPLIED`에 담긴 `stock`을 그대로 쓴다(서버 계산 없음, 음수 가능).
         FE 가짜 모드의 "셀 시작 -1 / 공급 완료 +supply_qty" 계산은 가짜 모드 전용이다.
       operationId: listKitStocks
-      x-status: agreed
-      x-owner: 조성원 (T3-64)
+      x-status: implemented
+      x-owner: 조성원 (T3-64, #72 머지 11/18) — 다음 버전에서 뺌
       x-fe-code: frontend/src/api/plant.js fetchKitStocks, mappers.js mapKitStock
       responses:
         '200':
@@ -158,11 +158,11 @@ paths:
       tags: [서지우 · 백엔드, 조성원 · 키트 재고·lot]
       summary: 설비 상세 — values·recent_equip_events (+ lot_no 요청)
       description: |
-        `values`·`values_ts`·`recent_equip_events`는 T3-47(#61)에서 합의·구현 중.
+        `values`·`values_ts`·`recent_equip_events`는 T3-47(#61)로 main에 들어감(11/18).
         여기서는 **`recent_equip_events[].lot_no` 추가만 새로 요청**한다(`KIT_CONSUMED`·`KIT_SUPPLIED`에서, 그 밖은 `null`).
       operationId: getEquipment
-      x-status: agreed
-      x-owner: 서지우 (T3-47 #61, values·recent_equip_events), 조성원 (lot_no 추가, requested)
+      x-status: implemented
+      x-owner: 서지우 (T3-47, #61 머지 11/18, values·recent_equip_events), 조성원 (lot_no 추가만 requested)
       x-fe-code: frontend/src/api/mappers.js mapEquipment, components/cards/EquipmentCard.vue
       parameters:
         - name: equip_id
