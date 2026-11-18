@@ -17,8 +17,8 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * JDBC 저장소(master_data_version)가 메모리 저장소와 같은 버전 적용 계약을 지키는지. 사람 리뷰 전 변경안
- * docs/design/master-data-version-schema.sql을 일회용 PostgreSQL schema에 직접 실행해 쓴다(AGENTS.md §10).
+ * JDBC 저장소(master_data_version)가 메모리 저장소와 같은 버전 적용 계약을 지키는지. 마이그레이션 V7을
+ * 일회용 PostgreSQL schema에 직접 실행해 쓴다(MasterDataTestDb).
  * T3_IT_DB_URL이 있을 때만 실행한다. 동시성·재시작·커밋 후 알림은 MasterDataVersionPostgresIntegrationTest.
  */
 @EnabledIfEnvironmentVariable(named = "T3_IT_DB_URL", matches = ".+")
