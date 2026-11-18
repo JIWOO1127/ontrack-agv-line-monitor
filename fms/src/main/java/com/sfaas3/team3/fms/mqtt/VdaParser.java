@@ -37,7 +37,21 @@ public final class VdaParser {
         boolean paused = n.path("paused").asBoolean(false);
         boolean loaded = n.path("loads").isArray() && !n.path("loads").isEmpty();
         return new AgvReport(agvId, orderId, lastNode, driving, battery, errors, finished,
-                actionResults(n), paused, loaded, routeEmpty);
+                actionResults(n), paused, loaded, routeEmpty, pendingNodes(n));
+    }
+
+    /** nodeStates 에 남은 노드 ID(순서대로). */
+    private static List<String> pendingNodes(JsonNode n) {
+        List<String> out = new ArrayList<>();
+        if (n.path("nodeStates").isArray()) {
+            for (JsonNode ns : n.path("nodeStates")) {
+                String id = blankToNull(ns.path("nodeId").asString(null));
+                if (id != null) {
+                    out.add(id);
+                }
+            }
+        }
+        return out;
     }
 
     public static ConnectionState parseConnection(String json) {

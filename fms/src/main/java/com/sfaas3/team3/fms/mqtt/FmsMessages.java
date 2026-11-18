@@ -124,10 +124,12 @@ public final class FmsMessages {
         o.put("ts", TS_KST.format(clock.instant()));
         o.put("task_id", a.task().taskId());
         o.put("agv_id", a.agvId());
-        o.putNull("prev_agv_id");
+        String prev = a.reason().name().equals("REASSIGN_AGV_LOST") ? a.task().prevAgvId() : null;
+        o.put("prev_agv_id", prev);
         o.put("reason", a.reason().name());
         o.put("detail", a.reason().name().equals("NEAREST")
-                ? "가장 가까운 쉬는 AGV (" + a.pickupDistanceM() + " m)" : null);
+                ? "가장 가까운 쉬는 AGV (" + a.pickupDistanceM() + " m)"
+                : prev != null ? prev + " 통신 끊김, 마지막 state 기준 재배정 대기 뒤 다른 AGV 로 재배정" : null);
         o.put("pickup_distance_m", a.pickupDistanceM());
         o.put("cell", a.cellId());
         var path = o.putArray("node_path");

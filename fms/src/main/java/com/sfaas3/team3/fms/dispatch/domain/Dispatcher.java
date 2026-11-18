@@ -15,6 +15,7 @@ import com.sfaas3.team3.fms.route.domain.RouteException;
 import com.sfaas3.team3.fms.route.domain.RouteFinder;
 import com.sfaas3.team3.fms.task.domain.Task;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import com.sfaas3.team3.fms.task.domain.TaskStatus;
 import com.sfaas3.team3.fms.task.domain.TaskType;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -83,7 +84,9 @@ public final class Dispatcher {
         Set<String> busy = new HashSet<>(board.busyAgvs());
         Set<String> reserved = new HashSet<>(board.reservedCells());
 
-        for (Task t : board.readyTasks()) {
+        List<Task> queue = new ArrayList<>(board.reassignableTasks()); // 끊긴 AGV 의 task 를 먼저
+        queue.addAll(board.readyTasks());
+        for (Task t : queue) {
             try {
                 // 키트 공급은 부품 AGV 만, 차체 운반은 차체 AGV 만 맡는다(섞지 않는다)
                 AgvType wantedAgv = t.type() == TaskType.KIT_SUPPLY ? AgvType.PARTS : AgvType.BODY;
@@ -93,9 +96,10 @@ public final class Dispatcher {
                     continue;
                 }
                 String destination = t.destination();
-                AssignmentReason reason = AssignmentReason.NEAREST;
+                boolean lostReassign = t.status() == TaskStatus.BLOCKED;
+                AssignmentReason reason = lostReassign ? AssignmentReason.REASSIGN_AGV_LOST : AssignmentReason.NEAREST;
                 String chosenCell = null;
-                if (t.leg() == 1 && destination == null) {
+                if (t.leg() == 1 && destination == null && !lostReassign) {
                     SpecRule rule = md.specs().get(t.spec());
                     if (rule == null) {
                         waiting.add(new Waiting(t.taskId(), UNKNOWN_SPEC));
@@ -129,7 +133,8 @@ public final class Dispatcher {
                 boolean sawIdle = false;
                 boolean sawUnknownNode = false;
                 for (AgvProfile profile : md.agvs().values()) {
-                    if (profile.type() != wantedAgv || busy.contains(profile.agvId())) {
+                    if (profile.type() != wantedAgv || busy.contains(profile.agvId())
+                            || fleet.isQuarantined(profile.agvId())) {
                         continue;
                     }
                     Optional<AgvSnapshot> snap = fleet.snapshot(profile.agvId());

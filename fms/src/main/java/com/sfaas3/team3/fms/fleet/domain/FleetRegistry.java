@@ -33,12 +33,21 @@ public final class FleetRegistry {
      * @param paused        state.paused
      * @param loaded        state.loads 가 비어 있지 않음
      * @param routeEmpty    nodeStates·edgeStates 가 모두 비어 있음
+     * @param pendingNodes  nodeStates 에 남은 노드 ID(순서대로). 모르면 빈 목록
      */
     public record AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
                             int errorCount, boolean orderFinished, List<ActionResult> actions, boolean paused,
-                            boolean loaded, boolean routeEmpty) {
+                            boolean loaded, boolean routeEmpty, List<String> pendingNodes) {
         public AgvReport {
             actions = actions == null ? List.of() : List.copyOf(actions);
+            pendingNodes = pendingNodes == null ? List.of() : List.copyOf(pendingNodes);
+        }
+
+        public AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
+                         int errorCount, boolean orderFinished, List<ActionResult> actions, boolean paused,
+                         boolean loaded, boolean routeEmpty) {
+            this(agvId, orderId, lastNodeId, driving, batteryPct, errorCount, orderFinished, actions, paused,
+                    loaded, routeEmpty, List.of());
         }
 
         /** instantActions 정보가 없는 보고(시험·단순 보고용). */
@@ -68,11 +77,20 @@ public final class FleetRegistry {
 
     private final Clock clock;
     private final Duration commLost;
+    private final Duration reassignWait;
     private final Map<String, Entry> agvs = new LinkedHashMap<>();
+    /** 다른 AGV 에 task 를 넘긴 뒤 돌아온 AGV: 정리(취소 FINISHED 등)가 끝날 때까지 배차 후보가 아니다. */
+    private final java.util.Set<String> quarantined = new java.util.HashSet<>();
 
     public FleetRegistry(Clock clock, Duration commLost, Collection<String> agvIds) {
+        this(clock, commLost, Duration.ofSeconds(10), agvIds);
+    }
+
+    /** @param reassignWait 끊김 판정 뒤 재배정까지 더 기다리는 시간(마지막 state 기준 commLost + reassignWait) */
+    public FleetRegistry(Clock clock, Duration commLost, Duration reassignWait, Collection<String> agvIds) {
         this.clock = clock;
         this.commLost = commLost;
+        this.reassignWait = reassignWait;
         for (String id : agvIds) {
             agvs.put(id, new Entry());
         }
@@ -106,6 +124,33 @@ public final class FleetRegistry {
             return Link.NEVER_SEEN;
         }
         return Duration.between(e.lastSeen, clock.instant()).compareTo(commLost) > 0 ? Link.LOST : Link.ONLINE;
+    }
+
+    /** 마지막으로 받은 state 보고(없으면 empty). */
+    public Optional<AgvReport> lastReport(String agvId) {
+        Entry e = agvs.get(agvId);
+        return e == null ? Optional.empty() : Optional.ofNullable(e.last);
+    }
+
+    /** 끊긴 상태이고 마지막 state 로부터 commLost + reassignWait 가 지났으면 true(15초 뒤). */
+    public boolean reassignDue(String agvId) {
+        Entry e = agvs.get(agvId);
+        if (e == null || e.lastSeen == null || linkOf(e) != Link.LOST) {
+            return false;
+        }
+        return Duration.between(e.lastSeen, clock.instant()).compareTo(commLost.plus(reassignWait)) >= 0;
+    }
+
+    public void quarantine(String agvId) {
+        quarantined.add(agvId);
+    }
+
+    public void release(String agvId) {
+        quarantined.remove(agvId);
+    }
+
+    public boolean isQuarantined(String agvId) {
+        return quarantined.contains(agvId);
     }
 
     public Optional<AgvSnapshot> snapshot(String agvId) {
