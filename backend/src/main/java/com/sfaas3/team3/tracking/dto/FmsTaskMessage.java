@@ -25,5 +25,5 @@ public record FmsTaskMessage(
         String agvId,
         Integer etaS,
         String blockCause,
-        Integer revision) implements IncomingMessage { // task마다 바뀐 횟수라 int로 충분하다
+        Long revision) implements IncomingMessage { // FMS가 시작 시각(밀리초)에서 시작해 13자리가 된다(#60). int로는 못 담는다
 }
