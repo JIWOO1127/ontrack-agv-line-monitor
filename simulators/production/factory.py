@@ -152,9 +152,17 @@ class Factory:
         return True
 
     def supply_kit(self, zone, kit_code, qty):
-        """부품 AGV 가 키트를 가져왔다(FMS 에는 아직 공급 작업이 없어 시험에서 직접 넣는다)."""
-        self.stock[(zone, kit_code)] = self.stock.get((zone, kit_code), 0) + int(qty)
+        """배송 완료/시연 공급. 배송량은 그대로 반영하며 공급량 결정은 FMS 책임."""
+        if (not isinstance(zone, str) or not isinstance(kit_code, str)
+                or (zone, kit_code) not in self.m.initial_stock or type(qty) is not int or qty <= 0):
+            raise ValueError('기준정보의 셀/키트 조합과 양의 정수 수량이 필요하다')
         equip = next((e for e, mat in self.equipment_by_zone.get(zone, []) if mat), None)
+        if not equip:
+            raise ValueError('키트를 사용하는 가상 설비가 없다')
+        supplied_stock = self.stock.get((zone, kit_code), 0) + qty
+        if not -(2**31) <= supplied_stock < 2**31:
+            raise ValueError('보충 후 재고가 OPC UA Int32 범위를 벗어난다')
+        self.stock[(zone, kit_code)] = supplied_stock
         if equip:  # 재고가 늘어나는 쪽도 알린다(KIT_CONSUMED 만 있으면 화면 재고가 줄기만 한다)
             self.events.append(EquipEvent(self.now, equip, "KIT_SUPPLIED", kit_code=kit_code, qty=int(qty),
                                           stock=self.stock[(zone, kit_code)]))

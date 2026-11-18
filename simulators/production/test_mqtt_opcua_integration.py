@@ -84,6 +84,12 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     await asyncio.to_thread(info.wait_for_publish, 3)
                 async with Client(endpoint) as client:
                     idx = await client.get_namespace_index(NAMESPACE_URI)
+                    # FMS #86 필드 형식을 실제 MQTT로 전송하고 OPC UA 사건까지 확인한다.
+                    supply = {'task_id':'SUP-S2-KIT-S2-1', 'type':'KIT_SUPPLY', 'status':'COMPLETED',
+                              'to_station':'ST-S2-S', 'kit_code':'KIT-S2', 'qty':1,
+                              'body_no':None, 'plan_id':None, 'plan_seq':None, 'leg':None, 'revision':7}
+                    await publish(FMS_TASK_TOPIC, supply)
+                    await publish(FMS_TASK_TOPIC, {**supply, 'msg_id':'duplicate', 'revision':8})
                     await publish(PLAN_TOPIC, {"plan_id":"SMOKE", "version":1,
                                   "items":[{"seq":1,"spec":"PASSENGER","qty":1,"priority":0,"planned_start":None}]})
                     batch = None
@@ -121,6 +127,11 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.fail("실물 STOP/FAULT와 독립적으로 가상 S1 공정이 완료되어야 한다")
                     state = await read_equipment(client, idx, "S1-EQ1")
+                    supplied = [e['body'] for e in final['events'] if e['body'].get('event_type') == 'KIT_SUPPLIED']
+                    self.assertEqual(1, len(supplied))
+                    self.assertEqual(('S2-EQ1','KIT-S2',1,7),
+                                     tuple(supplied[0][k] for k in ['equip_id','kit_code','qty','stock']))
+                    self.assertEqual(7, factory.stock['S2','KIT-S2'])
                     self.assertEqual(body, state["current_body_no"])
                     self.assertEqual("IDLE", state["state"])
                     self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC}, set(transport.subscriptions))

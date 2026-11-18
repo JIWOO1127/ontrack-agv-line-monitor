@@ -62,7 +62,7 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
   - `agv_delivered(body_no, zone)`: 셀(CHASSIS 는 Q1)에 내림 → 그 공정이 `ARRIVE`·`START`.
   - 셀 판정이 OK 로 끝난 차는 AGV 가 실어 갈 때까지 셀에 그대로 있다.
   - 내릴 공정(Q1 등)이 이미 차 있으면 거절하지 않고 **입구에서 기다렸다가 자리가 나면 들어간다.** FMS 는 다음 공정의 점유를 모른 채 셀 판정 OK 만으로 두 번째 구간을 내보내므로, 두 번째 구간이 겹치면 실제로 생기는 일이다(FMS·실제 AGV 통합 시험에서 발견). 이때 AGV 는 FMS 에 이미 `COMPLETED` 로 보고된 뒤라 쉬는 것으로 보이지만, 현실에서는 내려놓을 때까지 대기해야 한다 → FMS 에 "다음 공정 가득" 입력이 없는 한계로 남긴다.
-- **키트**: 셀 시작 때 `per_vehicle` 개를 쓰고 `equip/{장비}/event` `KIT_CONSUMED` 를 낸다. 기본은 **재고가 0 이어도 멈추지 않는다**(부품 AGV 공급이 FMS 쪽에 아직 없다).
+- **키트**: 셀 시작 때 per_vehicle 개를 쓰고 KIT_CONSUMED를 낸다. KIT_SUPPLY COMPLETED의 to_station·kit_code·qty를 검증해 재고를 늘리고 KIT_SUPPLIED를 낸다. 별도 활성화 옵션은 없다. 기본은 재고가 0이어도 멈추지 않으며 결품 대기는 --enforce-stock을 사용한다. [실제 FMS 필드·멱등 처리](../../docs/design/kit-supply.md)를 따른다.
 - **결품(`--enforce-stock`)**: 켜면 재고가 없는 셀은 `ARRIVE` 만 하고 `START` 하지 못한 채 키트가 공급될 때까지 기다린다(NG 재작업은 키트를 다시 쓰지 않는다). 공급은 `--supply S2:KIT-S2@600+5` 처럼 시연 옵션으로 한다. 처음 재고는 `--stock S2:KIT-S2=0`. S4 의 패신저·WAV 는 기준정보상 재고 0 으로 시작하므로 공급이 없으면 계속 기다린다.
 - **고장(`--fault S2-EQ1@120+300`)**: 설비가 `FAULT` 가 되면 `equip/{장비}/event` `FAULT`(`alarm_code`)와 `equip/{장비}/status` `FAULT` 가 나가고, 그 공정은 복구될 때까지 작업 시간이 멈췄다가 남은 시간만큼 이어진다(`RECOVER` 이벤트). 메인 라인(M1~M5) 고장은 `line/{구역}/status` 를 `STOP`(사유 "설비")으로 낸다. FMS 는 셀 장비 ID 앞부분(`S2-EQ1` → S2)으로 셀을 알아, 고장 난 기본 셀 대신 넘침 셀로 돌린다(`REASSIGN_CELL_FAULT`).
 - **라인 상태**: `line/{구역}/status` 는 BF(점유 칸 수)와 M1~M5 를 낸다.
@@ -90,7 +90,7 @@ python -m unittest discover -s . -v                        # 시험 (저장소 �
 | OPC UA 서버/runner | Stage3 구현. T3-41 v2 Snapshot/사건 배열을 제공. 실제 Node-RED 공동 시험은 대기 |
 | `plan/released`·`fms/task` 구독 | 됨. `TO_DROPOFF`(실음)·`COMPLETED`(내림)로 위 두 호출을 한다(plan §6.2 A안). `interface.md` §2 구독자 표에 "생산 시뮬레이터" 를 더하는 PR 이 필요하다 |
 | NG·고장 확률 값 | 기준정보에 값이 없다. NG 는 `--ng-rate`, 고장은 `--fault` 예약으로만(확률로 자동 고장은 없다) |
-| 키트 공급 | FMS 에 부품 공급 작업(S07)이 없어 `--supply` 로만 한다 |
+| 키트 공급 | KIT_SUPPLY COMPLETED 수신 보충 및 기존 --supply 지원. FMS #86의 작업 생성·배정과 실제 프로세스 공동 시험은 별도 |
 | `KIT_CONSUMED`·`FAULT`·`RECOVER` 필드 | 계약에 필드가 없어 `KIT_CONSUMED` 는 `body_no`, `kit_code`, `stock`, `FAULT` 는 `alarm_code`(값은 임시로 `EQ_FAULT`)를 추가 필드로 넣었다. 고장 시 `line/{M구역}/status STOP` 도 계약에 없다. 확정 필요 |
 
 

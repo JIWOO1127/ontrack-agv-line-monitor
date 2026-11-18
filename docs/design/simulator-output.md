@@ -130,6 +130,8 @@ STEP 본문: `event_type=STEP`, `body_no`, `step_id`, `phase`, `result`, `ng_cod
 | KIT_SUPPLIED | equip_id, event_type, kit_code, qty, stock |
 | FAULT / RECOVER | equip_id, event_type, alarm_code |
 
+KIT_SUPPLIED는 --supply 시연 공급 또는 KIT_SUPPLY COMPLETED 수신 성공 때 발생한다. task의 to_station을 셀로 매핑하고 kit_code/qty를 검증하며, 같은 task_id/COMPLETED는 한 번만 반영한다. [확인된 FMS 필드·재고 정책](kit-supply.md)을 따른다. 사건 형식과 Events.Buffer → DAS 경로는 유지한다.
+
 DAS가 MQTT 발행 때 msg_id와 ts를 구성한다. 사건 msg_id는 UUIDv5(UUID(RunId), str(seq))로 안정적으로 생성한다. 파일 컨텍스트 커서/중복 제거/재접속 복구는 DAS 책임이다. 버퍼 초과는 gap으로 검출하며 무손실 영속 복구를 보장하지 않는다.
 
 ## 7. 서버 생존·선택 점검 값과 MQTT 발행 여부

@@ -57,6 +57,9 @@ class ProductionNode:
         if not isinstance(task_id, str) or not task_id or not isinstance(status, str):
             self.ignored.append((FMS_TASK_TOPIC, "문자열 task_id/status가 필요하다"))
             return
+        if data.get('type') == 'KIT_SUPPLY':
+            self._on_kit_supply(data, task_id, status)
+            return
         if data.get("type") not in (None, "BODY_TRANSFER") or status not in {"TO_DROPOFF", "COMPLETED"}:
             return
         if not isinstance(body, str) or not body:
@@ -86,6 +89,26 @@ class ProductionNode:
             self.seen_task_status.add(key)
         else:
             self.ignored.append((FMS_TASK_TOPIC, f"{body} leg {leg} {status}를 받을 수 없다"))
+
+    def _on_kit_supply(self, data, task_id, status):
+        """FMS #86: 완료한 실제 배송량을 반영. 수량 결정/상한 배차 정책은 FMS 책임."""
+        key = (task_id, status)
+        if status != 'COMPLETED' or key in self.seen_task_status:
+            return
+        try:
+            station_id, kit, qty = data.get('to_station'), data.get('kit_code'), data.get('qty')
+            station = self.f.m.stations.get(station_id) if isinstance(station_id, str) else None
+            if not station or station.station_type != '키트 하역' or station.agv_kind != '부품':
+                raise ValueError('to_station은 기준정보의 부품 AGV 키트 하역 station이어야 한다')
+            if not isinstance(kit, str) or (station.zone_id, kit) not in self.f.m.initial_stock:
+                raise ValueError('대상 셀/kit_code 조합이 재고 기준정보에 없다')
+            if type(qty) is not int or not 1 <= qty <= 2**31-1:
+                raise ValueError('qty는 1~2147483647 정수여야 한다')
+            self.f.supply_kit(station.zone_id, kit, qty)
+        except (ValueError, TypeError, KeyError) as exc:
+            self.ignored.append((FMS_TASK_TOPIC, f'KIT_SUPPLY 보류: {exc}'))
+            return
+        self.seen_task_status.add(key)
 
     def advance(self, dt_sim, dt_wall):
         """단일 owner에서 가상 코어 tick·사건 drain. 실물 상태 판단·운송 정책을 수행하지 않는다."""
