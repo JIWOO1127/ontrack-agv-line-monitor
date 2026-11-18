@@ -24,9 +24,30 @@ public final class FleetRegistry {
     /** VDA 5050 connection 의 connectionState. */
     public enum ConnectionState { ONLINE, OFFLINE, CONNECTIONBROKEN }
 
-    /** @param orderFinished order 의 남은 노드/간선이 없음 */
+    /** state.actionStates 의 한 줄. {@code errorType} 는 FAILED 일 때 이 actionId 를 가리키는 errors 의 errorType(없으면 null). */
+    public record ActionResult(String actionId, String actionType, String status, String errorType) {}
+
+    /**
+     * @param orderFinished order 의 남은 노드/간선이 없고 order 의 액션이 모두 끝남(instantActions 결과는 보지 않는다)
+     * @param actions       state.actionStates (instantActions 결과 포함)
+     * @param paused        state.paused
+     * @param loaded        state.loads 가 비어 있지 않음
+     * @param routeEmpty    nodeStates·edgeStates 가 모두 비어 있음
+     */
     public record AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
-                            int errorCount, boolean orderFinished) {}
+                            int errorCount, boolean orderFinished, List<ActionResult> actions, boolean paused,
+                            boolean loaded, boolean routeEmpty) {
+        public AgvReport {
+            actions = actions == null ? List.of() : List.copyOf(actions);
+        }
+
+        /** instantActions 정보가 없는 보고(시험·단순 보고용). */
+        public AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
+                         int errorCount, boolean orderFinished) {
+            this(agvId, orderId, lastNodeId, driving, batteryPct, errorCount, orderFinished, List.of(), false,
+                    false, orderFinished);
+        }
+    }
 
     public record AgvSnapshot(String agvId, Link link, String lastNodeId, boolean driving, Double batteryPct,
                               int errorCount, String orderId, boolean orderFinished, Instant lastSeen) {

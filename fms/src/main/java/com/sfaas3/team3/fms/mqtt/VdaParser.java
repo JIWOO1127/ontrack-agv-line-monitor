@@ -3,6 +3,10 @@ package com.sfaas3.team3.fms.mqtt;
 import com.sfaas3.team3.fms.common.JsonSupport;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.AgvReport;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ConnectionState;
+import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ActionResult;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -11,6 +15,9 @@ import tools.jackson.databind.JsonNode;
  * nodeStates, edgeStates, actionStates / connection 의 connectionState.
  */
 public final class VdaParser {
+    /** FMS 가 instantActions 로 보내는 종류. 이 결과는 order 작업 완료 판정에 쓰지 않는다. */
+    private static final Set<String> INSTANT_TYPES = Set.of("startPause", "stopPause", "cancelOrder");
+
     private VdaParser() {}
 
     /**
@@ -25,9 +32,12 @@ public final class VdaParser {
         JsonNode charge = n.path("batteryState").path("batteryCharge");
         Double battery = charge.isNumber() ? charge.asDouble() : null;
         int errors = n.path("errors").isArray() ? n.path("errors").size() : 0;
-        boolean finished = orderId != null && isEmpty(n, "nodeStates") && isEmpty(n, "edgeStates")
-                && allFinished(n.path("actionStates"));
-        return new AgvReport(agvId, orderId, lastNode, driving, battery, errors, finished);
+        boolean routeEmpty = isEmpty(n, "nodeStates") && isEmpty(n, "edgeStates");
+        boolean finished = orderId != null && routeEmpty && allFinished(n.path("actionStates"));
+        boolean paused = n.path("paused").asBoolean(false);
+        boolean loaded = n.path("loads").isArray() && !n.path("loads").isEmpty();
+        return new AgvReport(agvId, orderId, lastNode, driving, battery, errors, finished,
+                actionResults(n), paused, loaded, routeEmpty);
     }
 
     public static ConnectionState parseConnection(String json) {
@@ -48,11 +58,48 @@ public final class VdaParser {
         return v == null || v.isNull() || (v.isArray() && v.isEmpty());
     }
 
+    /** actionStates 를 읽는다. 실패한 줄에는 errors 의 errorReferences 로 이어진 errorType 을 붙인다. */
+    private static List<ActionResult> actionResults(JsonNode n) {
+        List<ActionResult> out = new ArrayList<>();
+        JsonNode actions = n.path("actionStates");
+        if (!actions.isArray()) {
+            return out;
+        }
+        for (JsonNode a : actions) {
+            String id = blankToNull(a.path("actionId").asString(null));
+            if (id == null) {
+                continue;
+            }
+            out.add(new ActionResult(id, a.path("actionType").asString(""), a.path("actionStatus").asString(""),
+                    errorTypeOf(n.path("errors"), id)));
+        }
+        return out;
+    }
+
+    private static String errorTypeOf(JsonNode errors, String actionId) {
+        if (!errors.isArray()) {
+            return null;
+        }
+        for (JsonNode e : errors) {
+            for (JsonNode ref : e.path("errorReferences")) {
+                if ("actionId".equals(ref.path("referenceKey").asString())
+                        && actionId.equals(ref.path("referenceValue").asString())) {
+                    return blankToNull(e.path("errorType").asString(null));
+                }
+            }
+        }
+        return null;
+    }
+
+    /** order 의 액션이 모두 끝났는가. instantActions(정지·재개·취소) 결과 줄은 건너뛴다. */
     private static boolean allFinished(JsonNode actionStates) {
         if (!actionStates.isArray()) {
             return true;
         }
         for (JsonNode a : actionStates) {
+            if (INSTANT_TYPES.contains(a.path("actionType").asString(""))) {
+                continue;
+            }
             if (!"FINISHED".equals(a.path("actionStatus").asString())) {
                 return false;
             }
