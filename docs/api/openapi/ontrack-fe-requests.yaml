@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OnTrack FE 요청 API
-  version: 0.1.1
+  version: 0.1.2
   license:
     name: 팀 내부 문서 (sfaas3-team3)
   description: |
@@ -16,25 +16,25 @@ info:
     - 공통: 세션 쿠키 로그인, 변경 요청은 `X-XSRF-TOKEN` 헤더(auth.md). 목록은 `{items, total}`. 시각은 ISO-8601(+09:00). 오류는 `Error`.
     - 키트 lot은 **키팅 1회 공급분 = lot 1개**. 형식 `{kit_code}-{YYMMDD}-{seq3}`(초기 재고 `-000`). 키트 lot ↔ 부품 lot 대응은 범위 밖(창고 시스템).
 
-    ## 담당별 요청 (0.1.1, 11/18)
+    ## 담당별 요청 (0.1.2, 11/18)
     왼쪽 목록은 **담당자별 태그**로 묶었다. HTTP가 아닌 MQTT 변경은 파일 끝 `x-mqtt-requests`.
 
     | 담당 | 할 일 |
     | --- | --- |
-    | 서지우 (PM·기준정보·수집/경보 서버) | 키트 재고 `GET /api/kit-stocks`·`/topic/kit-stocks`, AGV `charging` (T3-64) · 설비 상세 `values`·`recent_equip_events` (T3-47) · 설비 이벤트 기간 조회 · 경보 기간 조회 · 권고 확인 응답 확인 · 기준정보 버전 목록, 행 추가·수정 · 감사 로그 action 추가 · **PM: lot 계약(interface.md) 합의, 미정 항목 배정** |
-    | 조성원 (부품 lot) | `KIT_SUPPLIED`·`KIT_CONSUMED`의 `lot_no` 저장 · 차량 상세 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · lot 역추적 `GET /api/kit-lots/{lot_no}` |
+    | 서지우 (PM·기준정보·수집/경보 서버) | 설비 상세 `values`·`recent_equip_events` (T3-47) · 설비 이벤트 기간 조회 · 경보 기간 조회 · 권고 확인 응답 확인 · 기준정보 버전 목록, 행 추가·수정 · 감사 로그 action 추가 · **PM: lot 계약(interface.md) 합의, AGV `charging` 포함 여부 결정, 미정 항목 배정** |
+    | 조성원 (키트 재고·부품 lot) | 키트 재고 `GET /api/kit-stocks`·`/topic/kit-stocks` (T3-64, T3-47 위에서 진행) · `KIT_SUPPLIED`·`KIT_CONSUMED`의 `lot_no` 저장 · 차량 상세 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · lot 역추적 `GET /api/kit-lots/{lot_no}` |
     | 최승재 (생산 시뮬레이터) | `KIT_SUPPLIED`·`KIT_CONSUMED`에 `lot_no` 넣기 (공급 1회 = lot 1개, 사용은 FIFO) |
     | 정예림 (FMS) | KIT_SUPPLY task `load_id` = lot_no · AGV 배정·재배정 사건 제공 |
     | 성재원 (FE) | 감사 로그 화면 연결 · 키트 lot 화면(차량 카드·이력·CSV) |
-    | 미정 (PM 배정) | 차량 목록 기간·상태·페이지 쿼리 · AGV 이벤트 기간 조회(백엔드) |
+    | 미정 (PM 배정) | AGV `charging` (T3-64 포함 여부 결정 대기) · 차량 목록 기간·상태·페이지 쿼리 · AGV 이벤트 기간 조회(백엔드) |
 servers:
   - url: /
     description: 같은 주소(origin). 개발 vite, 배포 nginx가 /api를 백엔드로 넘긴다
 tags:
   - name: 서지우 · 백엔드
-    description: 서지우 — PM·기준정보·수집/경보 서버 (T3-64 키트 재고·charging, T3-47 설비, M9 경보, T3-24 후속 기준정보)
-  - name: 조성원 · 키트 lot
-    description: 조성원 — 부품(키트) lot 저장·차량 조립 이력·역추적. 시뮬레이터 lot_no는 최승재, FMS load_id는 정예림 (x-mqtt-requests)
+    description: 서지우 — PM·기준정보·수집/경보 서버 (T3-47 설비, M9 경보, T3-24 후속 기준정보)
+  - name: 조성원 · 키트 재고·lot
+    description: 조성원 — 셀 키트 재고(T3-64)·부품(키트) lot 저장·차량 조립 이력·역추적. 시뮬레이터 lot_no는 최승재, FMS load_id는 정예림 (x-mqtt-requests)
   - name: 성재원 · FE
     description: 성재원 — 서버는 있고 FE 연결만 남은 것
   - name: 담당 미정 (PM 배정)
@@ -43,7 +43,7 @@ tags:
 paths:
   /api/kit-stocks:
     get:
-      tags: [서지우 · 백엔드]
+      tags: [조성원 · 키트 재고·lot]
       summary: 셀 키트 재고 목록
       description: |
         셀·키트마다 한 행(S4는 KIT-S1·S2·S3 세 행). `qty`는 시뮬레이터 `equip/event`의
@@ -51,7 +51,7 @@ paths:
         FE 가짜 모드의 "셀 시작 -1 / 공급 완료 +supply_qty" 계산은 가짜 모드 전용이다.
       operationId: listKitStocks
       x-status: agreed
-      x-owner: 서지우 (T3-64)
+      x-owner: 조성원 (T3-64)
       x-fe-code: frontend/src/api/plant.js fetchKitStocks, mappers.js mapKitStock
       responses:
         '200':
@@ -68,7 +68,7 @@ paths:
 
   /api/kit-lots/{lot_no}:
     get:
-      tags: [조성원 · 키트 lot]
+      tags: [조성원 · 키트 재고·lot]
       summary: lot 하나 역추적 (이 lot을 쓴 차량)
       description: |
         품질 문제가 생긴 lot을 쓴 차량을 찾는다. 공급(`KIT_SUPPLIED`)과 사용(`KIT_CONSUMED`) 이벤트의 `lot_no`로 만든다.
@@ -92,7 +92,7 @@ paths:
 
   /api/vehicles/{body_no}:
     get:
-      tags: [조성원 · 키트 lot]
+      tags: [조성원 · 키트 재고·lot]
       summary: 차량 상세 — 셀 공정에 키트 lot 추가 (기존 API 필드 추가)
       description: |
         tracking.md 차량 상세 `steps[]`에 **`kit_lots`** 를 더한다. 그 공정에서 이 차에 쓴 키트 lot.
@@ -124,15 +124,15 @@ paths:
 
   /api/agvs:
     get:
-      tags: [서지우 · 백엔드]
+      tags: [담당 미정 (PM 배정)]
       summary: AGV 목록 — `charging` 추가 (기존 API 필드 추가)
       description: |
         시뮬레이터 VDA 5050 `batteryState.charging`을 받은 그대로 `charging`으로 전달. 모르면 `null`.
         `/topic/agvs` 본문과 `GET /api/agvs/{agv_id}`도 같다. 나머지 필드는 tracking.md 그대로.
         값이 오기 전 FE는 "충전 자리에 서서 달리지 않으면 충전 중"으로 추정한다.
       operationId: listAgvsWithCharging
-      x-status: agreed
-      x-owner: 서지우 (T3-64)
+      x-status: requested
+      x-owner: 미정 — T3-64 포함 여부 PM 결정 대기
       x-fe-code: frontend/src/api/mappers.js mapAgv, domain/chargers.js isCharging
       responses:
         '200':
@@ -155,7 +155,7 @@ paths:
 
   /api/equipments/{equip_id}:
     get:
-      tags: [서지우 · 백엔드, 조성원 · 키트 lot]
+      tags: [서지우 · 백엔드, 조성원 · 키트 재고·lot]
       summary: 설비 상세 — values·recent_equip_events (+ lot_no 요청)
       description: |
         `values`·`values_ts`·`recent_equip_events`는 T3-47(#61)에서 합의·구현 중.
@@ -504,8 +504,8 @@ components:
           example: 3
         max_qty: { type: integer, description: 'inventory_policy.max_stock', example: 6 }
         reorder_point: { type: integer, description: 'inventory_policy.reorder_point', example: 2 }
-        inbound_qty: { type: integer, description: '싣고 오는 중인 수량(진행 중 KIT_SUPPLY). 모르면 0', example: 3 }
-        updated_at: { type: string, format: date-time }
+        inbound_qty: { type: integer, description: '싣고 오는 중인 수량(진행 중 KIT_SUPPLY). T3-45 FMS 계약 확정 전까지 0', example: 0 }
+        updated_at: { type: string, format: date-time, description: 필수 }
         current_lot_no:
           type: string
           nullable: true
