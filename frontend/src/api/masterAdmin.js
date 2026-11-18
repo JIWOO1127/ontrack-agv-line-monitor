@@ -4,6 +4,7 @@
 // fake  : 기준정보 사본을 메모리에 두고, 바꿀 때마다 전체 검사(validateMaster)를 다시 돌린다.
 //         원래 파일에 있던 오류는 빼고 새로 생긴 오류만 400으로 돌려준다. 바꾼 사본은 3D도 쓴다(새로 고치면 사라짐).
 //         Excel 읽기는 라이브러리가 필요해서(AGENTS.md §10) 가짜 모드 올리기는 파일 형식만 보고 버전만 올린다.
+//         Excel 내보내기는 지금 사본으로 .xlsx를 직접 만든다(domain/master/xlsxWrite, 의존성 없음, T3-57).
 import { apiMode } from './mode'
 import { ApiError, itemsOf, request, requestBlob } from './http'
 import { mapMasterApplied, mapMasterVersion } from './mappers'
@@ -13,14 +14,10 @@ import { fakeCurrentUser } from './auth'
 import { EDITABLE_SHEETS, checkRow, keyOf } from '@/domain/master/adminFields'
 import { validateMaster } from '@/domain/master/validate'
 import { SHEET_NAME } from '@/domain/master/sheetDefs'
+import { XLSX_TYPE, masterXlsx } from '@/domain/master/xlsxWrite'
 
 const isServer = () => apiMode() === 'server'
 export const EXPORT_FILENAME = 'ontrack-master-data.xlsx'
-
-// 서버에서 내보내기만 된다 (가짜 모드는 XLSX를 만들 수 없음)
-export function canExport() {
-  return isServer()
-}
 
 const str = (v) => (v == null ? '' : String(v).trim())
 const sheetLabel = (sheet) => EDITABLE_SHEETS[sheet]?.label ?? SHEET_NAME[sheet] ?? sheet
@@ -281,13 +278,13 @@ export async function importWorkbook(file) {
   return mapMasterApplied(await request('POST', '/api/master-data/imports', { form }))
 }
 
-/** Excel 내보내기 (서버만). @returns {Promise<{blob: Blob, filename: string}>} */
+/** Excel 내보내기. 가짜 모드는 지금 기준정보 사본(화면에서 고친 것 포함)으로 만든다.
+ * @returns {Promise<{blob: Blob, filename: string}>} */
 export async function exportWorkbook() {
-  if (!isServer())
-    throw new ApiError({
-      status: 0,
-      code: 'NOT_AVAILABLE',
-      message: '가짜 데이터 모드에서는 내보내기를 할 수 없습니다. 서버 모드에서 쓰세요.',
-    })
+  if (!isServer()) {
+    const store = await fakeStore()
+    const blob = new Blob([masterXlsx(store.sheets)], { type: XLSX_TYPE })
+    return { blob, filename: EXPORT_FILENAME }
+  }
   return requestBlob('/api/master-data/export', { fallbackName: EXPORT_FILENAME })
 }
