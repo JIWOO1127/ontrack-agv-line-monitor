@@ -83,7 +83,7 @@ order.nodes[].actions 예시(해당 노드만 발췌):
 }
 ```
 
-sequence=4는 형식 예시다. 실제 경로의 연속 sequence를 사용한다. drop은 actionType=drop, 별도 actionId, 같은 loadId를 사용한다. drop의 loadType은 생략하거나 BODY만 지정한다. 간선 액션·SOFT/NONE·BODY 외 타입·추가 actionParameters는 지원하지 않는다.
+sequence=4는 형식 예시다. 실제 경로의 연속 sequence를 사용한다. drop은 actionType=drop, 별도 actionId, 같은 loadId를 사용한다. pick은 BODY 또는 KIT를 지원한다. drop의 loadType은 생략하거나 실제 적재 타입을 지정한다. 간선 액션·SOFT/NONE·BODY/KIT 외 타입·추가 actionParameters는 지원하지 않는다.
 
 | 시점 | actionStates | loads |
 |---|---|---|
@@ -96,7 +96,7 @@ sequence=4는 형식 예시다. 실제 경로의 연속 sequence를 사용한다
 
 실패 노드에서는 대기하며 자동 다음 공정/완료로 진행하지 않는다. 실패 시 FMS 예외 처리 후 cancel 등으로 정리한다. pause·통신 단절은 진행 시간을 동결하며 취급 완료를 생성하지 않는다. 이때 진행 액션은 RUNNING을 유지한다.
 
-단일 BODY만 보유한다. 동일 주문의 동일 actionId는 재전송/update 이후에도 중복 취급하지 않는다. `actionStates`는 기존 즉시 명령과 노드 액션 결과를 함께 포함한다. 노드 actionId와 instant actionId는 충돌하면 안 된다. 완료 상태와 화물 변경은 같은 State에 반영하며, 큰 시뮬레이션 tick에서도 중간 pick 완료 상태를 건너뛰지 않고 발행한다.
+BODY 또는 KIT 화물 하나만 보유한다. [KIT 상세](agv-kit-load.md)를 따른다. 동일 주문의 동일 actionId는 재전송/update 이후에도 중복 취급하지 않는다. `actionStates`는 기존 즉시 명령과 노드 액션 결과를 함께 포함한다. 노드 actionId와 instant actionId는 충돌하면 안 된다. 완료 상태와 화물 변경은 같은 State에 반영하며, 큰 시뮬레이션 tick에서도 중간 pick 완료 상태를 건너뛰지 않고 발행한다.
 
 FMS task 전이는 pick FINISHED + 일치하는 loadId 적재 → TO_DROPOFF, drop FINISHED + 대상 load 제거 → COMPLETED다. 시뮬레이터는 이 task를 발행하지 않는다. 생산 코어에는 기존 `ontrack/v1/fms/task` 계약으로 FMS가 발행한다.
 

@@ -6,7 +6,7 @@ FMS가 보낸 VDA 5050 order(`uagv/v2/ontrack/{agv_id}/order`)를 받아 기준�
 
 state는 QoS0/retained=false, connection과 Last Will은 QoS1/retained=true다. [VDA 5050 v2.1.0 §6.2](https://www.vda.de/dam/jcr:f0c9c019-1506-4dee-998a-e92723fbf025/VDA5050-V2.1.0-2025-01.pdf)에 따른 출력이며 state 코드의 QoS를 1로 변경하지 않는다. interface.md §1 전체 QoS1 규칙의 VDA 예외는 PM이 계약에 반영할 항목이다. 명령 발행 QoS는 FMS 담당과 별도 확인한다.
 
-전체 필드·토픽: [현행 출력 명세](../../docs/design/simulator-output.md). 11/18 FMS 합의 구현: [주문 갱신·HARD 액션·통신 복귀 계약](../../docs/design/agv-order-execution.md).
+전체 필드·토픽: [현행 출력 명세](../../docs/design/simulator-output.md). 11/18 FMS 합의 구현: [주문 갱신·HARD 액션·통신 복귀 계약](../../docs/design/agv-order-execution.md). 부품 AGV의 auto/explicit 모드 KIT 지원은 [KIT 화물 연동](../../docs/design/agv-kit-load.md)을 따른다.
 
 ## 실행
 
@@ -37,7 +37,7 @@ python -m agv --host localhost --port 1883 --handling-mode explicit # 새 FMS pi
 
 - **대수·속도·배터리는 기준정보**: `agvs`(처음 위치 = `home_station` 의 노드, 속도 `speed_empty_mps`/`speed_loaded_mps`), `edges`(길이), `settings`(이동 소모 0.012 %p/m, 대기 0.0003 %p/s, 충전 0.1 %p/s). 행을 더하면 코드 수정 없이 대수가 는다.
 - order 의 `nodes`(sequenceId 순)를 차례로 지난다. 간선 시간 = 길이 ÷ 속도(싣지 않으면 1.2, 싣고 있으면 1.0 m/s). 위치는 간선 위에서 보간한다.
-- **명시적 취급**: 새 연동은 `--handling-mode explicit`. released 노드의 HARD pick/drop만 수행하며 WAITING/RUNNING/FINISHED/FAILED와 단일 BODY loads를 보고한다. 위치만 보고 자동 취급하지 않는다. 기본 auto의 기존 무액션·전 구간 확정 주문만 적재 스테이션/마지막 노드에서 자동 취급한다.
+- **명시적 취급**: 새 연동은 `--handling-mode explicit`. released 노드의 HARD pick/drop만 수행하며 WAITING/RUNNING/FINISHED/FAILED와 단일 BODY 또는 KIT loads를 보고한다. 위치만 보고 자동 취급하지 않는다. 기본 auto의 기존 무액션·전 구간 확정 주문만 적재 스테이션/마지막 노드에서 자동 취급한다.
 - **완료 뒤에도 `orderId` 를 비우지 않는다.** 다음 order 를 받을 때까지 그대로이고 `nodeStates`·`edgeStates` 만 비운다(FMS 의 COMPLETED 판정과 맞춤).
 - **같은 `(orderId, orderUpdateId)`**의 동일 내용 재전송은 재실행하지 않는다. 진행 중 높은 update는 기존 base 끝 노드를 앵커로 horizon을 교체·확정한다. released=false 간선 진입 금지, 마지막 base 노드에서 대기한다. [갱신 형식](../../docs/design/agv-order-execution.md)을 따른다.
 - **거절**: 없는 노드·없는 간선·현재 위치와 다른 시작 노드·배터리 0 → `state.errors` 에 `orderError`/`batteryError`(WARNING)를 넣고 10초 뒤 지운다. 상태는 바뀌지 않는다.

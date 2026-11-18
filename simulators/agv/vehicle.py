@@ -50,6 +50,7 @@ class AgvVehicle:
         self.dwell_kind = None     # "pick" | "drop"
         self.dwell_left = 0.0
         self.loads = []
+        self.load_type = 'BODY'
         self.errors = []           # {"errorType", "errorLevel", "errorDescription", "age"}
         self.dirty = True          # 상태가 바뀌어 바로 내보내야 함
         self.load_id_of = lambda order_id: order_id  # task_id → 차량 번호(알면)
@@ -300,6 +301,7 @@ class AgvVehicle:
             load_id = {p["key"]: p["value"] for p in entry["definition"]["actionParameters"]}["loadId"]
             if self.dwell_kind == "pick":
                 self.loads = [load_id]
+                self.load_type = {p['key']: p['value'] for p in entry['definition']['actionParameters']}['loadType']
             else:
                 self.loads = []
             entry["state"]["actionStatus"] = "FINISHED"
@@ -310,6 +312,7 @@ class AgvVehicle:
             return dt-use
         if self.dwell_kind == "pick":
             self.loads = [self.load_id_of(self.order_id)]
+            self.load_type = 'KIT' if self.spec.agv_kind == '부품' else 'BODY'
             self.phase = Phase.MOVING
         else:
             self.loads = []
@@ -332,8 +335,9 @@ class AgvVehicle:
                     continue
                 params = {p["key"]: p["value"] for p in definition["actionParameters"]}
                 kind, load = definition["actionType"], params["loadId"]
-                reason = ("이미 BODY를 적재하고 있음" if kind == "pick" and self.loads else
-                          "하역 대상 loadId가 현재 적재물과 다름" if kind == "drop" and self.loads != [load] else None)
+                reason = ("이미 화물을 적재하고 있음" if kind == "pick" and self.loads else
+                          "하역 대상 loadId/type이 현재 적재물과 다름" if kind == "drop" and
+                          (self.loads != [load] or params.get('loadType', self.load_type) != self.load_type) else None)
                 if reason:
                     entry.update(actionStatus="FAILED", resultDescription=reason)
                     self._reject("actionError", reason)

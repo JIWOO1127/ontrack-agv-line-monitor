@@ -236,7 +236,7 @@ class AgvNode:
             "agvPosition": {"x": round(v.x, 3), "y": round(v.y, 3), "theta": round(v.theta, 4),
                             "mapId": MAP_ID, "positionInitialized": True},
             "velocity": {"vx": round(vx, 3), "vy": 0.0, "omega": 0.0},
-            "loads": [{"loadId": lid, "loadType": "BODY"} for lid in v.loads],
+            "loads": [{"loadId": lid, "loadType": v.load_type} for lid in v.loads],
             "batteryState": {"batteryCharge": round(v.battery, 2), "charging": v.charging},
             "actionStates": v.order_action_states() + [dict(a) for a in self.visible_actions.values()],
             "errors": [{"errorType": e["errorType"], "errorLevel": e["errorLevel"],

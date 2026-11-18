@@ -171,13 +171,13 @@ OutCount는 셀 조립 실적/실물 PLC 생산 수가 아니고 서버 재시�
 | driving, paused, operatingMode | 이동/일시정지, 현재 AUTOMATIC |
 | agvPosition | x, y(m), theta(rad), mapId, positionInitialized |
 | velocity | vx, vy(m/s), omega(rad/s) |
-| loads | loadId, loadType. 현재 BODY 출력만 구현 |
+| loads | loadId, loadType(BODY 또는 KIT). 단일 화물 |
 | batteryState | batteryCharge(%), charging |
 | actionStates | actionId, actionType, actionStatus, 필요 시 resultDescription |
 | errors | errorType, errorLevel, errorDescription, 필요 시 errorReferences |
 | safetyState | eStop=NONE, fieldViolation=false 고정. 실제 안전 센서 측정 아님 |
 
-명시적 pick/drop 주문의 loads.loadId는 액션 매개변수 loadId(차체 ID)다. 기존 위치 기반 취급 모드만 fms/task의 body_no, 없으면 orderId를 사용한다. 부품 AGV 존재와 KIT 적재/운송 기능 완성은 별개다. 주문 완료/취소 후 orderId는 유지하므로 nodeStates/edgeStates/driving/loads로 작업 상태를 판단한다. horizon 대기 중에는 미수행 nodeStates/edgeStates의 released=false를 보고하며 완료로 처리하지 않는다. actionStates는 HARD pick/drop의 WAITING/RUNNING/FINISHED/FAILED와 즉시 명령 결과를 함께 포함한다.
+명시적 pick/drop 주문의 loads.loadId는 액션 매개변수 loadId(차체 ID)다. 기존 위치 기반 취급 모드만 fms/task의 body_no, 없으면 orderId를 사용한다. 부품 AGV는 위치 기반 또는 HARD 액션 취급에서 KIT 화물을 보고한다. 생산의 KIT_SUPPLY 완료 수신은 KIT 계약 문서를 따른다. 주문 완료/취소 후 orderId는 유지하므로 nodeStates/edgeStates/driving/loads로 작업 상태를 판단한다. horizon 대기 중에는 미수행 nodeStates/edgeStates의 released=false를 보고하며 완료로 처리하지 않는다. actionStates는 HARD pick/drop의 WAITING/RUNNING/FINISHED/FAILED와 즉시 명령 결과를 함께 포함한다.
 
 startPause는 일시정지, stopPause는 재개다. 통신 단절 감지 시 이동·취급을 동결하고 복귀만으로 기존 주문을 재개하지 않는다. 명시적 cancelOrder는 이동 중 다음 노드까지 RUNNING, 취소 완료 후 FINISHED로 보고하고 적재물은 유지한다. [즉시 명령 계약](agv-instant-actions.md)과 [주문 실행·통신 복귀 계약](agv-order-execution.md)을 따른다.
 

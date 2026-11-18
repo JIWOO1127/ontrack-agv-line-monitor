@@ -75,10 +75,10 @@ class OrderPlan:
                         raise ValueError("load 매개변수는 비어 있지 않은 문자열이어야 한다")
                     keys.add(p["key"])
                 values = {p["key"]: p["value"] for p in params}
-                if "loadId" not in values or (action["actionType"] == "pick" and values.get("loadType") != "BODY"):
-                    raise ValueError("pick은 loadId/loadType=BODY, drop은 loadId가 필요하다")
-                if values.get("loadType", "BODY") != "BODY":
-                    raise ValueError("단일 BODY 적재만 지원한다")
+                if "loadId" not in values or (action["actionType"] == "pick" and values.get("loadType") not in {'BODY', 'KIT'}):
+                    raise ValueError("pick은 loadId/loadType=BODY 또는 KIT, drop은 loadId가 필요하다")
+                if 'loadType' in values and values['loadType'] not in {'BODY', 'KIT'}:
+                    raise ValueError("단일 BODY/KIT 적재만 지원한다")
             if i:
                 e = edges[i-1]
                 if (e["sequenceId"] != n["sequenceId"]-1 or e.get("startNodeId") != nodes[i-1]["nodeId"]
