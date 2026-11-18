@@ -40,6 +40,10 @@ public final class FmsMessages {
         this.loadedMps = loadedMps;
     }
 
+    public Clock clock() {
+        return clock;
+    }
+
     public FmsMessages(Clock clock) {
         this(clock, Function.identity(), 1.2, 1.0);
     }

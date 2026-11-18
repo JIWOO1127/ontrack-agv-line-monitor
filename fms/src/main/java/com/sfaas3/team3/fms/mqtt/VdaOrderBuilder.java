@@ -25,6 +25,7 @@ public final class VdaOrderBuilder {
     private final String version;
     private final String manufacturer;
     private final Map<String, Long> headerIds = new HashMap<>();
+    private final Map<String, Long> instantHeaderIds = new HashMap<>();
 
     public VdaOrderBuilder(Clock clock, String version, String manufacturer) {
         this.clock = clock;
@@ -34,6 +35,22 @@ public final class VdaOrderBuilder {
 
     public static VdaOrderBuilder defaults(Clock clock) {
         return new VdaOrderBuilder(clock, "2.1.0", "ontrack");
+    }
+
+    /** instantActions 한 건. 정지·재개·취소 하나씩 보내며 blockingType 은 HARD(VDA 5050 2.1). */
+    public synchronized String instantAction(String agvId, String actionId, String actionType) {
+        long headerId = instantHeaderIds.merge(agvId, 1L, Long::sum);
+        ObjectNode o = JsonSupport.newObject();
+        o.put("headerId", headerId);
+        o.put("timestamp", TS.format(clock.instant()));
+        o.put("version", version);
+        o.put("manufacturer", manufacturer);
+        o.put("serialNumber", agvId);
+        ObjectNode a = o.putArray("actions").addObject();
+        a.put("actionId", actionId);
+        a.put("actionType", actionType);
+        a.put("blockingType", "HARD");
+        return o.toString();
     }
 
     public synchronized String build(String agvId, String taskId, List<String> nodePath) {

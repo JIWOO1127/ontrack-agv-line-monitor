@@ -1,6 +1,10 @@
 package com.sfaas3.team3.fms.mqtt;
 
 import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
+import com.sfaas3.team3.fms.command.domain.InstantActionTracker;
+import com.sfaas3.team3.fms.command.domain.InstantActionTracker.ActionType;
+import com.sfaas3.team3.fms.command.domain.InstantActionTracker.Command;
+import com.sfaas3.team3.fms.command.domain.InstantActionTracker.Status;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Assignment;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher.Round;
@@ -19,11 +23,15 @@ import com.sfaas3.team3.fms.mqtt.StatusParsers.LineStatus;
 import com.sfaas3.team3.fms.mqtt.VehicleEventParser.BodyRegistered;
 import com.sfaas3.team3.fms.mqtt.VehicleEventParser.Step;
 import com.sfaas3.team3.fms.mqtt.VehicleEventParser.VehicleEvent;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -54,8 +62,35 @@ public final class FmsMqttHandler {
     private int malformed = 0;
     private int ignored = 0;
 
+    /** instantActions 응답을 기다리는 기본 시간(가정: 계약에 값이 없어 FMS 가 정함). */
+    public static final Duration DEFAULT_ACTION_TIMEOUT = Duration.ofSeconds(10);
+    /** 취소 성공 뒤 task 가 막히는 이유(재배정은 T3-27 에서). */
+    public static final String ORDER_CANCELLED = "ORDER_CANCELLED";
+    public static final String ORDER_CANCELLED_LOADED = "ORDER_CANCELLED_LOADED";
+    /** 명령을 보내지 않고 거절하는 이유. */
+    public static final String UNKNOWN_AGV = "UNKNOWN_AGV";
+    public static final String AGV_OFFLINE = "AGV_OFFLINE";
+    public static final String NO_ACTIVE_ORDER = "NO_ACTIVE_ORDER";
+
+    /**
+     * @param published true 면 이번 호출로 AGV 에 보냈다. false 이고 rejection 이 null 이면 같은 명령이 이미 진행 중이라
+     *                  그 actionId 를 그대로 돌려준 것이다(새로 보내지 않음)
+     * @param rejection 보내지 않은 이유(UNKNOWN_AGV, AGV_OFFLINE, NO_ACTIVE_ORDER). 보냈으면 null
+     */
+    public record Request(String actionId, boolean published, String rejection) {}
+
+    private final InstantActionTracker actions;
+    private Consumer<Command> commandListener = c -> { };
+
     public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
             VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus) {
+        this(bus, board, fleet, dispatcher, orders, messages, cellStatus, DEFAULT_ACTION_TIMEOUT);
+    }
+
+    public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
+            VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus,
+            Duration actionTimeout) {
+        this.actions = new InstantActionTracker(actionTimeout);
         this.bus = bus;
         this.board = board;
         this.fleet = fleet;
@@ -124,8 +159,13 @@ public final class FmsMqttHandler {
             return;
         }
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
-        board.onAgvProgress(new AgvProgress(agvId, report.orderId(), report.lastNodeId(), report.driving(),
-                report.orderFinished()));
+        boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
+        // 취소가 끝나지 않았거나 방금 성공한 보고는 order 진행(배송 완료 추정)으로 읽지 않는다.
+        // 취소가 끝난 AGV 의 state 는 정상 완료와 같은 모양(orderId 유지, 남은 경로 없음)이라 구분할 수 없다.
+        if (!cancelSucceeded && actions.openCancel(agvId).isEmpty()) {
+            board.onAgvProgress(new AgvProgress(agvId, report.orderId(), report.lastNodeId(), report.driving(),
+                    report.orderFinished()));
+        }
         afterChange();
     }
 
@@ -254,7 +294,84 @@ public final class FmsMqttHandler {
      */
     public synchronized void tick() {
         applyLinkChanges();
+        applyCommandResults(actions.expire(clock()));
         afterChange();
+    }
+
+    // ------------------------------------------------------------------ instantActions (T3-43)
+    /** 결과를 받을 곳(끝났거나 진행이 바뀐 명령마다 호출). 기본은 아무것도 하지 않는다. */
+    public synchronized void onCommandResult(Consumer<Command> listener) {
+        this.commandListener = listener == null ? c -> { } : listener;
+    }
+
+    /** 지금까지 보낸 명령(최근 것). */
+    public synchronized List<Command> commands() {
+        return actions.commands();
+    }
+
+    /** 정지(VDA startPause). */
+    public synchronized Request requestPause(String agvId) {
+        return request(agvId, ActionType.START_PAUSE);
+    }
+
+    /** 재개(VDA stopPause). */
+    public synchronized Request requestResume(String agvId) {
+        return request(agvId, ActionType.STOP_PAUSE);
+    }
+
+    /** 진행 중인 order 취소(VDA cancelOrder). 취소 대상은 그 AGV 가 수행 중인 task 의 order. */
+    public synchronized Request requestCancel(String agvId) {
+        return request(agvId, ActionType.CANCEL_ORDER);
+    }
+
+    private Request request(String agvId, ActionType type) {
+        Optional<FleetRegistry.AgvSnapshot> snap = agvId == null ? Optional.empty() : fleet.snapshot(agvId);
+        if (snap.isEmpty()) {
+            return new Request(null, false, UNKNOWN_AGV);
+        }
+        if (snap.get().link() != Link.ONLINE) {
+            return new Request(null, false, AGV_OFFLINE);
+        }
+        String orderId = null;
+        if (type == ActionType.CANCEL_ORDER) {
+            Optional<Task> t = board.activeTaskOf(agvId).filter(x -> TaskStatus.RUNNING.contains(x.status()));
+            if (t.isEmpty()) {
+                return new Request(null, false, NO_ACTIVE_ORDER); // 진행 중인 order 가 없거나 이미 끝났다
+            }
+            orderId = t.get().taskId();
+        }
+        Optional<Command> open = actions.open(agvId, type);
+        if (open.isPresent()) {
+            return new Request(open.get().actionId(), false, null); // 같은 명령이 진행 중: 새로 보내지 않는다
+        }
+        Command c = actions.issue(agvId, type, orderId, clock());
+        bus.publish(Topics.agvInstantActions(agvId), orders.instantAction(agvId, c.actionId(), type.wire()));
+        return new Request(c.actionId(), true, null);
+    }
+
+    /**
+     * 명령 결과를 task 에 반영한다. @return 이번에 취소가 성공했으면 true
+     * <p>취소 성공: 그 AGV 의 진행 중 task 를 BLOCKED(ORDER_CANCELLED[_LOADED])로 둔다. 배송 완료로 읽지 않고, 다른 AGV 로
+     * 재배정하는 것은 T3-27 에서 한다(적재물이 있으면 자동 재배정 금지 — 이유만 남긴다).
+     * 시간 초과·실패: task 는 그대로 둔다(취소 불명 상태로 두고 재배정하지 않는다).
+     */
+    private boolean applyCommandResults(List<Command> changed) {
+        boolean cancelled = false;
+        for (Command c : changed) {
+            if (c.type() == ActionType.CANCEL_ORDER && c.status() == Status.SUCCEEDED) {
+                board.block(c.agvId(), c.loaded() ? ORDER_CANCELLED_LOADED : ORDER_CANCELLED);
+                cancelled = true;
+            }
+            commandListener.accept(c);
+        }
+        if (cancelled) {
+            publishChanges();
+        }
+        return cancelled;
+    }
+
+    private java.time.Instant clock() {
+        return messages.clock().instant();
     }
 
     private void applyLinkChanges() {
