@@ -1,6 +1,6 @@
 # T3-18 AGV instantActions — T3-43 FMS 연동 안내
 
-작성 2026-11-17. 시뮬레이터 구현 기준이며 FMS 적용과 공동 연동 검증은 별도다.
+작성 2026-11-17, 갱신 2026-11-18. 시뮬레이터 구현 기준이며 FMS 적용과 공동 연동 검증은 별도다. 신규 base/horizon·pick/drop·통신 복귀는 [실행 계약](agv-order-execution.md)을 함께 따른다.
 근거: VDA 5050 2.1.0 §6.6.3, §6.8, §6.11.
 https://github.com/VDA5050/VDA5050/blob/2.1.0/VDA5050_EN.md
 
@@ -32,7 +32,7 @@ https://github.com/VDA5050/VDA5050/blob/2.1.0/VDA5050_EN.md
 
 ## 취소 완료와 재배정 조건
 
-FMS는 송신 시점 이후의 해당 로봇 State에서 다음을 함께 확인한다.
+통신이 연결된 AGV의 취소 확인과 복귀 AGV의 재사용을 결정할 때 FMS는 송신 시점 이후의 해당 로봇 State에서 다음을 함께 확인한다. 통신 단절 중 다른 AGV로 재배정하는 정책 A는 이 절의 예외이며 [실행 계약](agv-order-execution.md#fms-재배정-정책-a-1118-확정)과 interface.md §3.9 4-1을 따른다.
 
 1. 요청 actionId와 actionType=cancelOrder가 일치하며 actionStatus=FINISHED.
 2. orderId와 orderUpdateId가 취소 대상 시도와 일치. orderUpdateId는 더 이상 0 고정이 아니다.
@@ -58,13 +58,14 @@ orderId=''를 완료 조건으로 쓰지 않는다. 취소 후 orderId와 lastNo
 
 ## T3-27 취소 후 동일 작업 재할당 — orderUpdateId 정책
 
-구현: 현재 로봇이 보존한 orderId에 대해 취소 FINISHED 후 **더 높은 orderUpdateId**를 수락한다. 정상 완료 후 동일 주문의 유효한 후속 경로도 같은 규칙으로 수락한다. 진행 중 경로 stitching/horizon 갱신은 지원하지 않으며 먼저 취소해야 한다. 이는 팀 시뮬레이터의 지원 범위이며 전체 VDA order update 구현을 의미하지 않는다.
+구현: 현재 로봇이 보존한 orderId에 대해 취소 FINISHED 후 **더 높은 orderUpdateId**를 수락한다. 정상 완료 후 동일 주문의 유효한 후속 경로도 같은 규칙으로 수락한다. 11/18부터 진행 중에도 기존 base 끝에서 이어붙이는 horizon 갱신을 지원한다. 확정 base 변경은 취소 완료 후 새 orderId가 필요하다. 전체 VDA 기능 지원을 의미하지 않는다.
 
 | 요청 | 시뮬레이터 처리 |
 |---|---|
 | 수락 이력이 있는 동일 orderId + 동일 update | 중복으로 처리, 현재 State 보고, 실행·경로 초기화 없음 |
 | 수락 이력보다 낮은 update | orderUpdateError, 현재 주문/버전 유지 |
-| 현재 orderId + 높은 update, 진행/취소 중 | 거절. 취소 FINISHED 대기 필요 |
+| 현재 orderId + 높은 update, 진행 중 | 기존 base 불변, 마지막 base 노드를 앵커로 horizon 갱신 수락 |
+| 현재 orderId + 높은 update, 취소 중/통신 복귀 장벽 | 거절. 취소 FINISHED 대기 필요 |
 | 현재 orderId + 높은 update, 취소/완료 후 | 현재 노드와 마지막 sequence가 연결되면 수락 |
 | 해당 로봇이 처음 받는 orderId | 첫 노드 sequence=0. update는 UInt32로 0 이상 허용 |
 | 다른 작업으로 이미 전환된 과거 orderId | 동일/낮은 update는 재실행하지 않음. 높은 update도 거절. 새 orderId로 재계획하거나 해당 작업의 현재 로봇/시도를 명확히 정리해야 함 |
