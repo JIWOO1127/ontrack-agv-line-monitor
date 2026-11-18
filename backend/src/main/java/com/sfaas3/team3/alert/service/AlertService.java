@@ -11,6 +11,7 @@ import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
 import com.sfaas3.team3.common.realtime.RealtimeChannels;
 import com.sfaas3.team3.common.realtime.RealtimePublisher;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import com.sfaas3.team3.tracking.service.TrackingChange;
 import java.time.Clock;
@@ -120,7 +121,9 @@ public class AlertService {
                 if (!s.commLost()) {
                     warmup.received(s.agvId()); // 통신 끊김으로 바뀐 알림은 받은 것으로 치지 않는다
                 }
-                return rules.onAgv(s, now);
+                // 끊겼을 때만 order_id로 FMS task를 찾는다. 운반 중인지는 AgvCommLostNotes가 남은 노드와 함께 본다 (T3-61)
+                FmsTask task = s.commLost() && s.orderId() != null ? store.getTask(s.orderId()).orElse(null) : null;
+                return rules.onAgv(s, task, now);
             }).orElse(List.of());
             case VEHICLE -> List.of(); // 차량 변화는 1초 판정에서 본다
             case TASK -> List.of();    // FMS task는 아직 경보에 쓰지 않는다 (M9 연결은 다음 작업, decision D-069)

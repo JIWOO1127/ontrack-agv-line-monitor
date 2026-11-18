@@ -1087,3 +1087,17 @@
 - 출처: 최승재 요청 → 서지우 승인 → Claude 구현
 - 영향도: significant (DB)
 - 충돌: #72(T3-64)의 V8 변경안이 필요 없어짐
+
+## D-075 AGV 통신 끊김 경보에 끊기기 직전 위치·작업·적재와 현장 확인 안내를 넣는다 (T3-61)
+- 날짜: 2026-11-18
+- 문제: AGV `COMM_LOST`가 "신호 없음" 한 줄뿐이라 관제 요원이 어디서 무엇을 나르다 끊겼는지 알 수 없었다. `order_id`는 작업을 끝내도 남아 그대로 쓰면 끝난 작업을 운반 중으로 잘못 보인다.
+- 선택
+  - 응답 모양(`AlertResponse`)·DB는 그대로 두고 `causes` 4줄(`COMM_LOST` 서버 마지막 수신 시각, `AGV_LAST_NODE`, `AGV_TRANSFER`·`AGV_NO_TRANSFER`·`AGV_TASK_UNKNOWN` 중 하나, `AGV_LOAD`)과 `actions` 1줄(`FIELD_CHECK`)로 보탠다. 문구는 `AgvCommLostNotes`(순수 Java)
+  - 운반 중 = `order_id`로 찾은 FMS task가 끝나지 않았고, 그 AGV에 배정됐고, `remaining_nodes` ≥ 1. 하나라도 모르거나 맞지 않으면 "확인 불가"(운반 중으로 쓰지 않음)
+  - 작업 차체(task `body_no`)와 적재(AGV `loads`)는 나눠 쓴다
+  - 시각은 서버 수신 시각(`last_received_at`). AGV 시계(`last_ts`)는 쓰지 않는다
+  - 원인·조치는 열 때 한 번 만들고, 열려 있는 동안 바꾸지 않는다(끊긴 뒤 FMS 변경으로 "직전" 정보를 덮어쓰지 않음, 중복 전송 없음). COMM_LOST·WARNING·정상 state로 해제는 그대로
+- 근거: `BasicAlertRulesTest` 11개(운반 중, 완료 order_id, task 빠짐, 주문 없음, 노드 다 지남, 위치·작업 모름, 좌표만, 다른 AGV 배정, 차체 모름, 반복·해제, 확인 뒤 반복), `AlertServiceTest` 2개(store에서 task 조회·저장·전송·해제), `AgvCommLostAlertTest`(실제 끊김 판정 → /topic/alerts·REST 상세·목록)
+- 출처: T3-61 요청 → Claude 구현
+- 영향도: local (API 문구 추가, 모양은 같음)
+- 충돌: 없음. D-069(FMS ETA를 정지 권고에 연결)와 별개다. FMS task는 끊김 문구를 만들 때 읽기만 하고, TASK 알림으로 경보를 바꾸지 않는다

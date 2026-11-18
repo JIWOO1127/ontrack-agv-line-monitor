@@ -22,7 +22,10 @@ import com.sfaas3.team3.alert.support.InMemoryAlertRepository;
 import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
 import com.sfaas3.team3.common.realtime.RealtimeChannels;
+import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.dto.AgvStateMessage.Load;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
 import com.sfaas3.team3.tracking.service.TrackingChange;
@@ -84,6 +87,51 @@ class AlertServiceTest {
 
         assertThat(repository.rows()).hasSize(1);
         assertThat(published).hasSize(1);
+    }
+
+    // ---- AGV 통신 끊김 보강 (T3-61) ----
+
+    private void lostAgvWithTask(String taskStatus) {
+        store.putTask(new FmsTask("T-000123", "BODY_TRANSFER", taskStatus, "PV5-261116-0003", "PLAN-261116-01", 3,
+                "CARGO", 1, "ST-BF-OUT", "ST-S2-N", "AGV-B01", 48, null, 5, T0, T0));
+        store.putAgv(new AgvStatus("AGV-B01", 30.0, 38.8, 1.57, "N-BF-OUT", true, 64.5, "T-000123",
+                List.of(new Load("PV5-261116-0003", "BODY")), List.of(), 2, 1, true, 7, T0, T0));
+    }
+
+    @Test
+    void AGV_끊김_알림이_오면_order_id로_찾은_task까지_넣어_저장하고_보내고_정상_state면_해제() {
+        lostAgvWithTask("TO_DROPOFF");
+        TrackingChange change = new TrackingChange(TrackingChange.Kind.AGV, "AGV-B01");
+
+        service.onTrackingChange(change);
+        service.onTrackingChange(change); // 같은 끊김 알림이 다시 와도 1건, 다시 보내지 않음
+
+        assertThat(repository.rows()).singleElement().extracting(Alert::type).isEqualTo(AlertType.COMM_LOST);
+        AlertResponse sent = (AlertResponse) published.getFirst();
+        assertThat(published).hasSize(1);
+        assertThat(sent.level()).isEqualTo("WARNING");
+        assertThat(sent.causes()).extracting(AlertResponse.NoteResponse::code)
+                .containsExactly("COMM_LOST", "AGV_LAST_NODE", "AGV_TRANSFER", "AGV_LOAD");
+        assertThat(sent.causes().get(2).message()).contains("T-000123", "TO_DROPOFF", "PV5-261116-0003");
+        assertThat(sent.actions()).extracting(AlertResponse.NoteResponse::code).containsExactly("FIELD_CHECK");
+
+        store.putAgv(new AgvStatus("AGV-B01", 30.0, 38.8, 1.57, "D_S2", false, 64.0, "T-000123", List.of(),
+                List.of(), 0, 0, false, 8, T0, T0.plusSeconds(10))); // 정상 state를 다시 받음
+        service.onTrackingChange(change);
+
+        assertThat(repository.rows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED, AlertEventType.CLEARED);
+    }
+
+    @Test
+    void 완료된_task의_order_id만_남은_AGV_끊김은_운반_중이_아니다() {
+        lostAgvWithTask("COMPLETED");
+
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.AGV, "AGV-B01"));
+
+        assertThat(((AlertResponse) published.getFirst()).causes()).extracting(AlertResponse.NoteResponse::code)
+                .contains("AGV_NO_TRANSFER").doesNotContain("AGV_TRANSFER");
     }
 
     // ---- 정지 권고 ----
