@@ -189,22 +189,32 @@ class MessageValidator {
             case "RECOVER" -> {
                 // alarm_code는 계약상 null. 값이 와도 거부하지 않고 버린다(복구 이벤트를 잃지 않게, decision 참고)
             }
+            // stock은 시뮬레이터가 계산한 처리 직후 잔량이라 음수(결품 허용)도 받는다 (T3-64, OpenAPI v0.1.1)
             case "KIT_CONSUMED" -> {
                 require("body_no", m.bodyNo());
                 require("kit_code", m.kitCode());
                 require("stock", m.stock());
                 known("kit_code", m.kitCode(), masterData.kitCodes());
-                atLeast("stock", m.stock(), 0);
+                knownKitStock(m);
             }
             case "KIT_SUPPLIED" -> {
                 require("kit_code", m.kitCode());
                 require("qty", m.qty());
                 require("stock", m.stock());
                 known("kit_code", m.kitCode(), masterData.kitCodes());
+                knownKitStock(m);
                 atLeast("qty", m.qty(), 1);
-                atLeast("stock", m.stock(), 0);
             }
             default -> throw reject(RejectReason.INVALID_VALUE, "event_type=" + m.eventType());
+        }
+    }
+
+    /** 설비의 구역(설비 시트)과 키트가 재고 기준 시트에 있는 조합이어야 한다 (T3-64). 없으면 재고에 둘 곳이 없다 */
+    private void knownKitStock(EquipEventMessage m) {
+        String zoneId = masterData.zoneOf(m.equipId()).orElse(null);
+        if (zoneId == null || masterData.kitPolicy(zoneId, m.kitCode()).isEmpty()) {
+            throw reject(RejectReason.UNKNOWN_ID,
+                    "재고 기준에 없는 셀·키트 equip_id=" + m.equipId() + " zone_id=" + zoneId + " kit_code=" + m.kitCode());
         }
     }
 

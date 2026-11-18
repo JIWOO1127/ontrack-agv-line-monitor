@@ -107,7 +107,7 @@
 {"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_SUPPLIED","kit_code":"KIT-S2","qty":3,"stock":8}
 ```
 
-모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수)**이다. `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다.
+모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수, 필수)**이다. 결품을 허용하면 **음수**도 보낸다(T3-64). OnTrack은 `stock`을 그대로 현재 수량으로 쓰고 다시 계산하지 않는다. `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다. 재고 기준 시트에 없는 셀·키트 조합은 거부한다. 같은 셀·키트에서 더 오래된 `ts`는 현재 수량을 바꾸지 않고, 같은 `ts`면 먼저 저장된 이벤트가 남는다(T3-64, `docs/api/tracking.md` "셀 키트 재고").
 
 ### 3.4 라인 상태 `line/{zone_id}/status`
 
@@ -189,6 +189,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/zones` | 메인 라인·BF 구역 상태(IN, M1~M5, BF) | OPERATOR |
 | GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | OPERATOR |
 | GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task = `order_id`) | OPERATOR |
+| GET | `/api/kit-stocks` | 셀 키트 재고 목록(재고 기준 조합 전부, `qty` = 마지막 `stock`). 응답 모양은 `docs/api/tracking.md` (T3-64) | OPERATOR |
 | GET | `/api/tasks`, `/api/tasks/{task_id}` | task 목록 (`?status=`, `?agv_id=`)·상세. 응답 모양은 `docs/api/tracking.md` (T3-26) | OPERATOR |
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
 | GET | `/api/recommendations`, `/api/recommendations/{id}` | 정지 권고·경보 목록·상세(`?status=`, `type`으로 구분. `docs/api/alerts.md`) | OPERATOR |
@@ -234,7 +235,8 @@ DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴�
 **WebSocket**
 
 - 주소: `/ws` (STOMP, SockJS 없음). 로그인 세션이 있어야 연결된다(없으면 연결 요청이 401). 다른 출처의 페이지에서는 연결할 수 없다.
-- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`.
+- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/kit-stocks`, `/topic/alerts`.
+- `/topic/kit-stocks`는 현재값이 바뀐 셀 키트 재고 1건(`GET /api/kit-stocks` 항목과 같은 모양)이다 (T3-64).
 - 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양(목록 항목도 같은 모양). Vue는 받은 것을 목록에 덮어쓴다. `/topic/zones`는 상세 API가 없으므로 목록 항목 모양.
 - AGV 위치는 서버가 AGV마다 초당 2번까지만 보낸다. 화면은 그 사이를 보간해서 그린다 (AGENTS.md §8).
 

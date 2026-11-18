@@ -7,6 +7,8 @@ public final class RealtimeChannels {
     public static final String ZONES = "/topic/zones";
     public static final String VEHICLES = "/topic/vehicles";
     public static final String AGVS = "/topic/agvs";
+    /** 셀 키트 재고 항목 하나 (T3-64) */
+    public static final String KIT_STOCKS = "/topic/kit-stocks";
     /** FMS 작업 때 붙인다. 아직 보내지 않음 */
     public static final String TASKS = "/topic/tasks";
     /** M9 정지 권고 때 붙인다. 아직 보내지 않음 */

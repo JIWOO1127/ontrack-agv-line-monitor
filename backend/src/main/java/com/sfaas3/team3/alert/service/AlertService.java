@@ -101,6 +101,7 @@ public class AlertService {
             }).orElse(List.of());
             case VEHICLE -> List.of(); // 차량 변화는 1초 판정에서 본다
             case TASK -> List.of();    // FMS task는 아직 경보에 쓰지 않는다 (M9 연결은 다음 작업, decision D-069)
+            case KIT_STOCK -> List.of(); // 키트 결품(KIT_SHORTAGE) 연결은 T3-64 범위 밖
         };
         changed.forEach(after -> apply(after, null));
     }

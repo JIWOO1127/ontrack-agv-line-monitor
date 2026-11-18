@@ -17,7 +17,7 @@ import org.springframework.context.SmartLifecycle;
  * M8 상태 변화 → 화면 실시간 전송 (decision D-050). D-044의 알림 통로(TrackingListener) 하나로만 내보낸다.
  * TrackingService는 실시간 메시지와 통신 끊김 판정에서만 이 리스너를 부르고, 복구(restore)에서는 부르지 않는다.
  *
- * - 설비·구역·차량·FMS task: 알림마다 바로 보낸다. 내용은 REST 상세와 같은 DTO(TrackingQueryService).
+ * - 설비·구역·차량·FMS task·키트 재고: 알림마다 바로 보낸다. 내용은 REST 상세와 같은 DTO(TrackingQueryService).
  * - AGV: AGV마다 초당 2번까지(LatestValueThrottle). 0.1초 타이머가 맡아 둔 마지막 값을 내보낸다 (D-051).
  */
 public class RealtimeTrackingListener implements TrackingListener, SmartLifecycle {
@@ -52,6 +52,10 @@ public class RealtimeTrackingListener implements TrackingListener, SmartLifecycl
             case LINE -> publisher.publish(RealtimeChannels.ZONES, q.zone(change.id()));
             case VEHICLE -> publisher.publish(RealtimeChannels.VEHICLES, q.vehicle(change.id()));
             case TASK -> publisher.publish(RealtimeChannels.TASKS, q.task(change.id()));
+            case KIT_STOCK -> { // id = "zone_id/kit_code". 보낼 때의 현재값을 보낸다(커밋 순서가 바뀌어도 마지막 값이 맞다)
+                String[] key = change.id().split(TrackingChange.KIT_STOCK_SEPARATOR, 2);
+                publisher.publish(RealtimeChannels.KIT_STOCKS, q.kitStock(key[0], key[1]));
+            }
             case AGV -> agvThrottle.offer(change.id(), q.agv(change.id()))
                     .ifPresent(agv -> publisher.publish(RealtimeChannels.AGVS, agv));
         }

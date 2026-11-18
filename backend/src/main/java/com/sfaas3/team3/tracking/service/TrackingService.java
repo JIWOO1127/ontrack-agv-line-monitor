@@ -6,6 +6,8 @@ import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitEvent;
+import com.sfaas3.team3.tracking.domain.KitStock;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.ProductionSummary;
@@ -36,12 +38,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 수집·실적(M8)의 입구. MQTT 메시지 하나를 받아 검사하고 상태에 반영한 뒤, 바로 저장하고 바깥에 알린다.
@@ -78,6 +83,7 @@ public class TrackingService {
     private final LineTracker lines;
     private final AgvTracker agvs;
     private final TaskTracker tasks;
+    private final KitStockTracker kitStocks = new KitStockTracker();
     // 거부 이유별 개수. 거부된 메시지는 표에 저장하지 않고 로그와 개수로만 남긴다 (decision D-010)
     private final Map<RejectReason, AtomicLong> rejected = new ConcurrentHashMap<>();
     // nodeStates·edgeStates가 없는 AGV state. 거부하지 않고 "작업 여부 모름"으로 받되, 거부처럼 개수와 로그로 남긴다 (D-065)
@@ -120,6 +126,7 @@ public class TrackingService {
         this.tasks = new TaskTracker(store);
         this.repository = repository;
         this.listeners = List.copyOf(listeners);
+        kitStocks.load(masterData, clock.instant()); // 이벤트를 받기 전 updated_at = 초기 적재 시각 (T3-64)
     }
 
     /**
@@ -194,6 +201,9 @@ public class TrackingService {
         List<EquipEventEntry> equipEvents = repository.loadRecentEquipEvents(EquipReportTracker.RECENT_EVENTS);
         equipReports.restore(equipEvents);
         equipEvents.forEach(e -> duplicates.firstTime(e.msgId(), DUPLICATE_TTL));
+        // 셀 키트 재고: 설비별 최근 20개와 따로, 설비·키트별 최신 키트 이벤트를 읽어 셀로 합친다 (T3-64)
+        List<KitEvent> kitEvents = repository.loadLatestKitEvents();
+        kitStocks.restore(kitEvents, masterData);
         lines.restore(snapshot.lines(), restoredAt);
         agvs.restore(snapshot.agvs(), restoredAt);
         for (WorkOrderEvent event : snapshot.vehicleEvents()) {
@@ -204,9 +214,9 @@ public class TrackingService {
         TaskSnapshot taskSnapshot = repository.loadTasks(restoredAt.minus(TaskTracker.FINISHED_RETENTION));
         tasks.restore(taskSnapshot);
         taskSnapshot.assignments().forEach(a -> duplicates.firstTime(a.msgId(), DUPLICATE_TTL));
-        log.info("M8 복구: 설비 {}, 설비 이벤트 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}",
-                snapshot.equipments().size(), equipEvents.size(), snapshot.lines().size(), snapshot.agvs().size(),
-                snapshot.vehicleEvents().size(), taskSnapshot.tasks().size());
+        log.info("M8 복구: 설비 {}, 설비 이벤트 {}, 키트 이벤트 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}",
+                snapshot.equipments().size(), equipEvents.size(), kitEvents.size(), snapshot.lines().size(),
+                snapshot.agvs().size(), snapshot.vehicleEvents().size(), taskSnapshot.tasks().size());
     }
 
     /**
@@ -235,8 +245,11 @@ public class TrackingService {
             case EquipEventMessage m -> {
                 // 상태는 바꾸지 않는다(status로만). 기록만 하고 설비 1대 전체를 다시 보낸다 (T3-47, 11/17 결정)
                 EquipEventEntry entry = equipReports.applyEvent(m, ts, receivedAt);
-                repository.saveEquipEvent(entry);
+                OptionalLong storedId = repository.saveEquipEvent(entry);
                 notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
+                if (storedId.isPresent() && KitStockTracker.isKitEvent(m.eventType())) {
+                    applyKitStockAfterCommit(m, ts, storedId.getAsLong());
+                }
             }
             case EquipDataMessage m ->
                 // 저장·알림 없음: 1초마다 오는 status가 /topic/equipments로 나갈 때 최신 values가 같이 실린다
@@ -280,6 +293,31 @@ public class TrackingService {
         return true;
     }
 
+    /**
+     * 셀 키트 재고 (T3-64). 새로 저장된 키트 이벤트만(같은 msg_id가 이미 있으면 storedId가 없다) 커밋된 뒤 현재값에
+     * 반영하고, 현재값이 바뀌었을 때만 알린다. 롤백되면 반영하지 않는다. 트랜잭션이 없으면(메모리 전용) 바로 반영한다.
+     * 셀은 검사에서 확인한 설비 → 구역 매핑이다.
+     */
+    private void applyKitStockAfterCommit(EquipEventMessage m, Instant ts, long storedId) {
+        String zoneId = masterData.zoneOf(m.equipId()).orElseThrow();
+        KitEvent event = new KitEvent(storedId, m.msgId(), m.equipId(), m.kitCode(), m.stock(), ts);
+        Runnable apply = () -> {
+            if (kitStocks.apply(zoneId, event)) {
+                notifyChange(TrackingChange.kitStock(zoneId, m.kitCode()));
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    apply.run();
+                }
+            });
+        } else {
+            apply.run();
+        }
+    }
+
     /** 1초마다 오므로 AGV마다 처음 한 번만 경고 로그를 남기고, 나머지는 개수만 센다 */
     private void countMissingNodeStates(AgvStateMessage m) {
         if (m.nodeStates() != null && m.edgeStates() != null) {
@@ -294,7 +332,10 @@ public class TrackingService {
 
     /** 알림이 실패해도(예: 화면 연결 끊김) 저장과 다음 메시지 처리는 계속한다 */
     private void notifyChange(TrackingChange.Kind kind, String id) {
-        TrackingChange change = new TrackingChange(kind, id);
+        notifyChange(new TrackingChange(kind, id));
+    }
+
+    private void notifyChange(TrackingChange change) {
         for (TrackingListener listener : listeners) {
             try {
                 listener.onChange(change);
@@ -368,6 +409,16 @@ public class TrackingService {
     /** 설비의 마지막 값. 받은 적 없거나 재시작 뒤 아직 안 왔으면 비어 있다 (T3-47) */
     public Optional<EquipValues> equipValues(String equipId) {
         return equipReports.values(equipId);
+    }
+
+    /** 셀 키트 재고. 지금 기준정보의 재고 기준 조합 전부, 셀·키트 순 (T3-64) */
+    public List<KitStock> kitStocks() {
+        return kitStocks.all(masterData);
+    }
+
+    /** 셀 키트 재고 하나. 재고 기준에 없는 조합이면 비어 있다 (T3-64) */
+    public Optional<KitStock> kitStock(String zoneId, String kitCode) {
+        return kitStocks.find(masterData, zoneId, kitCode);
     }
 
     /** 메모리에 있는 FMS task 전부 (순서 없음) */
