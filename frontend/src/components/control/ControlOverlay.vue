@@ -198,6 +198,7 @@ onBeforeUnmount(() => {
         :loading="vehicleLoading"
         :can-history="canHistory"
         :layout="plant.layout"
+        :kit-stocks="plant.kitStocks"
         @close="plant.clearSelection()"
         @select="onSelect"
         @camera="onCardCamera"
@@ -214,6 +215,7 @@ onBeforeUnmount(() => {
         :plan-error="planError"
         :agvs="plant.agvs"
         :equipments="plant.equipments"
+        :kit-stocks="plant.kitStocks"
         :layout="plant.layout"
         @select="onSelect"
       />

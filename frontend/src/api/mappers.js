@@ -20,6 +20,9 @@ function pick(o, snake, camel) {
   return camel ? o[camel] : undefined
 }
 
+// 참·거짓만 받고 그 밖(없음·글자)은 null
+const bool = (v) => (typeof v === 'boolean' ? v : null)
+
 function num(v, fallback = null) {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
   return typeof n === 'number' && Number.isFinite(n) ? n : fallback
@@ -93,6 +96,8 @@ export function mapAgv(s) {
     theta: num(pos.theta, 0),
     batteryPct: num(battery),
     driving: Boolean(s.driving),
+    // 충전 중 여부: VDA 5050 batteryState.charging. 백엔드가 아직 안 보내면 null (domain/chargers.js가 위치로 판단)
+    charging: bool(s.batteryState?.charging ?? s.charging),
     mode: mode === 'MANUAL' ? 'MANUAL' : 'AUTOMATIC',
     loads: arr(s.loads).map(mapLoad),
     // VDA 5050은 작업이 없으면 order_id를 빈 글자로 보낸다 → null
@@ -183,6 +188,24 @@ export function mapEquipment(s) {
     updatedAt:
       toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
       Date.now(),
+  }
+}
+
+/* ───────── 셀 키트 재고 (서버 T3-64: GET /api/kit-stocks · /topic/kit-stocks) ─────────
+ * zone_id, kit_code(둘이 키), qty, max_qty, reorder_point, inbound_qty, updated_at
+ * qty = 시뮬레이터 equip/event KIT_CONSUMED·KIT_SUPPLIED의 stock 그대로 (interface.md). 시뮬레이터는 음수도 보낼 수 있다 */
+export function mapKitStock(s) {
+  if (!s || typeof s !== 'object') return null
+  const zoneId = pick(s, 'zone_id', 'zoneId')
+  if (zoneId == null || zoneId === '') return null
+  return {
+    zoneId: String(zoneId),
+    kitCode: pick(s, 'kit_code', 'kitCode') ?? null,
+    qty: num(s.qty),
+    maxQty: num(pick(s, 'max_qty', 'maxQty')),
+    reorderPoint: num(pick(s, 'reorder_point', 'reorderPoint')),
+    inboundQty: num(pick(s, 'inbound_qty', 'inboundQty'), 0),
+    updatedAt: toMs(pick(s, 'updated_at', 'updatedAt')),
   }
 }
 

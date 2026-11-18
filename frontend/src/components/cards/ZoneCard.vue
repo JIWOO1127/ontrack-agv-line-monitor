@@ -1,14 +1,16 @@
 <script setup>
-// 구역 카드: 메인 라인·BF 구역 상태와 버퍼 점유, 그 구역 설비 목록(누르면 설비 카드)
+// 구역 카드: 메인 라인·BF 구역 상태와 버퍼 점유, 그 구역 설비 목록(누르면 설비 카드), 셀이면 키트 재고
 import { computed } from 'vue'
 import { EQUIP_STATE_LABEL, ZONE_STATE_LABEL, hms, label, stateClass } from '../control/format'
 import OvIcon from '../control/OvIcon.vue'
+import KitStockList from '../control/KitStockList.vue'
 import '../control/overlay.css'
 
 const props = defineProps({
   zoneId: { type: String, required: true },
   zone: { type: Object, default: null }, // Zone | null (라인 상태 신호가 없는 구역)
   equipments: { type: Array, default: () => [] }, // 이 구역 설비
+  kits: { type: Array, default: () => [] }, // 셀이면 키트 재고 (cellKitRows 중 이 구역)
 })
 const emit = defineEmits(['close', 'select', 'camera'])
 
@@ -69,6 +71,10 @@ const full = computed(() => {
       <span class="mono">{{ e.equipId }}</span>
       <b :class="stateClass(e.state)">{{ label(EQUIP_STATE_LABEL, e.state) }}</b>
     </button>
+    <template v-if="kits.length">
+      <div class="ov-sec-title"><span>키트 재고</span></div>
+      <KitStockList :rows="kits" compact />
+    </template>
     <div class="ov-card-foot">
       <button
         type="button"

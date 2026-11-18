@@ -5,7 +5,7 @@
 //   three.js 변환: X = x - FACTORY.width / 2,  Z = y - FACTORY.depth / 2,  Y = 높이
 //   방향 theta(rad) = atan2(dy, dx) (레이아웃 좌표). three.js 회전은 rotation.y = -theta
 
-import { unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
+import { agvBatteryLow, unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
 import { ALERT_KIND_LABEL } from '../control/format'
@@ -258,10 +258,7 @@ export function agvTag(agv, layout) {
     parts.push(err.text || err.code || '오류')
     cls = 'is-fault'
   }
-  const low =
-    (layout?.AGV_FLEET || []).find((a) => a.id === agv.agvId)?.batteryLow ??
-    layout?.SETTINGS?.batteryLow ??
-    20
+  const low = agvBatteryLow(layout, agv.agvId)
   if (Number.isFinite(agv.batteryPct) && agv.batteryPct <= low)
     parts.push(`배터리 ${fmtPct(agv.batteryPct)}`)
   if (agv.mode === 'MANUAL') parts.push('수동')

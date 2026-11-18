@@ -47,12 +47,13 @@ describe('컨베이어 움직임 (T3-59)', () => {
 
   it('목표 속도: 검사 라인은 Q-CV1, 메인 라인은 라인 상태', () => {
     const zones = Object.fromEntries(
-      MAIN.map((id, i) => [id, { state: i === 0 ? 'BLOCKED' : 'RUN' }]),
+      MAIN.map((id, i) => [id, { state: ['BLOCKED', 'RUN', 'IDLE'][i] ?? 'RUN' }]),
     )
     const run = conveyorTargets(S, { 'Q-CV1': { state: 'RUN' } }, zones)
     for (const id of Q) expect(run.get(id)).toBe(1)
     expect(run.get(MAIN[0])).toBe(0) // 막힘
     expect(run.get(MAIN[1])).toBe(1)
+    expect(run.get(MAIN[2])).toBe(0) // 대기(IDLE)도 멈춘 것으로 보인다
     // 검사 라인은 구역 라인 상태가 RUN이어도 Q-CV1이 서면 선다
     const qZones = Object.fromEntries(Q.map((id) => [id, { state: 'RUN' }]))
     const stop = conveyorTargets(S, { 'Q-CV1': { state: 'STOP' } }, qZones)

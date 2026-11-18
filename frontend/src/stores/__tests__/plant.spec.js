@@ -38,6 +38,7 @@ vi.mock('@/api/plant', () => {
     fetchVehicles: list('vehicles'),
     fetchTasks: list('tasks'),
     fetchRecommendations: list('alerts'),
+    fetchKitStocks: list('kitStocks'),
     ackRecommendation: vi.fn(async () => {
       if (api.ackError) throw api.ackError
       return api.ackResult

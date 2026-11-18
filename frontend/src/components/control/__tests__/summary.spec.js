@@ -174,6 +174,16 @@ describe('task · 계획 · KPI', () => {
     expect(g.active.map((t) => t.taskId)).toEqual(['t2', 't1'])
     expect(g.waiting.map((t) => t.taskId)).toEqual(['t3'])
   })
+  it('멈춘 작업(BLOCKED)은 진행·대기 모두 맨 위', () => {
+    const g = groupTasks([
+      { taskId: 't1', status: 'TO_PICKUP', agvId: 'AGV-B01', etaS: 5 },
+      { taskId: 't2', status: 'BLOCKED', agvId: 'AGV-B02', etaS: 90 },
+      { taskId: 't3', status: 'PLANNED', agvId: null, updatedAt: 1 },
+      { taskId: 't4', status: 'BLOCKED', agvId: null, updatedAt: 9 },
+    ])
+    expect(g.active.map((t) => t.taskId)).toEqual(['t2', 't1'])
+    expect(g.waiting.map((t) => t.taskId)).toEqual(['t4', 't3'])
+  })
   it('계획 진행률은 발행·완료 계획만 합한다', () => {
     const p = planProgress([
       { status: 'RELEASED', total: 10, released: 4, done: 2 },

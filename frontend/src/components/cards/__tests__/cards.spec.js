@@ -5,6 +5,10 @@ import EquipmentCard from '../EquipmentCard.vue'
 import AgvCard from '../AgvCard.vue'
 import ZoneCard from '../ZoneCard.vue'
 import SelectedCard from '../SelectedCard.vue'
+import ChargerCard from '../ChargerCard.vue'
+import KitStockList from '../../control/KitStockList.vue'
+import { buildLayout } from '@/domain/master/adapter'
+import { loadGithubSheets } from '@/domain/master/__tests__/loadMaster'
 
 // 기준정보 라우팅 시트 12단계 (CHASSIS는 셀 단계(seq 8) 없음 → 11단계)
 const ROUTING = [
@@ -343,6 +347,8 @@ describe('AgvCard', () => {
     expect(w.get('[data-test="dest"]').text()).toContain('ST-S2-N')
     expect(w.get('[data-test="dest"]').text()).toContain('0:48')
     expect(w.get('[data-test="battery"]').text()).toBe('22%')
+    expect(w.get('[data-test="battery"]').classes()).not.toContain('is-warning') // 기본 기준 20%
+    await w.setProps({ batteryLow: 25 }) // 기준정보 값
     expect(w.get('[data-test="battery"]').classes()).toContain('is-warning')
     expect(w.get('[data-test="errors"]').text()).toContain('구간 점유 대기')
     expect(w.get('[data-test="task"]').text()).toContain('운송')
@@ -559,5 +565,64 @@ describe('EquipmentCard 현재 값 (T3-47 values)', () => {
     const w = mount(EquipmentCard, { props: { equipment: { ...base, values: null } } })
     expect(w.findAll('[data-test="value"]')).toHaveLength(0)
     expect(w.get('[data-test="values-empty"]').text()).toContain('수신 대기')
+  })
+})
+
+describe('ChargerCard (충전소)', () => {
+  const info = {
+    zoneId: 'CH-A',
+    name: '충전소 A (부품 AGV)',
+    agvKind: 'PART',
+    chargers: [{ id: 'CHA-EQ1', name: '충전기 (부품 AGV)', qty: 2 }],
+    slots: [
+      {
+        stationId: 'ST-CH-A1',
+        name: '충전소 A 1번',
+        agv: { agvId: 'AGV-P01', battery: 18, charging: true, low: true },
+      },
+      { stationId: 'ST-CH-A2', name: '충전소 A 2번', agv: null },
+    ],
+    coming: [{ agvId: 'AGV-P02', taskId: 'T9', stationId: 'ST-CH-A2', battery: 19 }],
+    batteryLow: 20,
+    batteryFull: 80,
+    chargeRate: 0.1,
+  }
+  it('자리·오는 중·기준을 보이고, AGV를 누르면 AGV 카드', async () => {
+    const w = mount(ChargerCard, { props: { info } })
+    expect(w.get('[data-test="charger-kind"]').text()).toBe('부품 AGV')
+    expect(w.get('[data-test="charger-used"]').text()).toContain('1/2')
+    expect(w.get('[data-test="charger-rule"]').text()).toContain('20%')
+    const slots = w.findAll('[data-test="charger-slot"]')
+    expect(slots[0].text()).toContain('충전 중')
+    expect(slots[0].find('.is-warning').text()).toBe('18%')
+    expect(slots[1].text()).toContain('비어 있음')
+    await slots[0].trigger('click')
+    expect(w.emitted('select')[0]).toEqual(['agv', 'AGV-P01'])
+    expect(w.get('[data-test="charger-coming"]').text()).toContain('AGV-P02')
+  })
+  it('SelectedCard: kind charger → 충전소 카드', () => {
+    const layout = buildLayout(loadGithubSheets())
+    const w = mount(SelectedCard, { props: { selected: { kind: 'charger', id: 'CH-B' }, layout } })
+    expect(w.findComponent(ChargerCard).exists()).toBe(true)
+    expect(w.find('[data-test="missing"]').exists()).toBe(false)
+  })
+})
+
+describe('KitStockList', () => {
+  it('음수 재고는 결품 · 부족 n, 서버 값이 없으면 안내', () => {
+    const row = (o) => ({
+      zoneId: 'S2',
+      kitCode: 'KIT-S2',
+      maxQty: 8,
+      reorderPoint: 3,
+      inboundQty: 0,
+      ...o,
+    })
+    const w = mount(KitStockList, { props: { rows: [row({ qty: -2, level: 'empty' })] } })
+    expect(w.get('[data-test="kit-qty"]').text()).toBe('-2/8')
+    expect(w.get('[data-test="kit-row"]').text()).toContain('결품 · 부족 2')
+    expect(w.find('[data-test="kit-no-data"]').exists()).toBe(false)
+    const none = mount(KitStockList, { props: { rows: [row({ qty: null, level: 'unknown' })] } })
+    expect(none.find('[data-test="kit-no-data"]').exists()).toBe(true)
   })
 })
