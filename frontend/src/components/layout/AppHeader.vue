@@ -1,10 +1,13 @@
 <script setup>
-// 공통 헤더 (48px): 로고 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 데이터 모드 · 실시간 연결 상태 · 시각 · 사용자·로그아웃
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+// 공통 헤더 (48px, 목업 FE-COM-01·04): 로고·공장 이름 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 바디번호 검색 · 라인 상태·UPH(관제 중) · 데이터 모드 · 수신 상태(AGV·설비) · 시각 · 역할·사용자 · 로그아웃
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ROLE_LABEL, useSessionStore } from '@/stores/session'
 import { usePlantStore } from '@/stores/plant'
+import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
+import { hms } from '@/components/control/format'
+import { agvFeed, ageText, equipFeed } from '@/domain/feedStatus'
 
 const session = useSessionStore()
 const plant = usePlantStore()
@@ -12,6 +15,8 @@ const route = useRoute()
 const router = useRouter()
 
 const isFake = apiMode() !== 'server'
+// 기준정보에 공장 이름 칸이 없어 목업 문구를 둔다 (빌드 때 VITE_SITE_NAME으로 바꿀 수 있음)
+const SITE_NAME = import.meta.env.VITE_SITE_NAME || 'EVO East 의장 · PV5'
 
 // 실시간 연결 상태. 관제 화면을 떠나면 연결을 닫으므로 그때의 closed는 '꺼짐'(경보 아님)
 const conn = computed(() => {
@@ -23,13 +28,76 @@ const conn = computed(() => {
   return { cls: 'is-critical', text: '연결 끊김' }
 })
 
+// 라인 상태 요약: 실시간 값이 들어오는 관제 화면에서만 (다른 화면에서는 연결을 닫아 값이 멈춤)
+const LINE_TEXT = { RUN: '가동', STOP: '정지', BLOCKED: '막힘', UNKNOWN: '알 수 없음' }
+const live = computed(
+  () =>
+    route.name === 'control' &&
+    (plant.realtimeStatus === 'open' || plant.realtimeStatus === 'fake'),
+)
+const line = computed(() => lineSummary(plant.zones))
+const lineCls = computed(() =>
+  line.value.state === 'BLOCKED' ? 'is-critical' : line.value.state === 'STOP' ? 'is-warning' : '',
+)
+
+// 바디번호 검색: 찾으면 관제 화면으로 가서 그 차량 카드를 연다.
+// 관제 화면을 아직 안 열어 차량 목록이 비었으면, 관제 화면이 목록을 받은 뒤 찾는다(pending).
+const query = ref('')
+const searchMsg = ref('')
+const pending = ref('')
+function openVehicle(bodyNo) {
+  if (route.name !== 'control') router.push({ name: 'control' })
+  plant.select('vehicle', bodyNo)
+}
+function resolve(text) {
+  const r = findVehicle(plant.vehicles, text)
+  if (r.bodyNo) {
+    searchMsg.value = ''
+    openVehicle(r.bodyNo)
+    query.value = ''
+  } else if (r.candidates) {
+    searchMsg.value = `${r.candidates.length}대가 맞습니다. 번호를 더 적어 주세요.`
+  } else {
+    searchMsg.value = `${text}을(를) 찾을 수 없습니다.`
+  }
+}
+function onSearch() {
+  const text = query.value.trim()
+  if (!text) return
+  if (!Object.keys(plant.vehicles || {}).length) {
+    pending.value = text
+    searchMsg.value = ''
+    if (route.name !== 'control') router.push({ name: 'control' })
+    return
+  }
+  resolve(text)
+}
+watch(
+  () => Object.keys(plant.vehicles || {}).length,
+  (n) => {
+    if (n && pending.value) {
+      const text = pending.value
+      pending.value = ''
+      resolve(text)
+    }
+  },
+)
+
 const now = ref(new Date())
+// UPH: 최근 1시간 출고 / 정격 (1초마다 다시 셈)
+const uph = computed(() =>
+  uphSummary(plant.vehicles, plant.layout?.SETTINGS?.targetUph, now.value.getTime()),
+)
 let timer = null
 onMounted(() => {
   timer = setInterval(() => (now.value = new Date()), 1000)
 })
 onUnmounted(() => clearInterval(timer))
-const clock = computed(() => now.value.toLocaleTimeString('ko-KR', { hour12: false }))
+const clock = computed(() => hms(now.value.getTime()))
+
+const agv = computed(() => agvFeed(plant.agvs, now.value.getTime()))
+const eq = computed(() => equipFeed(plant.equipments))
+const TONE_CLS = { warning: 'is-warning', critical: 'is-critical', unknown: 'is-off' }
 
 const busy = ref(false)
 async function onLogout() {
@@ -50,6 +118,7 @@ async function onLogout() {
   <header class="hdr">
     <div class="hdr-left">
       <RouterLink to="/" class="brand">OnTrack</RouterLink>
+      <span class="site" data-test="site">{{ SITE_NAME }}</span>
       <nav class="tabs" aria-label="메뉴">
         <RouterLink to="/" class="tab" exact-active-class="is-active">관제</RouterLink>
         <RouterLink to="/plans" class="tab" active-class="is-active">투입 계획</RouterLink>
@@ -65,6 +134,20 @@ async function onLogout() {
           >관리</RouterLink
         >
       </nav>
+      <form class="search" role="search" @submit.prevent="onSearch">
+        <input
+          v-model="query"
+          type="search"
+          class="search-input"
+          placeholder="바디번호 (예: 0003)"
+          aria-label="바디번호 검색"
+          data-test="search"
+          @input="searchMsg = ''"
+        />
+        <span v-if="searchMsg" class="search-msg" role="status" data-test="search-msg">{{
+          searchMsg
+        }}</span>
+      </form>
     </div>
 
     <div class="hdr-right">
@@ -74,14 +157,52 @@ async function onLogout() {
         title="서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)"
         >가짜 데이터</span
       >
-      <span class="item conn" :class="conn.cls" data-test="conn">
+      <span v-if="live && line.state" class="item line" :class="lineCls" data-test="line">
+        라인 <b>{{ LINE_TEXT[line.state] }}</b>
+        <template v-if="line.bfCapacity != null">
+          · BF <span class="num">{{ line.bfUsed ?? '—' }}/{{ line.bfCapacity }}</span></template
+        >
+        <span
+          data-test="uph"
+          title="최근 1시간 출고 대수 / 정격 시간당 생산 (화면을 연 뒤 받은 값 기준)"
+        >
+          · UPH
+          <span class="num"
+            >{{ uph.actual }}<template v-if="uph.target != null">/{{ uph.target }}</template></span
+          ></span
+        >
+      </span>
+      <template v-if="live">
+        <span
+          class="item conn"
+          :class="TONE_CLS[agv.tone]"
+          data-test="feed-agv"
+          :title="`${conn.text} · AGV 마지막 수신 (5초 이상 지연, 10초 이상 끊김)`"
+        >
+          <span class="dot" aria-hidden="true" />
+          AGV <span class="mono">{{ ageText(agv.ageS) }}</span>
+        </span>
+        <span
+          class="item conn"
+          :class="TONE_CLS[eq.tone]"
+          data-test="feed-eq"
+          title="설비는 상태가 바뀔 때만 보내므로 통신 끊김 대수로 봅니다"
+        >
+          <span class="dot" aria-hidden="true" />
+          설비
+          <span class="mono">{{ eq.lost ? `끊김 ${eq.lost}` : eq.total ? '정상' : '—' }}</span>
+        </span>
+      </template>
+      <span v-else class="item conn" :class="conn.cls" data-test="conn">
         <span class="dot" aria-hidden="true" />
         {{ conn.text }}
       </span>
-      <span class="item num clock">{{ clock }}</span>
+      <span class="item mono clock" data-test="clock">{{ clock }}</span>
       <span v-if="session.user" class="item user">
+        <span class="role" :title="ROLE_LABEL[session.role] ?? session.role">{{
+          session.role
+        }}</span>
         <span class="name">{{ session.user.name }}</span>
-        <span class="role">{{ ROLE_LABEL[session.role] ?? session.role }}</span>
       </span>
       <button type="button" class="logout" :disabled="busy" @click="onLogout">로그아웃</button>
     </div>
@@ -89,6 +210,45 @@ async function onLogout() {
 </template>
 
 <style scoped>
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-input {
+  width: 180px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.search-input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.search-msg {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+}
+.line.is-warning b {
+  color: var(--warning);
+}
+.line.is-critical b {
+  color: var(--critical);
+}
 .hdr {
   display: flex;
   align-items: center;
@@ -114,6 +274,11 @@ async function onLogout() {
   color: var(--text);
   text-decoration: none;
   letter-spacing: 0.02em;
+}
+.site {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 .tabs {
   display: flex;
@@ -175,27 +340,35 @@ async function onLogout() {
 }
 .clock {
   color: var(--text);
+  font-size: var(--fs-lg);
 }
 .user .name {
   color: var(--text);
 }
 .user .role {
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  color: var(--text-3);
+  line-height: 18px;
+  color: var(--text-2);
 }
 .logout {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 .logout:hover {
-  background: var(--surface-2);
+  color: var(--text-2);
 }
 @media (max-width: 1100px) {
-  .clock {
+  .clock,
+  .site {
     display: none;
   }
 }

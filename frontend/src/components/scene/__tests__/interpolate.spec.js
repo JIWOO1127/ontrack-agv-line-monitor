@@ -8,7 +8,18 @@ import {
   hold,
   STALE_MS,
   DEFAULT_INTERVAL_MS,
+  laneShift,
+  stepLane,
+  LANE_EASE_SEC,
 } from '../interpolate'
+import {
+  AGV_SIZE,
+  createAgvView,
+  updateAgvView,
+  disposeAgvView,
+  LANE_GAP,
+  LANE_OFFSET,
+} from '../agvMesh'
 
 const s = (x, y, theta = 0, updatedAt = 0) => ({ x, y, theta, updatedAt })
 
@@ -91,5 +102,37 @@ describe('위치 보간', () => {
     expect(poseAt(t, 0)).toMatchObject({ x: 0, y: 0, theta: 0 })
     const t2 = nextTrack(null, s(3, 4), 0)
     expect(poseAt(t2, 0)).toMatchObject({ x: 3, y: 4 })
+  })
+})
+
+describe('차선 (화면에서만 비켜 그리기)', () => {
+  it('진행 방향 오른쪽으로 비킨다 → 마주 오는 두 대는 반대쪽', () => {
+    const east = laneShift(0, 1) // 동쪽(+x)으로 가면 화면 아래(+y)
+    expect(east.dx).toBeCloseTo(0)
+    expect(east.dy).toBeCloseTo(1)
+    const west = laneShift(Math.PI, 1)
+    expect(west.dy).toBeCloseTo(-1)
+  })
+  it('비율은 LANE_EASE_SEC 동안 0 → 1, 넘지 않음', () => {
+    expect(stepLane(0, 1, LANE_EASE_SEC / 2)).toBeCloseTo(0.5)
+    expect(stepLane(0.9, 1, LANE_EASE_SEC)).toBe(1)
+    expect(stepLane(0.2, 0, LANE_EASE_SEC)).toBe(0)
+  })
+  it('AGV 뷰: 달리면 차선으로, 서면 노드 위로 돌아온다', () => {
+    const toWorld = (x, y) => ({ x, y: 0, z: y })
+    const ctx = (now) => ({ now, toWorld, cargo: null, tag: { text: '', cls: '' } })
+    const a = { agvId: 'AGV-B01', kind: 'BODY', comm: 'OK', x: 10, y: 5, theta: 0, updatedAt: 1 }
+    const v = createAgvView(a, () => {})
+    updateAgvView(v, { ...a, driving: true }, ctx(0))
+    updateAgvView(v, { ...a, driving: true }, ctx(LANE_EASE_SEC * 1000))
+    expect(v.y).toBeCloseTo(5 + LANE_OFFSET.BODY)
+    expect(v.x).toBeCloseTo(10)
+    updateAgvView(v, { ...a, driving: false }, ctx(LANE_EASE_SEC * 2000))
+    expect(v.y).toBeCloseTo(5)
+    disposeAgvView(v)
+  })
+  it('마주 오는 두 대 사이는 LANE_GAP만큼 빈다', () => {
+    for (const k of ['PART', 'BODY'])
+      expect(LANE_OFFSET[k] * 2 - AGV_SIZE[k].W).toBeCloseTo(LANE_GAP)
   })
 })

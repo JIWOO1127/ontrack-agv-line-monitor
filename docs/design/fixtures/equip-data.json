@@ -1,0 +1,12 @@
+{
+  "msg_id": "5d2a8e47-1c3b-4f60-8a9e-2b7c4d1e6f01",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "equip_id": "Q-CV1",
+  "values": {
+    "set_hz": 40.0,
+    "output_hz": 40.0,
+    "output_a": 1.8,
+    "run_cmd": 5057,
+    "run": true
+  }
+}

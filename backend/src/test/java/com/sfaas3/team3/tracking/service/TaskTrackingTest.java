@@ -146,6 +146,29 @@ class TaskTrackingTest {
         assertThat(service.taskAssignment(TASK).orElseThrow().agvId()).isEqualTo("AGV-B02");
     }
 
+    @Test
+    void int_범위를_넘는_revision도_받는다() {
+        // FMS가 재시작해도 revision이 줄지 않게 시작 시각(밀리초)에서 시작한다(#60). 13자리라 int(2.1e9)를 넘는다.
+        assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 1).withJson("revision", "1790000000002")))
+                .isEqualTo(Status.ACCEPTED);
+        assertThat(service.task(TASK).orElseThrow().revision()).isEqualTo(1_790_000_000_002L);
+
+        assertThat(send(msg.fmsTask(TASK, "TO_PICKUP", 1).withJson("revision", "1790000000003")))
+                .isEqualTo(Status.ACCEPTED);
+        assertThat(service.task(TASK).orElseThrow().status()).isEqualTo("TO_PICKUP");
+    }
+
+    @Test
+    void int_범위를_넘는_revision도_작거나_같으면_반영하지_않는다() {
+        send(msg.fmsTask(TASK, "TO_PICKUP", 1).withJson("revision", "1790000000003"));
+
+        assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 1).withJson("revision", "1790000000002")))
+                .isEqualTo(Status.STALE);
+        assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 1).withJson("revision", "1790000000003")))
+                .isEqualTo(Status.STALE);
+        assertThat(service.task(TASK).orElseThrow().status()).isEqualTo("TO_PICKUP");
+    }
+
     // ---- 값이 비었거나 범위 밖 ----
 
     @Test

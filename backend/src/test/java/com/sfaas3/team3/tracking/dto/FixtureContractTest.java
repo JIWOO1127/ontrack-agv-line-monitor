@@ -33,6 +33,12 @@ class FixtureContractTest {
     static Stream<Arguments> ontrackFixtures() {
         return Stream.of(
                 Arguments.of("equip-status", EquipStatusMessage.class),
+                Arguments.of("equip-data", EquipDataMessage.class),
+                Arguments.of("equip-event-judgment", EquipEventMessage.class),
+                Arguments.of("equip-event-fault", EquipEventMessage.class),
+                Arguments.of("equip-event-recover", EquipEventMessage.class),
+                Arguments.of("equip-event-kit-consumed", EquipEventMessage.class),
+                Arguments.of("equip-event-kit-supplied", EquipEventMessage.class),
                 Arguments.of("line-status", LineStatusMessage.class),
                 Arguments.of("vehicle-event-body-registered", VehicleEventMessage.class),
                 Arguments.of("vehicle-event-step", VehicleEventMessage.class),
@@ -49,9 +55,19 @@ class FixtureContractTest {
         JsonNode readBack = STRICT.valueToTree(message);
 
         for (Map.Entry<String, JsonNode> field : fixture.properties()) {
-            assertThat(readBack.get(field.getKey()))
+            JsonNode expected = field.getValue();
+            JsonNode actual = readBack.get(field.getKey());
+            if (expected.isIntegralNumber()) {
+                // 같은 값이어도 record 타입(Integer/Long)에 따라 IntNode·LongNode로 달라 노드끼리는 같지 않다. 값으로 비교한다.
+                assertThat(actual).as("필드 %s", field.getKey()).isNotNull();
+                assertThat(actual.isIntegralNumber()).as("필드 %s는 정수", field.getKey()).isTrue();
+                assertThat(actual.bigIntegerValue()).as("필드 %s", field.getKey())
+                        .isEqualTo(expected.bigIntegerValue());
+                continue;
+            }
+            assertThat(actual)
                     .as("필드 %s", field.getKey())
-                    .isEqualTo(field.getValue());
+                    .isEqualTo(expected);
         }
     }
 
@@ -85,6 +101,20 @@ class FixtureContractTest {
         assertThat(handle(service, Messages.VEHICLE_TOPIC, "vehicle-event-body-registered")).isEqualTo(Status.ACCEPTED);
         assertThat(handle(service, Messages.VEHICLE_TOPIC, "vehicle-event-step")).isEqualTo(Status.ACCEPTED);
         assertThat(handle(service, "uagv/v2/ontrack/AGV-B01/state", "agv-state")).isEqualTo(Status.ACCEPTED);
+        assertThat(service.rejectedCount()).isZero();
+    }
+
+    @Test
+    void 설비_event_5종과_data_fixture는_검사를_통과해_반영된다() { // T3-47
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-16T01:15:30.120Z"));
+        TrackingService service = new TrackingService(TestMasterData.basic(), clock);
+
+        assertThat(handle(service, "ontrack/v1/equip/Q-CV1/data", "equip-data")).isEqualTo(Status.ACCEPTED);
+        for (String kind : new String[] {"judgment", "fault", "recover", "kit-consumed", "kit-supplied"}) {
+            String fixture = "equip-event-" + kind;
+            String topic = "ontrack/v1/equip/" + Messages.fixture(fixture).get("equip_id").asString() + "/event";
+            assertThat(handle(service, topic, fixture)).as(fixture).isEqualTo(Status.ACCEPTED);
+        }
         assertThat(service.rejectedCount()).isZero();
     }
 

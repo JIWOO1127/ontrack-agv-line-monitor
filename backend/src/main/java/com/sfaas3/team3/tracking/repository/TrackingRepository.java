@@ -1,14 +1,19 @@
 package com.sfaas3.team3.tracking.repository;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitEvent;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import java.time.Instant;
+import java.util.List;
+import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * M8 상태 저장소. 같은 값을 두 번 저장해도 결과가 같다 (AGENTS.md §6).
@@ -71,5 +76,39 @@ public interface TrackingRepository {
     /** 진행 중인 task 전부 + finishedAfter 이후에 끝난 task, task마다 마지막 배정 */
     default TaskSnapshot loadTasks(Instant finishedAfter) {
         return TaskSnapshot.empty();
+    }
+
+    // ---- 설비 이벤트 (T3-47) ----
+    // 기본은 저장하지 않는다(메모리만). V6 표가 승인·반영되면 JdbcTrackingRepository가 구현한다 (D-068과 같은 방식)
+
+    /**
+     * 설비 이벤트 메시지 1건 = 1행. 같은 msg_id는 한 번만 저장한다.
+     *
+     * @return 새로 저장한 행의 id. 같은 msg_id가 이미 있으면 비어 있다(중복: 키트 재고에 다시 반영하지 않는다, T3-64).
+     *         저장하지 않는 구현은 받은 순번을 준다(같은 ts의 키트 이벤트는 id가 작은 쪽이 현재값)
+     */
+    default OptionalLong saveEquipEvent(EquipEventEntry event) {
+        return OptionalLong.of(MemoryIds.NEXT.incrementAndGet());
+    }
+
+    /**
+     * 키트 이벤트(KIT_CONSUMED·KIT_SUPPLIED)를 설비·키트마다 1건: ts가 가장 늦은 것, 같으면 id가 작은 것 (T3-64).
+     * 설비별 최근 N건 제한(loadRecentEquipEvents)과 따로 읽어, 다른 이벤트가 쌓여도 키트 재고가 빠지지 않는다.
+     */
+    default List<KitEvent> loadLatestKitEvents() {
+        return List.of();
+    }
+
+    /** 저장하지 않는 구현이 행 id 대신 쓰는 받은 순번 */
+    final class MemoryIds {
+        static final AtomicLong NEXT = new AtomicLong();
+
+        private MemoryIds() {
+        }
+    }
+
+    /** 설비마다 ts가 늦은 perEquip개. 복구 때 쓴다 */
+    default List<EquipEventEntry> loadRecentEquipEvents(int perEquip) {
+        return List.of();
     }
 }

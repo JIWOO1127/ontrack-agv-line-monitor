@@ -98,7 +98,8 @@ class TrackingQueryApiTest {
         Map<String, Object> json = JsonPath.read(body, "$");
 
         assertThat(json).containsOnlyKeys("equip_id", "state", "current_body_no", "alarm_code", "state_since",
-                "last_ts", "last_received_at", "utilization", "recent_events");
+                "last_ts", "last_received_at", "utilization", "recent_events",
+                "values", "values_ts", "recent_equip_events"); // 뒤 3개는 T3-47
         assertThat(json.get("state")).isEqualTo("FAULT");
         assertThat(json.get("alarm_code")).isEqualTo("E-102");
         assertThat((String) json.get("last_ts")).endsWith("+09:00");
@@ -111,6 +112,39 @@ class TrackingQueryApiTest {
 
         assertThat((Object) JsonPath.read(body, "$.state")).isNull();
         assertThat((List<?>) JsonPath.read(body, "$.recent_events")).isEmpty();
+        assertThat((Object) JsonPath.read(body, "$.values")).isNull();
+        assertThat((Object) JsonPath.read(body, "$.values_ts")).isNull();
+        assertThat((List<?>) JsonPath.read(body, "$.recent_equip_events")).isEmpty();
+    }
+
+    @Test
+    void 설비_상세에_마지막_values와_설비_이벤트가_실린다() throws Exception { // T3-47
+        send(msg.equipStatus("M5-EQ1", "RUN"));
+        send(msg.equipData("M5-EQ1"));
+        send(msg.equipEvent("M5-EQ1", "fault"));
+
+        String body = okBody("/api/equipments/M5-EQ1");
+
+        assertThat((Map<String, Object>) JsonPath.read(body, "$.values"))
+                .containsEntry("set_hz", 40.0).containsEntry("run_cmd", 5057).containsEntry("run", true);
+        assertThat((String) JsonPath.read(body, "$.values_ts")).endsWith("+09:00");
+        assertThat((Map<String, Object>) JsonPath.read(body, "$.recent_equip_events[0]")).containsOnlyKeys(
+                "event_type", "at", "body_no", "result", "ng_code", "alarm_code", "kit_code", "qty", "stock");
+        assertThat((String) JsonPath.read(body, "$.recent_equip_events[0].event_type")).isEqualTo("FAULT");
+        assertThat((String) JsonPath.read(body, "$.recent_equip_events[0].alarm_code")).isEqualTo("EQ_FAULT");
+        assertThat((String) JsonPath.read(body, "$.recent_equip_events[0].at")).endsWith("+09:00");
+        assertThat((String) JsonPath.read(body, "$.state")).isEqualTo("RUN"); // 이벤트는 상태를 바꾸지 않는다
+    }
+
+    @Test
+    void 상태_메시지_없이_data만_받은_설비도_values가_실린다() throws Exception { // T3-47
+        send(msg.equipData("M4-EQ1").withJson("values", "{\"d200\":12345,\"count\":0}"));
+
+        String body = okBody("/api/equipments/M4-EQ1");
+
+        assertThat((Object) JsonPath.read(body, "$.state")).isNull();
+        assertThat((Map<String, Object>) JsonPath.read(body, "$.values"))
+                .containsEntry("d200", 12345).containsEntry("count", 0);
     }
 
     @Test

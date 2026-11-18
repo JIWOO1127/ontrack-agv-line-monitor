@@ -19,13 +19,17 @@ class VehicleTracker {
     /** 이 공정의 END가 오면 완료로 본다. */
     private static final String LAST_STEP = "OUT";
 
-    private final MasterData masterData;
+    private volatile MasterData masterData; // 기준정보 반영 때 TrackingService가 바꾼다
     // 차량 상태는 저장소에 둔다. 지금은 메모리, 여러 대로 늘리면 Redis (decision D-049)
     private final CurrentStateStore store;
 
     VehicleTracker(MasterData masterData, CurrentStateStore store) {
         this.masterData = masterData;
         this.store = store;
+    }
+
+    void useMasterData(MasterData next) {
+        this.masterData = next;
     }
 
     /** @return 반영한 뒤의 차량 (저장에 쓴다) */

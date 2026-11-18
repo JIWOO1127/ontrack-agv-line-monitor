@@ -5,6 +5,8 @@
 | 파일 | 토픽 | 계약 절 |
 | --- | --- | --- |
 | `equip-status.json` | `ontrack/v1/equip/{equip_id}/status` | 3.1 |
+| `equip-data.json` | `ontrack/v1/equip/{equip_id}/data` | 3.2 (T3-47) |
+| `equip-event-judgment.json`, `equip-event-fault.json`, `equip-event-recover.json`, `equip-event-kit-consumed.json`, `equip-event-kit-supplied.json` | `ontrack/v1/equip/{equip_id}/event` (`event_type` 5종) | 3.3 (T3-47) |
 | `line-status.json` | `ontrack/v1/line/{zone_id}/status` | 3.4 |
 | `vehicle-event-body-registered.json` | `ontrack/v1/vehicle/event` | 3.5 |
 | `vehicle-event-step.json` | `ontrack/v1/vehicle/event` | 3.5 |

@@ -58,7 +58,8 @@ class MessageCheckTest {
                 Arguments.of("없는 설비 상태", m.equipStatus("S2-EQ1", "RUNNING"), RejectReason.INVALID_VALUE),
                 Arguments.of("없는 phase", m.step(BODY, "M1", "FINISH"), RejectReason.INVALID_VALUE),
                 Arguments.of("ts 형식 오류", m.equipStatus("S2-EQ1", "RUN").with("ts", "어제"), RejectReason.INVALID_VALUE),
-                Arguments.of("모르는 토픽", m.equipStatus("S2-EQ1", "RUN").onTopic("ontrack/v1/equip/S2-EQ1/data"),
+                // equip/{id}/data는 T3-47부터 받는다. 계약에 없는 토픽으로 바꿨다
+                Arguments.of("모르는 토픽", m.equipStatus("S2-EQ1", "RUN").onTopic("ontrack/v1/equip/S2-EQ1/config"),
                         RejectReason.UNKNOWN_TOPIC));
     }
 

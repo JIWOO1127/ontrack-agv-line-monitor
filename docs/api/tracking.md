@@ -20,6 +20,7 @@
 | GET | `/api/agvs/{agv_id}` | 200 AGV 1대 | 기준정보에 없으면 404 |
 | GET | `/api/tasks` | 200 목록. 받은 FMS task(`?status=`, `?agv_id=`로 거름). T3-26 | |
 | GET | `/api/tasks/{task_id}` | 200 task 1건 | 받은 적 없으면(또는 보관 시간이 지나 메모리에서 빠졌으면) 404 |
+| GET | `/api/kit-stocks` | 200 목록. **재고 기준 시트의 셀·키트 조합 전부**(셀·키트 순, 지금 기준정보 6개). T3-64 | |
 
 **메시지를 아직 못 받은 설비·구역·AGV**도 목록에 나온다(3D 화면이 기준정보 전체를 그려야 해서, 11/16 결정).
 이때 ID 말고는 모두 `null`(설비·구역 `state: null`, AGV `comm_lost: null`), 목록 필드는 `[]`이다.
@@ -39,11 +40,12 @@
 
 | 채널 | 메시지 | 언제 |
 | --- | --- | --- |
-| `/topic/equipments` | 설비 1대 | 상태 메시지를 반영할 때(1초 재전송 포함), 통신 끊김 판정 때 |
+| `/topic/equipments` | 설비 1대 | 상태 메시지를 반영할 때(1초 재전송 포함), 통신 끊김 판정 때, 설비 이벤트(`equip/{id}/event`)를 반영할 때(T3-47). 설비 값(`data`)만 왔을 때는 보내지 않는다: 다음 상태 메시지 때 최신 `values`가 같이 실린다 |
 | `/topic/zones` | 구역 1개 | 라인 상태를 반영할 때, 통신 끊김 판정 때 |
 | `/topic/vehicles` | 차량 1대 | 차량 이벤트를 반영할 때 |
 | `/topic/agvs` | AGV 1대 | AGV state를 반영할 때. **AGV마다 초당 2번까지**, 그 사이 값은 마지막 것만 |
 | `/topic/tasks` | task 1건 (상세와 같은 모양) | `fms/task`를 반영할 때(revision이 올랐을 때만), task가 있는 상태에서 `fms/assignment`를 반영할 때. T3-26 |
+| `/topic/kit-stocks` | 셀 키트 재고 1건 (목록 항목과 같은 모양) | 새로 저장된 키트 이벤트가 커밋되어 그 셀·키트의 현재값이 바뀌었을 때만. 같은 `msg_id`, 더 오래된 `ts`, 같은 `ts`의 나중 이벤트는 보내지 않는다. T3-64 |
 | `/topic/alerts` | (M9 정지 권고 때) | 아직 보내지 않음 |
 
 - 서버를 다시 켤 때(복구)는 보내지 않는다. 다시 연결하면 REST로 목록을 다시 받는다.
@@ -64,6 +66,14 @@
   "recent_events": [
     {"from": null, "to": "RUN", "at": "2026-11-16T10:00:00+09:00", "alarm_code": null},
     {"from": "RUN", "to": "FAULT", "at": "2026-11-16T10:15:31.12+09:00", "alarm_code": "E-102"}
+  ],
+  "values": null,
+  "values_ts": null,
+  "recent_equip_events": [
+    {"event_type": "KIT_CONSUMED", "at": "2026-11-16T10:14:02.5+09:00", "body_no": "PV5-261116-0002",
+     "result": null, "ng_code": null, "alarm_code": null, "kit_code": "KIT-S2", "qty": null, "stock": 5},
+    {"event_type": "FAULT", "at": "2026-11-16T10:15:31.12+09:00", "body_no": null,
+     "result": null, "ng_code": null, "alarm_code": "E-102", "kit_code": null, "qty": null, "stock": null}
   ]
 }
 ```
@@ -77,8 +87,32 @@
 | `last_ts` / `last_received_at` | 마지막 메시지에 적힌 시각 / 서버가 받은 시각 |
 | `utilization` | 가동률 0~1 = RUN ÷ (RUN+IDLE+STOP+FAULT), 서버가 켜진 뒤 누적(decision D-024). 모르면 `null` |
 | `recent_events` | 상태가 바뀐 기록, 오래된 것부터 최근 20개. `from`이 `null`이면 처음 받은 상태 |
+| `values` | 마지막 설비 값(`equip/{id}/data`)의 `values` 그대로. 키는 설비마다 다르고 서버는 키를 검사하지 않는다(아래 예시). 값이 `null`이면 그 태그를 못 읽은 것("값 모름")이다. 받은 적 없으면 `null`. **DB에 저장하지 않으므로 서버를 다시 켜면 다음 data가 올 때까지(약 1초) `null`**. T3-47 |
+| `values_ts` | 그 data 메시지의 `ts`. `values`가 `null`이면 `null`. 통신이 끊겨도 마지막 값은 남으므로 이 시각으로 오래된 값인지 본다 |
+| `recent_equip_events` | 설비가 보낸 이벤트(`equip/{id}/event`, 계약 §3.3). `ts` 순서로 오래된 것부터 최근 20개. `recent_events`(상태 변화)와 다른 목록이다. T3-47 |
 
-받은 적 없는 설비: `{"equip_id":"CHA-EQ1","state":null,"current_body_no":null,"alarm_code":null,"state_since":null,"last_ts":null,"last_received_at":null,"utilization":null,"recent_events":[]}`
+`values` 예시. 설비 DAS가 보내는 키(영어 snake_case, `docs/design/das-mapping.md` §8). 위 예시의 S2-EQ1처럼 data를 보내지 않는 설비는 `null`이다.
+
+| 설비 | `values` |
+| --- | --- |
+| `Q-CV1` (인버터) | `{"set_hz":40.0,"output_hz":40.0,"output_a":1.8,"run_cmd":5057,"run":true}` |
+| `S1-PLC1` (PLC) | `{"d200":12345,"count":0}` |
+
+`recent_equip_events` 항목: 모든 항목이 같은 필드를 갖고, 그 `event_type`에 없는 필드는 `null`이다.
+
+| 필드 | 뜻 |
+| --- | --- |
+| `event_type` | `JUDGMENT` 판정, `FAULT` 고장, `RECOVER` 복구, `KIT_CONSUMED` 키트 사용, `KIT_SUPPLIED` 키트 보충 |
+| `at` | 이벤트 메시지의 `ts` |
+| `body_no` | `JUDGMENT`·`KIT_CONSUMED`의 차체 |
+| `result` / `ng_code` | `JUDGMENT`의 `OK`/`NG`와 NG 코드(NG01~NG07, OK면 `null`) |
+| `alarm_code` | `FAULT`의 고장 코드. `RECOVER`는 늘 `null` |
+| `kit_code` / `qty` / `stock` | 키트 코드 / 이번 보충 수량(`KIT_SUPPLIED`만) / 사용·보충한 뒤 남은 수량(음수 가능) |
+
+설비 이벤트는 기록만 한다. **설비 `state`는 상태 메시지(`status`)로만 바뀐다**(`FAULT` 이벤트가 와도 `state`는 그대로).
+
+받은 적 없는 설비: `{"equip_id":"CHA-EQ1","state":null,"current_body_no":null,"alarm_code":null,"state_since":null,"last_ts":null,"last_received_at":null,"utilization":null,"recent_events":[],"values":null,"values_ts":null,"recent_equip_events":[]}`
+상태 메시지는 없이 data·이벤트만 받은 설비는 `state` 등은 `null`이고 `values`·`recent_equip_events`만 채워진다.
 
 ## 구역 `zone`
 
@@ -218,7 +252,7 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 | `agv_id` | 지금 맡은 AGV(`fms/task`의 값). 배정 전이면 `null` |
 | `eta_s` | 남은 작업 시간(초, FMS 계산). 지금 FMS는 **배정 때 한 번 계산하고 진행 중에는 갱신하지 않는다**. 끝나면 `0` 또는 `null` |
 | `block_cause` | `BLOCKED`일 때 이유(FMS가 보낸 글자 그대로). 아니면 `null` |
-| `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게) |
+| `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게). 64비트 정수라 13자리 값도 받는다(T3-27) |
 | `assignment` | 마지막 배정(`fms/assignment`). 받은 적 없으면 `null`. `reason`은 `NEAREST` 가장 가까움, `REASSIGN_CELL_FAULT` 셀 고장 재배정, `REASSIGN_AGV_LOST` AGV 통신 끊김 재배정, `MANUAL` 수동. `prev_agv_id`는 재배정 전 AGV(지금 FMS는 늘 `null`), `assigned_at`은 배정 메시지의 시각. assignment가 task보다 먼저 와도 버리지 않고, task가 오면 붙여서 보낸다 |
 | `updated_at` | 이 task에 반영한 마지막 메시지(`fms/task` 또는 `fms/assignment`)의 시각(FMS 시계) |
 
@@ -242,3 +276,35 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 | `block_cause`, `revision` | 읽지 않음 | 서버만 보냄. 화면이 쓰려면 `mapTask`에 더한다 |
 | `assignment` (`agv_id`, `prev_agv_id`, `reason`, `detail`, `assigned_at`) | 읽지 않음 | 배정 이유를 보여 주려면 `mapTask`에 더한다(계약 3.8의 목적) |
 | `status` 값 11개 | 화면 `TASK_STATUS_LABEL`에 모두 있음(`PLANNED`, `REQUESTED` 포함) | 차이 없음 |
+
+## 셀 키트 재고 `kit-stock` (T3-64)
+
+셀(S1~S4)에 쌓인 키트 수. 목록 항목 = `/topic/kit-stocks` 메시지(상세 API는 없다). 키는 `(zone_id, kit_code)`이고, S4는 키트마다 한 행이다.
+계약은 T3-65 OpenAPI v0.1.1 `KitStock`(`current_lot_no`는 lot 요청이라 아직 보내지 않는다).
+
+```json
+{"items":[
+  {"zone_id":"S1","kit_code":"KIT-S1","qty":6,"max_qty":8,"reorder_point":3,"inbound_qty":0,"updated_at":"2026-11-18T10:00:00.12+09:00"},
+  {"zone_id":"S4","kit_code":"KIT-S1","qty":-1,"max_qty":1,"reorder_point":0,"inbound_qty":0,"updated_at":"2026-11-18T10:21:04.5+09:00"}
+],"total":6}
+```
+
+| 필드 | 뜻 |
+| --- | --- |
+| `zone_id`, `kit_code` | 재고 기준 시트의 셀·키트 |
+| `qty` | 그 셀·키트의 마지막 `KIT_CONSUMED`·`KIT_SUPPLIED`(계약 §3.3)에 담긴 `stock` **그대로**. 서버는 더하거나 빼지 않는다. **음수도 그대로**(결품 허용 정책). 이벤트를 받기 전에는 재고 기준 `init_stock` |
+| `max_qty`, `reorder_point` | 재고 기준 시트 `max_stock`, `reorder_point` |
+| `inbound_qty` | 싣고 오는 중인 수량. FMS 공급 작업 계약(T3-45) 전이라 **늘 0** |
+| `updated_at` | 마지막 키트 이벤트의 `ts`. 이벤트를 받기 전에는 초기 적재 시각(서버가 기준정보를 처음 읽은 시각). null이 아니다 |
+
+받는 규칙 (`equip/{equip_id}/event`의 `KIT_*`):
+
+- 셀은 `equip_id`로 기준정보 설비 시트의 `zone_id`를 찾는다. 같은 셀의 여러 설비(예: S4-EQ1·S4-EQ2)에서 온 이벤트는 한 항목으로 합친다.
+- `stock`은 필수 정수다. 없으면 `MISSING_FIELD`로 거부한다. 기준정보에 없는 설비·키트, 재고 기준 시트에 없는 셀·키트 조합은 `UNKNOWN_ID`로 거부한다(이력에도 남지 않는다).
+- 원본은 설비 이벤트 표 `equip_event_message`(T3-47 V6)다. 키트 재고만의 표는 따로 두지 않는다.
+- 같은 `msg_id`는 한 번만 저장하고, 새로 저장된 이벤트만 **커밋된 뒤** 현재값에 반영한다(중복·롤백은 현재값과 발행에 영향 없음).
+- 현재값은 `ts`가 가장 늦은 이벤트다. 더 오래된 `ts`는 이력(`recent_equip_events`)에는 남지만 현재값과 발행을 바꾸지 않는다.
+  같은 `ts`면 **먼저 저장된 이벤트(행 id가 작은 것)**가 남는다. 커밋 순서와 관계없이 같은 결과가 나온다.
+- 초기 적재 시각은 표시용이다. 순서 비교에 쓰지 않으므로 그보다 이른 `ts`의 이벤트도 첫 이벤트로 반영된다.
+- 재시작하면 설비별 최근 20개 복구와 **따로**, 설비·키트마다 최신 키트 이벤트(`ts` 내림차순, 같으면 id 오름차순)를 읽어 셀로 합쳐 복원한다. 다른 이벤트가 많이 쌓여도 재고가 빠지지 않는다. 복원 중에는 보내지 않는다.
+- 음수 `stock` 저장은 V6의 `CHECK (stock >= 0)`을 지우는 마이그레이션(변경안 `docs/plan/T3-64-V8__allow_negative_kit_stock.sql`, **리뷰 대기**)이 반영된 뒤 동작한다.

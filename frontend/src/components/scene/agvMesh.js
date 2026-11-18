@@ -4,8 +4,9 @@
 
 import * as THREE from 'three'
 import { COLORS, agvColor, grayOf } from './colors'
-import { startTrack, nextTrack, poseAt, hold } from './interpolate'
+import { startTrack, nextTrack, poseAt, hold, laneShift, stepLane } from './interpolate'
 import { makeLabel, disposeObject, setText, setClass } from './sceneUtil'
+import { specBodyGroup } from './specBodies'
 
 // 길이(L, 진행 방향) × 높이(H) × 폭(W), m.  PART = 부품 AGV, BODY = 차체 AGV
 export const AGV_SIZE = {
@@ -13,6 +14,13 @@ export const AGV_SIZE = {
   BODY: { L: 4.4, H: 0.35, W: 2.1 },
 }
 const BASE_Y = 0.05 // 바닥 ~ 본체 아래면 (바퀴 자리)
+// 차선 간격(m): 진행 방향 오른쪽으로 이만큼 비켜 그린다. 마주 오는 두 대 사이가 LANE_GAP만큼 비게
+// (통로 폭 4m라 차체 AGV는 바닥 선을 조금 넘는다. 비스듬히 내려다보면 폭에 딱 맞추면 겹쳐 보여서 띄움)
+export const LANE_GAP = 0.6
+export const LANE_OFFSET = {
+  PART: (AGV_SIZE.PART.W + LANE_GAP) / 2,
+  BODY: (AGV_SIZE.BODY.W + LANE_GAP) / 2,
+}
 const BODY_JIG = 0.18 // 차체 AGV 위 받침 블록 높이
 export const BODY_ON_AGV_Y = BASE_Y + 0.35 + BODY_JIG
 const DARK = '#2B2B29'
@@ -90,13 +98,26 @@ function buildCargo(kind, cargo, lost) {
       for (const sz of [-1, 1])
         part(g, 0.3, BODY_JIG, 0.3, sx * S.L * 0.3, deck, sz * S.W * 0.3, rackMat)
     }
-    const geo = vanGeometry(S.L * 0.92, S.W * 0.88)
-    const van = new THREE.Mesh(geo, mat)
-    van.position.y = deck + BODY_JIG
-    van.castShadow = true
-    van.receiveShadow = true
-    van.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edge))
-    g.add(van)
+    if (cargo.spec) {
+      // 검사로 가는 차체: 사양 모양 (T3-60)
+      const glass = new THREE.MeshStandardMaterial({ color: COLORS.bodyEdge, roughness: 0.4 })
+      const body = specBodyGroup(cargo.spec, S.L * 0.92, S.W * 0.88, {
+        body: mat,
+        edge,
+        glass,
+        frame: rackMat,
+      })
+      body.position.y = deck + BODY_JIG
+      g.add(body)
+    } else {
+      const geo = vanGeometry(S.L * 0.92, S.W * 0.88)
+      const van = new THREE.Mesh(geo, mat)
+      van.position.y = deck + BODY_JIG
+      van.castShadow = true
+      van.receiveShadow = true
+      van.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edge))
+      g.add(van)
+    }
     top = deck + BODY_JIG + 1.6
   } else {
     part(g, S.L * 0.7, 0.6, S.W * 0.7, 0, deck, 0, mat, edge)
@@ -172,7 +193,9 @@ export function createAgvView(agv, onSelect) {
     cargoKey: null,
     lost: false,
     track: null,
-    // 지금 그리는 위치 (레이아웃 좌표, 보간됨)
+    lane: 0, // 차선 비율 (0 = 노드 위, 1 = 진행 방향 오른쪽)
+    laneAt: null, // 마지막 차선 계산 시각(ms)
+    // 지금 그리는 위치 (레이아웃 좌표, 보간됨 + 차선)
     x: 0,
     y: 0,
     theta: 0,
@@ -191,8 +214,15 @@ export function updateAgvView(v, agv, ctx) {
   else if (lost && !v.lost) v.track = hold(v.track, ctx.now)
   else if (!lost) v.track = nextTrack(v.track, agv, ctx.now)
   const p = poseAt(v.track, ctx.now)
-  v.x = p.x
-  v.y = p.y
+  // 차선: 달리는 중(driving, 또는 보간 중 위치가 바뀜)이면 오른쪽으로 비켜 서고, 서면 노드 위로 돌아온다
+  const sliding =
+    !p.settled && Math.hypot(v.track.to.x - v.track.from.x, v.track.to.y - v.track.from.y) > 0.01
+  const target = lost ? v.lane : agv.driving || sliding ? 1 : 0
+  v.lane = stepLane(v.lane, target, v.laneAt == null ? 0 : (ctx.now - v.laneAt) / 1000)
+  v.laneAt = ctx.now
+  const off = laneShift(p.theta, v.lane * LANE_OFFSET[v.kind])
+  v.x = p.x + off.dx
+  v.y = p.y + off.dy
   v.theta = p.theta
   const w = ctx.toWorld(v.x, v.y)
   v.group.position.set(w.x, 0, w.z)
@@ -206,7 +236,9 @@ export function updateAgvView(v, agv, ctx) {
   }
 
   // 운송물 (종류·색·통신 상태가 바뀔 때만 다시 만든다)
-  const key = ctx.cargo ? `${ctx.cargo.family}|${ctx.cargo.color}|${lost ? 'L' : ''}` : ''
+  const key = ctx.cargo
+    ? `${ctx.cargo.family}|${ctx.cargo.color}|${ctx.cargo.spec || ''}|${lost ? 'L' : ''}`
+    : ''
   if (key !== v.cargoKey) {
     if (v.cargo) {
       v.group.remove(v.cargo.group)

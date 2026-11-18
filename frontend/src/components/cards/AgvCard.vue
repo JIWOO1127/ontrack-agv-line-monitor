@@ -13,15 +13,16 @@ import {
 } from '../control/format'
 import OvIcon from '../control/OvIcon.vue'
 import { agvBusy } from '@/domain/plantItems'
+import { BATTERY_LOW_DEFAULT } from '@/domain/master/adapter'
 import '../control/overlay.css'
 
 const props = defineProps({
   agv: { type: Object, required: true },
   task: { type: Object, default: null }, // agv.taskId 의 Task (없으면 null)
+  batteryLow: { type: Number, default: BATTERY_LOW_DEFAULT }, // 배터리 주의 기준(%), agvBatteryLow(layout, id)
 })
 const emit = defineEmits(['close', 'select', 'camera'])
 
-const BATTERY_LOW = 30 // 배터리 주의 표시 기준(%). 기준정보 운영 기준에 값이 생기면 그것을 쓴다
 const lost = computed(() => props.agv.comm === 'LOST')
 const none = computed(() => props.agv.comm === 'NONE')
 const battery = computed(() => {
@@ -135,10 +136,10 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
       <dt>배터리</dt>
       <dd>
         <div v-if="battery != null" class="bat">
-          <span class="ov-bar" :class="{ 'is-warning': battery <= BATTERY_LOW }"
+          <span class="ov-bar" :class="{ 'is-warning': battery <= batteryLow }"
             ><i :style="{ width: `${battery}%` }"
           /></span>
-          <span class="mono" :class="{ 'is-warning': battery <= BATTERY_LOW }" data-test="battery"
+          <span class="mono" :class="{ 'is-warning': battery <= batteryLow }" data-test="battery"
             >{{ battery }}%</span
           >
         </div>

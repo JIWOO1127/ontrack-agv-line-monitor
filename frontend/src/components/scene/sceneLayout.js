@@ -5,9 +5,17 @@
 //   three.js 변환: X = x - FACTORY.width / 2,  Z = y - FACTORY.depth / 2,  Y = 높이
 //   방향 theta(rad) = atan2(dy, dx) (레이아웃 좌표). three.js 회전은 rotation.y = -theta
 
-import { unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
+import { agvBatteryLow, unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
+import { ALERT_KIND_LABEL } from '../control/format'
+
+// 지도 경보 글자: 제목 → 없으면 종류 이름(한국어) + 대상. 서버 기본 경보는 title이 비어 올 수 있다(COMM_LOST 등)
+function markText(a) {
+  if (a.title) return a.title
+  const kind = ALERT_KIND_LABEL[a.kind] || a.kind || '경보'
+  return a.target ? `${kind} · ${a.target}` : kind
+}
 
 export const BED_W = 3.0 // 라인 컨베이어 폭
 export const BED_H = 0.5 // 라인 컨베이어 높이 (차체가 올라가는 높이)
@@ -100,22 +108,30 @@ export function pointOf(S, id) {
 // ---------------------------------------------------------------- 구역 상태
 
 // 구역별 상태: 그 구역 설비 상태 + 구역(라인) 상태 중 가장 나쁜 것
-// → Map zoneId → { state, tone, units: { unitId: state }, bufferUsed, bufferCapacity }
+// → Map zoneId → { state, tone, plannedStop, units: { unitId: state }, bufferUsed, bufferCapacity }
+// 계획 정지(T3-59): 컨베이어 설비(Q-CV1 등)의 STOP은 권고에 따라 작업자가 일부러 멈춘 것이라 이상이 아니다.
+//   상태 글자는 '정지'로 두되 색(tone)은 칠하지 않는다. 컨베이어가 흰색·멈춤으로 바뀌는 것이 잘 보이게.
+//   고장(DOWN)·통신 끊김·모름은 지금처럼 색을 칠한다.
 export function zoneStates(S, equipments, zones) {
   const out = new Map()
   const get = (zid) => {
     let z = out.get(zid)
     if (!z) {
-      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null }
+      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null, plannedStop: false }
       out.set(zid, z)
     }
     return z
   }
+  const conveyorIds = new Set(
+    (S.layout?.OTHER_DEVICES || []).filter((d) => /컨베이어/.test(d.type || '')).map((d) => d.id),
+  )
   for (const q of Object.values(equipments || {})) {
     if (!q?.equipId) continue
+    const planned = q.state === 'STOP' && conveyorIds.has(q.equipId)
     for (const zid of zonesOfEquipment(S.layout, q.equipId, q.zoneId)) {
       const z = get(zid)
-      if (q.state) z.states.push(q.state)
+      if (planned) z.plannedStop = true
+      else if (q.state) z.states.push(q.state)
       z.units[q.equipId] = q.state || null
     }
   }
@@ -127,10 +143,13 @@ export function zoneStates(S, equipments, zones) {
     z.bufferCapacity = zs.bufferCapacity ?? null
   }
   for (const [zid, z] of out) {
-    const state = worstState(z.states)
+    const worst = worstState(z.states)
+    // 더 나쁜 상태(고장 등)가 없을 때만 계획 정지를 글자로 보인다. 색은 worst를 따른다
+    const planned = z.plannedStop && !stateTone(worst)
     out.set(zid, {
-      state,
-      tone: stateTone(state),
+      state: planned ? 'STOP' : worst,
+      tone: stateTone(worst),
+      plannedStop: planned,
       units: z.units,
       bufferUsed: z.bufferUsed,
       bufferCapacity: z.bufferCapacity,
@@ -191,12 +210,32 @@ export function placeVehicles(S, vehicles, agvs) {
 
 // ---------------------------------------------------------------- AGV
 
-// AGV 운송물 → { family: 'BODY'|'SEAT'|'CARGO'|'WAV'|…|'KIT', color } | null
-export function cargoOf(layout, loads) {
+// 차체를 어떤 모양으로 그릴까 (T3-60). 늘 모양 코드를 돌려준다(공통 밴은 쓰지 않음)
+// - 셀 작업 전 공통 차체 = 운전석 + 프레임(샤시캡 모양, BASE_SHAPE). 메인 라인·BF·BF → 셀 운반이 모두 이 모양
+// - 셀에서 사양별 뒷부분을 단 뒤 검사로 갈 때부터 그 사양 모양:
+//   AGV가 싣고 가는 중이면 그 task 목적지 스테이션이 검사 흐름 구역(Q1 투입구)일 때,
+//   라인 위면 지금 구역이 검사 흐름(Q1~Q3) 안일 때
+// - 샤시캡 사양은 셀을 거치지 않으므로(BF → Q1) 끝까지 샤시캡. 사양을 모르면 공통 차체
+export const BASE_SHAPE = 'CHASSIS'
+export function bodyShapeSpec(layout, vehicle, task = null) {
+  const spec = vehicle?.spec
+  if (!spec || spec === BASE_SHAPE) return BASE_SHAPE
+  const flow = layout?.INSPECTION_FLOW || []
+  const zid = task ? layout?.STATIONS?.[task.toStation]?.zoneId : vehicle.currentZone
+  return zid && flow.includes(zid) ? spec : BASE_SHAPE
+}
+
+// AGV 운송물 → { family: 'BODY'|'SEAT'|'CARGO'|'WAV'|…|'KIT', color, spec? } | null
+// ctx = { vehicles, task } 를 주면 차체 운반물에 사양(spec)을 붙인다 (bodyShapeSpec 규칙)
+export function cargoOf(layout, loads, ctx = null) {
   const l = (loads || []).find((x) => x && x.loadType)
   if (!l) return null
   const fam = layout?.PART_FAMILIES || {}
-  if (l.loadType === 'BODY') return { family: 'BODY', color: fam.BODY?.color || '#A08ED0' }
+  if (l.loadType === 'BODY') {
+    const v = ctx?.vehicles?.[l.loadId] ?? null
+    const spec = bodyShapeSpec(layout, v, ctx?.task ?? null)
+    return { family: 'BODY', color: fam.BODY?.color || '#A08ED0', ...(spec ? { spec } : {}) }
+  }
   const parts = layout?.PARTS || {}
   const id = String(l.loadId || '')
   const code = parts[id] ? id : Object.keys(parts).find((k) => k !== 'BIW' && id.startsWith(k))
@@ -219,10 +258,7 @@ export function agvTag(agv, layout) {
     parts.push(err.text || err.code || '오류')
     cls = 'is-fault'
   }
-  const low =
-    (layout?.AGV_FLEET || []).find((a) => a.id === agv.agvId)?.batteryLow ??
-    layout?.SETTINGS?.batteryLow ??
-    20
+  const low = agvBatteryLow(layout, agv.agvId)
   if (Number.isFinite(agv.batteryPct) && agv.batteryPct <= low)
     parts.push(`배터리 ${fmtPct(agv.batteryPct)}`)
   if (agv.mode === 'MANUAL') parts.push('수동')
@@ -286,7 +322,7 @@ export function alertMarks(S, alerts) {
     if (!p) continue
     const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [] }
     if (LEVEL_RANK[a.level] < LEVEL_RANK[m.level]) m.level = a.level
-    m.rows.push(a.title || a.kind)
+    m.rows.push(markText(a))
     byPoint.set(key, m)
   }
   return [...byPoint.values()]

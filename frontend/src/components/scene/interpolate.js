@@ -79,3 +79,18 @@ export function hold(track, now) {
   const at = { x: p.x, y: p.y, theta: p.theta }
   return { ...track, from: at, to: at, t0: now, dur: 0 }
 }
+
+// ---- 차선 (화면에서만). 같은 통로를 오가는 AGV가 겹쳐 보이지 않게, 달리는 동안 진행 방향 오른쪽으로 비켜 그린다.
+// 기준정보 경로·FMS 좌표는 그대로다. 서 있을 때(도킹·충전·대기)는 노드 위로 돌아온다.
+// 화면 좌표: 레이아웃 y가 아래쪽(월드 z)이라, 위에서 볼 때 진행 방향 (cosθ, sinθ)의 오른쪽 = (-sinθ, cosθ)
+export const LANE_EASE_SEC = 0.6 // 비켜 서기·돌아오기에 걸리는 시간
+
+export function laneShift(theta, dist) {
+  return { dx: -Math.sin(theta) * dist, dy: Math.cos(theta) * dist }
+}
+
+// 차선 비율 w(0 = 노드 위, 1 = 차선)를 target 쪽으로 dtSec만큼 옮긴다
+export function stepLane(w, target, dtSec) {
+  const step = Math.max(0, dtSec) / LANE_EASE_SEC
+  return target > w ? Math.min(target, w + step) : Math.max(target, w - step)
+}

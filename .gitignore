@@ -33,6 +33,7 @@ coverage/
 __pycache__/
 *.pyc
 .venv/
+.venv-opcua/
 
 # Node-RED (if used)
 flows_cred.json

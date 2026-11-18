@@ -12,15 +12,7 @@ import { useSessionStore } from '@/stores/session'
 import { fetchPlans } from '@/api/plans'
 import { fetchVehicle } from '@/api/plant'
 import { lsGet, lsSet } from './format'
-import {
-  RECOMMENDATION_KINDS,
-  bannerItems,
-  doneText,
-  groupTasks,
-  kpis,
-  needsAck,
-  wipVehicles,
-} from './summary'
+import { RECOMMENDATION_KINDS, bannerItems, doneText, kpis, needsAck, taskBoard } from './summary'
 import OvDrawer from './OvDrawer.vue'
 import OvIcon from './OvIcon.vue'
 import AlertBanner from './AlertBanner.vue'
@@ -87,8 +79,8 @@ async function loadPlans() {
     planError.value = '계획 진행률을 불러오지 못함'
   }
 }
-const wipCount = computed(() => wipVehicles(plant.vehicles).length)
-const taskGroups = computed(() => groupTasks(plant.tasks))
+// 손잡이 숫자 (목업: 진행 · 대기 · 지연 위험 → 여기서는 막힘)
+const taskGroups = computed(() => taskBoard(plant.tasks))
 const kpi = computed(() =>
   kpis({
     vehicles: plant.vehicles,
@@ -206,6 +198,7 @@ onBeforeUnmount(() => {
         :loading="vehicleLoading"
         :can-history="canHistory"
         :layout="plant.layout"
+        :kit-stocks="plant.kitStocks"
         @close="plant.clearSelection()"
         @select="onSelect"
         @camera="onCardCamera"
@@ -213,8 +206,8 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 왼쪽 서랍: 차량 · 작업 -->
-    <OvDrawer side="left" :open="ui.left" label="차량 · 작업" @toggle="ui.left = !ui.left">
+    <!-- 왼쪽 서랍: 작업 · 설비 (목업 FE-FLT-01) -->
+    <OvDrawer side="left" :open="ui.left" label="작업 · 설비" @toggle="ui.left = !ui.left">
       <WorkPanel
         :vehicles="plant.vehicles"
         :tasks="plant.tasks"
@@ -222,16 +215,20 @@ onBeforeUnmount(() => {
         :plan-error="planError"
         :agvs="plant.agvs"
         :equipments="plant.equipments"
+        :kit-stocks="plant.kitStocks"
         :layout="plant.layout"
         @select="onSelect"
       />
       <template #handle>
-        <b>차량 · 작업</b>
+        <b>작업 · 설비</b>
         <span class="h-num"
-          >재공 <span class="mono">{{ wipCount }}</span></span
+          >진행 <span class="mono">{{ taskGroups.active.length }}</span></span
         >
         <span class="h-num"
           >대기 <span class="mono">{{ taskGroups.waiting.length }}</span></span
+        >
+        <span v-if="taskGroups.blocked" class="h-num is-warning" data-test="handle-blocked"
+          >막힘 <span class="mono">{{ taskGroups.blocked }}</span></span
         >
       </template>
     </OvDrawer>

@@ -69,7 +69,7 @@ class LineTrackingTest {
     void A4_통신_끊김_판정_시간은_기준정보_값을_쓴다() {
         MasterData basic = TestMasterData.basic();
         MasterData tenSeconds = new MasterData(basic.equipIds(), basic.zoneIds(), basic.agvIds(), basic.specCodes(),
-                basic.steps(), Duration.ofSeconds(10));
+                basic.kitCodes(), basic.steps(), Duration.ofSeconds(10));
         TrackingService slow = new TrackingService(tenSeconds, clock);
         Msg line = msg.lineStatus("M3", "RUN", 0, 0);
         Msg equip = msg.equipStatus("S2-EQ1", "RUN");

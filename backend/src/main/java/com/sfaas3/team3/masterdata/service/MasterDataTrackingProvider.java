@@ -1,11 +1,13 @@
 package com.sfaas3.team3.masterdata.service;
 
+import com.sfaas3.team3.tracking.domain.KitPolicy;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
 import com.sfaas3.team3.tracking.service.MasterDataProvider;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,11 +22,13 @@ import org.springframework.stereotype.Service;
  *
  * <p>매핑 규칙은 T3-8 decision D-042(JsonMasterDataProvider)와 같다. 출처만 JSON 파일 → 공용 조회 서비스로 바뀐다.
  * <ul>
- *   <li>설비 ID = 설비 시트 equip_id, AGV ID = AGV 시트 agv_id, 사양 코드 = 사양 시트 spec_code</li>
+ *   <li>설비 ID = 설비 시트 equip_id, AGV ID = AGV 시트 agv_id, 사양 코드 = 사양 시트 spec_code,
+ *       키트 코드 = 키트 시트 kit_code (T3-47)</li>
  *   <li>공정 = 라우팅 시트(seq 순서). 셀 행("사양 시트의 셀 (S1~S4)")은 사양 시트의 default_cell·overflow_cell 중
  *       구역 시트 zone_type이 "셀"인 구역으로 펼쳐 같은 seq에 둔다. 시작 = has_start_time, 판정 = has_result가 "예"로 시작</li>
  *   <li>라인 구역(line/{zone_id}/status를 보내는 구역) = 라우팅에서 BF까지(IN, M1~M5, BF. 계약 2장, D-033)</li>
  *   <li>통신 끊김 판정 시간 = 운영 기준 시트 item "통신 끊김 판정 시간"의 value, unit은 "초"여야 한다(D-032)</li>
+ *   <li>설비 → 구역 = 설비 시트 equip_id → zone_id, 키트 재고 기준 = 재고 기준 시트 행(정수만) (T3-64)</li>
  * </ul>
  *
  * <p>@Primary: T3-8의 TrackingConfig가 같은 타입의 임시 빈(JsonMasterDataProvider)을 만들어도 이것이 주입된다.
@@ -47,8 +51,16 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
         this.query = query;
     }
 
+    /**
+     * 지금 버전 하나에서 읽는다(시트마다 따로 읽다가 그 사이 반영이 끼면 두 버전이 섞인다). 시작할 때와 기준정보 반영 뒤
+     * (TrackingMasterDataReloader) 부른다.
+     */
     @Override
     public MasterData load() {
+        return new MasterDataTrackingProvider(query.snapshot()).read();
+    }
+
+    private MasterData read() {
         List<Map<String, Object>> routing = query.rows("routing");
         List<Map<String, Object>> equipment = query.rows("equipment");
         if (routing.isEmpty() || equipment.isEmpty()) {
@@ -61,8 +73,40 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
                 lineZones(steps),
                 column(query.rows("agvs"), "agv_id"),
                 column(query.rows("specs"), "spec_code"),
+                column(query.rows("kits"), "kit_code"), // 키트 시트 (T3-47)
                 steps,
-                commLostAfter());
+                commLostAfter(),
+                equipZones(equipment),
+                kitPolicies());
+    }
+
+    /**
+     * 설비 시트 equip_id → zone_id (T3-64). 키트 이벤트를 보낸 설비의 셀을 찾는다.
+     * zone_id가 빈 설비는 넣지 않는다: 그 설비의 키트 이벤트만 거부되고 나머지 M8은 그대로 돈다.
+     */
+    private static Map<String, String> equipZones(List<Map<String, Object>> equipment) {
+        Map<String, String> zones = new LinkedHashMap<>();
+        for (Map<String, Object> r : equipment) {
+            if (r.get("zone_id") instanceof String zone && !zone.isBlank()) {
+                zones.put(text(r, "equip_id"), zone);
+            }
+        }
+        return zones;
+    }
+
+    /** 재고 기준 시트 (T3-64). 수량은 정수여야 한다(시뮬레이터 stock이 정수) */
+    private List<KitPolicy> kitPolicies() {
+        return query.rows("inventory_policy").stream()
+                .map(r -> new KitPolicy(text(r, "zone_id"), text(r, "kit_code"), integer(r, "init_stock"),
+                        integer(r, "max_stock"), integer(r, "reorder_point")))
+                .toList();
+    }
+
+    private static int integer(Map<String, Object> row, String column) {
+        if (!(row.get(column) instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue())) {
+            throw new IllegalStateException("기준정보 재고 기준 " + column + " 값이 정수가 아니다: " + row.get(column));
+        }
+        return n.intValue();
     }
 
     private List<StepDef> steps(List<Map<String, Object>> routing) {

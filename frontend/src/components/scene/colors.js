@@ -16,6 +16,8 @@ export const COLORS = {
   edge: '#B8B8B2',
   aisleLine: '#FFFFFF',
   bodyOnLine: '#C4C4BE', // 라인 위 차체(제품): 흰 설비와 구분되는 회색
+  conveyorRun: '#A3A39D', // 흐르는 컨베이어 윗면 (T3-59, ISA-101식 가동 = 채움). 멈추면 equipment(흰색). 라인 위 차체보다 진하게
+  flowArrowRun: '#FFFFFF', // 흐르는 컨베이어 위 화살표 (진한 윗면 위 흰색)
   bodyEdge: '#5F5F5A',
   rack: '#9A9A94', // AGV 위 카트·받침
 }
@@ -80,7 +82,11 @@ const TONE_COLOR = {
   unknown: '#BDBDB7',
 }
 export function equipColor(state) {
-  return TONE_COLOR[stateTone(state)] || COLORS.equipment
+  return toneColor(stateTone(state))
+}
+// 톤(critical·warning·unknown·null) → 3D 색. 상태 글자와 색을 따로 정할 때(계획 정지 등) 쓴다
+export function toneColor(tone) {
+  return TONE_COLOR[tone] || COLORS.equipment
 }
 
 // 통신 끊김이면 같은 밝기의 회색 ('#RRGGBB' → '#RRGGBB')

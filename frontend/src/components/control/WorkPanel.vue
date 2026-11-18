@@ -1,25 +1,28 @@
 <script setup>
-// 왼쪽 서랍 "차량 · 작업": 계획 진행률(B14) · 재공 차량(현재 공정, 재작업 표시) · AGV task(진행·대기)
+// 왼쪽 서랍 "작업 · 설비" (목업 FE-FLT-01): 계획 진행률(B14) · 작업(진행 중/대기/최근 완료) · 재공 차량
 // · AGV 현황(FleetList) · 설비 현황(EquipStatusList)
 // 줄을 누르면 상세 카드(select). 계산은 summary.js.
 import { computed, ref } from 'vue'
 import {
+  EQUIP_STATE_LABEL,
   LEG_LABEL,
   SPEC_LABEL,
   TASK_STATUS_LABEL,
   TASK_TYPE_LABEL,
   label,
-  mss,
   pct,
+  stateClass,
 } from './format'
 import {
   currentStep,
   fleetRows,
   fleetSummary,
-  groupTasks,
+  legProgress,
   planProgress,
+  taskBoard,
   reworkCount,
   wipVehicles,
+  zoneJobs,
 } from './summary'
 import FleetList from './FleetList.vue'
 import EquipStatusList from './EquipStatusList.vue'
@@ -31,11 +34,13 @@ const props = defineProps({
   planError: { type: String, default: '' },
   agvs: { type: [Array, Object], default: () => [] },
   equipments: { type: [Array, Object], default: () => [] },
+  kitStocks: { type: Object, default: () => ({}) }, // 셀 키트 재고 { zoneId: KitStock }
   layout: { type: Object, default: null },
 })
 const emit = defineEmits(['select'])
 
-const tab = ref('vehicles')
+const tab = ref('tasks')
+const filter = ref('active') // 작업 탭: active 진행 중 · waiting 대기 · recent 최근 완료
 const wip = computed(() =>
   wipVehicles(props.vehicles).map((v) => {
     const s = currentStep(v)
@@ -46,32 +51,45 @@ const wip = computed(() =>
     return { v, step: s, phase, rework: reworkCount(v) }
   }),
 )
-const groups = computed(() => groupTasks(props.tasks))
+const board = computed(() => taskBoard(props.tasks))
+const shown = computed(() => board.value[filter.value] || [])
+const FILTERS = [
+  { id: 'active', label: '진행 중', empty: '진행 중인 작업 없음', test: 'task-active' },
+  { id: 'waiting', label: '대기', empty: '대기 작업 없음', test: 'task-waiting' },
+  { id: 'recent', label: '최근 완료', empty: '최근 30분 안에 끝난 작업 없음', test: 'task-recent' },
+]
+const zones = computed(() => zoneJobs(props.vehicles, props.equipments, props.layout))
+const cur = computed(() => FILTERS.find((f) => f.id === filter.value))
+// 스테이션 이름 (기준정보). 없으면 ID 그대로
+const stationName = (id) => (id ? props.layout?.STATIONS?.[id]?.name || id : '—')
+const shortBody = (no) => (no ? String(no).split('-').pop() : '')
 const prog = computed(() => planProgress(props.plans))
 const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), props.layout))
 </script>
 
 <template>
   <div class="ov-head">
-    <span class="ov-title">차량 · 작업</span>
+    <span class="ov-title">작업 · 설비</span>
     <div class="ov-seg" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        :class="{ on: tab === 'vehicles' }"
-        :aria-selected="tab === 'vehicles'"
-        @click="tab = 'vehicles'"
-      >
-        재공 <span class="mono">{{ wip.length }}</span>
-      </button>
       <button
         type="button"
         role="tab"
         :class="{ on: tab === 'tasks' }"
         :aria-selected="tab === 'tasks'"
+        data-test="tab-tasks"
         @click="tab = 'tasks'"
       >
-        작업 <span class="mono">{{ groups.active.length + groups.waiting.length }}</span>
+        작업 <span class="mono">{{ board.active.length + board.waiting.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :class="{ on: tab === 'vehicles' }"
+        :aria-selected="tab === 'vehicles'"
+        data-test="tab-vehicles"
+        @click="tab = 'vehicles'"
+      >
+        재공 <span class="mono">{{ wip.length }}</span>
       </button>
       <button
         type="button"
@@ -150,77 +168,284 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
       v-else-if="tab === 'equipments'"
       :equipments="equipments"
       :vehicles="vehicles"
+      :kit-stocks="kitStocks"
       :layout="layout"
       @select="(k, id) => emit('select', k, id)"
     />
 
     <template v-else>
-      <div class="ov-sec-title">
+      <div class="tsum" data-test="task-summary">
         <span
-          >진행 <span class="mono">{{ groups.active.length }}</span></span
-        ><span class="ov-faint" style="font-weight: 400">ETA 짧은 순</span>
-      </div>
-      <div v-if="!groups.active.length" class="ov-empty">진행 중인 작업 없음</div>
-      <button
-        v-for="t in groups.active"
-        :key="t.taskId"
-        type="button"
-        class="row task"
-        data-test="task-active"
-        @click="emit('select', 'agv', t.agvId)"
-      >
-        <span class="mono body">{{ t.taskId }}</span>
-        <span class="spec">{{ label(TASK_TYPE_LABEL, t.type) }}</span>
-        <span class="step"
-          ><span class="mono">{{ t.fromStation || '—' }}</span> →
-          <span class="mono">{{ t.toStation || '—' }}</span></span
+          >진행 <b class="mono">{{ board.active.length }}</b></span
         >
-        <span class="tail">
-          <span class="mono">{{ t.agvId }}</span>
-          <span class="ov-muted"
-            >{{ label(TASK_STATUS_LABEL, t.status)
-            }}<template v-if="t.etaS != null">
-              · <span class="mono">{{ mss(t.etaS) }}</span></template
-            ></span
+        <span
+          >대기 <b class="mono">{{ board.waiting.length }}</b></span
+        >
+        <span :class="{ 'is-warning': board.blocked }"
+          >막힘 <b class="mono">{{ board.blocked }}</b></span
+        >
+      </div>
+      <div class="tfilter">
+        <div class="ov-seg" role="group" aria-label="작업 고르기">
+          <button
+            v-for="f in FILTERS"
+            :key="f.id"
+            type="button"
+            :class="{ on: filter === f.id }"
+            :aria-pressed="filter === f.id"
+            :data-test="'filter-' + f.id"
+            @click="filter = f.id"
           >
-          <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
-        </span>
-      </button>
-
-      <div class="ov-sec-title">
-        <span
-          >대기 <span class="mono">{{ groups.waiting.length }}</span></span
-        ><span class="ov-faint" style="font-weight: 400">AGV 배정 전</span>
+            {{ f.label }}
+          </button>
+        </div>
+        <span class="ov-faint tfilter-hint">배정·재배정은 FMS가 자동</span>
       </div>
-      <div v-if="!groups.waiting.length" class="ov-empty">대기 작업 없음</div>
-      <div
-        v-for="t in groups.waiting"
+      <div v-if="!shown.length" class="ov-empty">{{ cur.empty }}</div>
+      <component
+        :is="t.agvId ? 'button' : 'div'"
+        v-for="t in shown"
         :key="t.taskId"
-        class="row task static"
-        data-test="task-waiting"
+        :type="t.agvId ? 'button' : undefined"
+        class="trow"
+        :class="{ static: !t.agvId, blocked: t.status === 'BLOCKED' }"
+        :data-test="cur.test"
+        @click="t.agvId && emit('select', 'agv', t.agvId)"
       >
-        <span class="mono body">{{ t.taskId }}</span>
-        <span class="spec">{{ label(TASK_TYPE_LABEL, t.type) }}</span>
-        <span class="step"
-          ><span class="mono">{{ t.fromStation || '—' }}</span> →
-          <span class="mono">{{ t.toStation || '—' }}</span></span
-        >
-        <span class="tail" :class="{ 'is-warning': t.status === 'BLOCKED' }">
-          <span>{{ label(TASK_STATUS_LABEL, t.status) }}</span>
-          <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
-          <span v-else-if="t.leg" class="ov-faint">{{ LEG_LABEL[t.leg] }}</span>
+        <span class="l1">
+          <b class="mono tid">{{ t.taskId }}</b>
+          <span class="ov-tag">{{ label(TASK_TYPE_LABEL, t.type) }}</span>
+          <span v-if="t.bodyNo" class="veh"
+            ><i class="sw" /><span class="mono">{{ shortBody(t.bodyNo) }}</span>
+            {{ SPEC_LABEL[t.spec] || t.spec || '' }}</span
+          >
+          <span class="st" :class="{ 'is-warning': t.status === 'BLOCKED' }">{{
+            label(TASK_STATUS_LABEL, t.status)
+          }}</span>
         </span>
-      </div>
+        <span class="l2">
+          <span class="dest"
+            >→ {{ stationName(t.toStation)
+            }}<span v-if="t.leg" class="ov-faint"> · {{ LEG_LABEL[t.leg] }}</span></span
+          >
+          <span class="mono ov-muted">{{ t.fromStation || '' }}</span>
+          <span class="mono">{{ t.agvId || 'AGV 배정 전' }}</span>
+          <span class="legbar" data-test="legbar"
+            ><i
+              v-for="k in legProgress(t.status).total"
+              :key="k"
+              :class="{ on: k <= legProgress(t.status).done }"
+          /></span>
+        </span>
+        <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
+      </component>
+
+      <!-- 설비·라인 작업: 지금 차량이 들어와 있는 구역별 (진행 중 필터에서만) -->
+      <template v-if="filter === 'active' && zones.length">
+        <div class="ov-sec-title">
+          <span
+            >설비·라인 작업 <span class="mono">{{ zones.length }}</span></span
+          >
+          <span class="ov-faint" style="font-weight: 400">차량이 있는 구역</span>
+        </div>
+        <div v-for="z in zones" :key="z.zoneId" class="zjob" data-test="zone-job">
+          <button
+            type="button"
+            class="zj-head"
+            data-test="zone-job-head"
+            @click="emit('select', 'zone', z.zoneId)"
+          >
+            <b class="mono">{{ z.zoneId }}</b>
+            <span class="ov-muted">{{ z.name }}</span>
+            <span class="zj-eq">
+              <span
+                v-for="u in z.units"
+                :key="u.id"
+                class="mono zj-unit"
+                :class="stateClass(u.state)"
+                :title="u.name"
+                data-test="zone-job-unit"
+                >{{ u.id }} {{ label(EQUIP_STATE_LABEL, u.state) }}</span
+              >
+            </span>
+          </button>
+          <button
+            v-for="c in z.vehicles"
+            :key="c.bodyNo"
+            type="button"
+            class="zj-veh"
+            data-test="zone-job-vehicle"
+            @click="emit('select', 'vehicle', c.bodyNo)"
+          >
+            <span class="mono">{{ shortBody(c.bodyNo) }}</span>
+            <span class="ov-muted">{{ SPEC_LABEL[c.spec] || c.spec }}</span>
+            <span class="ov-muted zj-step">{{ c.stepLabel }}</span>
+            <span class="zj-phase">{{ c.phase }}</span>
+          </button>
+        </div>
+      </template>
     </template>
   </div>
 </template>
 
 <style scoped>
-.cause {
-  max-width: 140px;
+.zjob {
+  border-bottom: 1px solid var(--line);
+}
+.zj-head,
+.zj-veh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: var(--surface);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.zj-head {
+  flex-wrap: wrap;
+  padding: 6px 12px 2px;
+}
+.zj-veh {
+  padding: 2px 12px 2px 28px;
+}
+.zj-head:hover,
+.zj-veh:hover {
+  background: var(--surface-2);
+}
+.zj-eq {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  margin-left: auto;
+}
+.zj-unit {
+  white-space: nowrap;
+}
+.zj-step {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zj-phase {
+  margin-left: auto;
+  color: var(--text-2);
+}
+.cause {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--warning);
+  font-size: var(--fs-sm);
+}
+.tsum {
+  display: flex;
+  gap: 14px;
+  padding: 8px 12px 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.tsum b {
+  color: var(--text);
+}
+.tfilter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+/* 서랍이 좁아도 필터 글자는 줄바꿈하지 않는다(버튼 높이가 고정이라 두 줄이면 잘림). 줄어드는 건 오른쪽 안내 글 */
+.tfilter .ov-seg {
+  flex-shrink: 0;
+}
+.tfilter .ov-seg button {
+  white-space: nowrap;
+}
+.tfilter-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.trow:hover {
+  background: var(--surface-2);
+}
+.trow.static {
+  cursor: default;
+}
+.trow.static:hover {
+  background: var(--surface);
+}
+.trow.blocked {
+  box-shadow: inset 2px 0 0 var(--warning);
+}
+.l1,
+.l2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tid {
+  font-weight: 600;
+}
+.veh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.sw {
+  width: 9px;
+  height: 9px;
+  background: var(--agv-body);
+  opacity: 0.6;
+}
+.st {
+  margin-left: auto;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.dest {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legbar {
+  display: inline-flex;
+  gap: 2px;
+}
+.legbar i {
+  width: 9px;
+  height: 4px;
+  background: var(--line);
+}
+.legbar i.on {
+  background: var(--text-2);
 }
 .ov-head .ov-seg {
   margin-left: auto;

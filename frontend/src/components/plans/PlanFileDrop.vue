@@ -5,6 +5,7 @@ import './plans.css'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false },
+  compact: { type: Boolean, default: false }, // 한 줄 높이 (계획 시트 아래)
   label: { type: String, default: '투입 계획 CSV를 끌어다 놓거나 눌러서 고르세요' },
 })
 const emit = defineEmits(['file'])
@@ -31,7 +32,7 @@ function onDrop(e) {
 <template>
   <div
     class="drop"
-    :class="{ over, disabled }"
+    :class="{ over, disabled, compact }"
     role="button"
     :tabindex="disabled ? -1 : 0"
     :aria-disabled="disabled"
@@ -85,6 +86,11 @@ function onDrop(e) {
   color: var(--text-2);
   cursor: pointer;
   text-align: center;
+}
+.drop.compact {
+  flex-direction: row;
+  min-height: 44px;
+  padding: 8px 16px;
 }
 .drop:hover,
 .drop.over {

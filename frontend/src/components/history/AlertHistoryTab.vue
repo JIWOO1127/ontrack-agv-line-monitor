@@ -13,6 +13,11 @@ import {
   hms,
 } from '@/components/control/format'
 import { durText, filterAlerts, resolveSec, resolveSummary, sortAlerts } from '@/domain/history'
+import { alertCsv, csvName } from '@/domain/historyExport'
+import { downloadText } from '@/components/plans/planTemplate'
+
+// 지금 거른 행 그대로 CSV로 (목업 07 'CSV 내보내기')
+const exportCsv = () => downloadText(csvName('경보'), alertCsv(rows.value))
 
 const list = ref([])
 const loading = ref(false)
@@ -77,6 +82,15 @@ function toggle(id) {
           @click="load"
         >
           {{ loading ? '읽는 중…' : '새로 고침' }}
+        </button>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="!rows.length"
+          data-test="csv"
+          @click="exportCsv"
+        >
+          CSV 내보내기
         </button>
       </header>
 

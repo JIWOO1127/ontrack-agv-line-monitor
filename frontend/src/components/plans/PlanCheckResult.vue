@@ -86,7 +86,8 @@ const releasable = computed(() => props.check.ok && !!props.check.planId && !pro
         </button>
         <span v-if="releasedAlready" class="why">이미 발행된 계획입니다</span>
         <span v-else-if="!check.ok" class="why bad"
-          >틀린 곳을 고친 파일을 다시 올리세요. 틀린 행이 하나라도 있으면 발행하지 않습니다.</span
+          >틀린 곳을 고쳐 다시 올리세요(계획 시트는 빨간 칸을 고치고 [검증하기]). 틀린 행이 하나라도
+          있으면 발행하지 않습니다.</span
         >
       </div>
     </div>

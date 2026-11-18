@@ -81,7 +81,7 @@ async function doImport() {
   } catch (e) {
     importErrors.value = e?.status === 400 ? (e.errors ?? []) : []
     if (e?.status === 404 || e?.status === 405)
-      say(`서버에 아직 올리기 기능이 없습니다 (T3-24 진행 중): ${e.message}`, true)
+      say(`서버에 아직 올리기 기능이 없습니다: ${e.message}`, true)
     else
       say(
         `올리지 못했습니다: ${e?.message || '알 수 없는 오류'}. 기준정보는 바뀌지 않았습니다.`,
@@ -106,7 +106,7 @@ async function doImport() {
       {{ message }}
     </p>
 
-    <MasterPreview :sheets="sheets" />
+    <MasterPreview :sheets="sheets" @applied="(r) => emit('applied', r)" />
 
     <section class="pv-card" aria-label="Excel">
       <header class="pv-card-head">

@@ -1,0 +1,9 @@
+{
+  "msg_id": "9a41c3d2-7b58-4e16-9f02-3c6d8e1a5b04",
+  "ts": "2026-11-16T10:15:30.120+09:00",
+  "equip_id": "S2-EQ1",
+  "event_type": "KIT_CONSUMED",
+  "body_no": "PV5-261116-0003",
+  "kit_code": "KIT-S2",
+  "stock": 5
+}

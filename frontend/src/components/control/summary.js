@@ -1,6 +1,7 @@
 // 관제 서랍 계산 (순수 함수). 화면 컴포넌트는 이 결과만 그린다 → 테스트가 쉽다.
 // 입력은 계약서의 정규화 모양(Alert, Vehicle, Task, Equipment, PlanItem)이다.
 import { agvBusy } from '@/domain/plantItems'
+import { agvBatteryLow } from '@/domain/master/adapter'
 import { ALERT_KIND_LABEL } from './format'
 
 export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
@@ -85,16 +86,59 @@ export function wipVehicles(vehicles) {
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
 }
 
+// 단계 진행: 마지막 회차가 끝났으면 완료, 시작했으면 작업 중, 들어오기만 했으면 대기
+function stepPhase(step) {
+  const last = step?.attempts?.[step.attempts.length - 1]
+  if (!last) return ''
+  return last.endedAt != null ? '완료' : last.startedAt != null ? '작업 중' : '대기'
+}
+
+// 작업 탭 "설비·라인 작업": 지금 차량이 들어와 있는 구역별로 그 차량의 단계와 구역 설비 상태.
+// 차량 없는 구역은 뺀다(할 일이 없음). 구역 순서는 기준정보를 따른다.
+export function zoneJobs(vehicles, equipments, layout) {
+  const eqById = Object.fromEntries(toList(equipments).map((e) => [e.equipId, e]))
+  const order = (layout?.ZONES || []).map((z) => z.id)
+  const nameOf = Object.fromEntries((layout?.ZONES || []).map((z) => [z.id, z.name]))
+  const byZone = new Map()
+  for (const v of wipVehicles(vehicles)) {
+    if (!v.currentZone) continue
+    const step = currentStep(v)
+    if (!byZone.has(v.currentZone)) byZone.set(v.currentZone, [])
+    byZone.get(v.currentZone).push({
+      bodyNo: v.bodyNo,
+      spec: v.spec,
+      stepLabel: step?.label || '',
+      phase: stepPhase(step),
+    })
+  }
+  const pos = (id) => {
+    const i = order.indexOf(id)
+    return i < 0 ? order.length : i
+  }
+  return [...byZone.entries()]
+    .sort(([a], [b]) => pos(a) - pos(b) || a.localeCompare(b))
+    .map(([zoneId, list]) => ({
+      zoneId,
+      name: nameOf[zoneId] || '',
+      vehicles: list,
+      units: (layout?.EQUIPMENT_UNITS || [])
+        .filter((u) => u.zoneId === zoneId)
+        .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0))
+        .map((u) => ({ id: u.id, name: u.name, state: eqById[u.id]?.state ?? 'UNKNOWN' })),
+    }))
+}
+
 const DONE_TASK = new Set(['COMPLETED', 'CANCELLED', 'FAILED'])
-// task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, ETA 짧은 것이 위
+// task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, 멈춘 작업(BLOCKED)이 맨 위, 그다음 ETA 짧은 것
 export function groupTasks(tasks) {
   const open = toList(tasks).filter((t) => !DONE_TASK.has(t.status))
-  const byEta = (a, b) => (a.etaS ?? 1e9) - (b.etaS ?? 1e9)
+  const blockedFirst = (a, b) => (b.status === 'BLOCKED') - (a.status === 'BLOCKED')
+  const byEta = (a, b) => blockedFirst(a, b) || (a.etaS ?? 1e9) - (b.etaS ?? 1e9)
   return {
     active: open.filter((t) => t.agvId && t.status !== 'PLANNED').sort(byEta),
     waiting: open
       .filter((t) => !t.agvId || t.status === 'PLANNED')
-      .sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0)),
+      .sort((a, b) => blockedFirst(a, b) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0)),
   }
 }
 
@@ -152,7 +196,6 @@ export const AGV_STATE_TEXT = {
   LOST: '통신 끊김',
   NONE: '받은 적 없음',
 }
-const BATTERY_LOW_DEFAULT = 30 // 기준정보에 충전 진입 기준이 없을 때(%)
 
 function agvState(a) {
   if (!a || a.comm === 'NONE') return 'NONE'
@@ -171,7 +214,7 @@ export function fleetRows(agvs, layout) {
     .map((id) => {
       const a = byId[id] || null
       const f = fleet.find((x) => x.id === id)
-      const low = f?.batteryLow ?? BATTERY_LOW_DEFAULT
+      const low = agvBatteryLow(layout, id)
       const battery = a?.batteryPct ?? null
       return {
         agvId: id,
@@ -245,10 +288,48 @@ export function equipmentGroups(equipments, vehicles, layout) {
     const i = zoneOrder.indexOf(id)
     return i < 0 ? zoneOrder.length : i
   }
-  return GROUPS.map((g) => ({
+  const out = GROUPS.map((g) => ({
     ...g,
     zones: [...zones.values()]
       .filter((z) => z.group === g.key)
       .sort((a, b) => pos(a.zoneId) - pos(b.zoneId) || a.zoneId.localeCompare(b.zoneId)),
   })).filter((g) => g.zones.length)
+
+  // 실물 설비(PLC·인버터): 3D 설비 단위가 아니라 구역 아래 못 넣는다 → 마지막에 따로 묶는다.
+  // 수신 시각은 받은 적 있을 때만(comm이 NONE이면 null)
+  const devices = (layout?.OTHER_DEVICES || [])
+    .filter((d) => d.dataSource === '실물')
+    .map((d) => {
+      const e = eqById[d.id]
+      return {
+        id: d.id,
+        name: d.name,
+        zoneId: d.zoneId,
+        state: e?.state ?? 'UNKNOWN',
+        comm: e?.comm ?? 'NONE',
+        updatedAt: e ? (e.updatedAt ?? null) : null,
+      }
+    })
+  if (devices.length) out.push({ key: 'REAL', label: '실물 설비 (PLC·인버터)', zones: [], devices })
+  return out
+}
+
+// 왼쪽 서랍 작업 탭 (T3-48, 목업 FE-FLT-01): 진행 중 / 대기 / 최근 완료 + 위 요약
+// 최근 완료 = 끝난 지 RECENT_MS 안 (서버는 끝난 task를 30분 동안 목록에 둔다, tracking.md)
+export const RECENT_MS = 30 * 60_000
+export function taskBoard(tasks, now = Date.now()) {
+  const g = groupTasks(tasks)
+  const recent = toList(tasks)
+    .filter((t) => DONE_TASK.has(t.status) && now - (t.updatedAt ?? 0) < RECENT_MS)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  const blocked = [...g.active, ...g.waiting].filter((t) => t.status === 'BLOCKED').length
+  return { active: g.active, waiting: g.waiting, recent, blocked }
+}
+
+// 운반 단계 막대 (목업 ▬▬▬▬): 배정 → 픽업 이동 → 적재 → 운송 → 하역. 완료면 전부, 모르면 0
+const LEG_STEPS = ['ASSIGNED', 'TO_PICKUP', 'LOADING', 'TO_DROPOFF', 'UNLOADING']
+export function legProgress(status) {
+  if (status === 'COMPLETED') return { done: LEG_STEPS.length, total: LEG_STEPS.length }
+  const i = LEG_STEPS.indexOf(status)
+  return { done: i < 0 ? 0 : i + 1, total: LEG_STEPS.length }
 }

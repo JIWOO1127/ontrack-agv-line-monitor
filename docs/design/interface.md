@@ -50,7 +50,7 @@
 | `ontrack/v1/line/{zone_id}/status` | 설비 DAS | OnTrack, FMS | 예 | 바뀔 때 + 1초 |
 | `ontrack/v1/vehicle/event` | 설비 DAS | OnTrack, FMS | 아니오 | 생길 때 |
 | `ontrack/v1/plan/released` | OnTrack | FMS, 생산 시뮬레이터 | 예 | 계획 발행 때 |
-| `ontrack/v1/fms/task` | FMS | OnTrack | 아니오 | task 상태가 바뀔 때 |
+| `ontrack/v1/fms/task` | FMS | OnTrack, 생산 시뮬레이터 | 아니오 | task 상태가 바뀔 때 |
 | `ontrack/v1/fms/assignment` | FMS | OnTrack | 아니오 | 배정·재배정 때 |
 | `uagv/v2/ontrack/{agv_id}/order`, `/instantActions` | FMS | AGV 시뮬레이터 | 아니오 | 보낼 때 |
 | `uagv/v2/ontrack/{agv_id}/state`, `/connection` | AGV 시뮬레이터 | FMS, OnTrack | state 아니오, connection 예 | state 1초 + 바뀔 때 |
@@ -58,7 +58,7 @@
 - `equip_id`: 기준정보 설비 시트의 ID (`S1-PLC1`, `S2-EQ1`, `S4-EQ2`, `Q-CV1`(검사 라인 인버터), `BF-EQ1` 등).
 - `zone_id`: 메인 라인과 버퍼 구역 (`IN`, `M1`~`M5`, `BF`). 메인 라인은 합의대로 가볍게 둔다: 라인 상태(가동·정지·막힘)와 STEP 이벤트만 보낸다.
 - `agv_id`: 기준정보 AGV 시트의 ID. 기본은 `AGV-B01`~`AGV-B04`(차체 4대), `AGV-P01`, `AGV-P02`(부품 2대)이고, 시트에 행을 더하면 코드 수정 없이 늘어난다. VDA 5050의 manufacturer는 `ontrack`, serialNumber는 `agv_id`.
-- 생산 시뮬레이터는 MQTT를 발행하지 않는다. OPC UA 노드에 값을 쓰고, 설비 DAS가 읽어 위 토픽으로 바꾼다. 실물 PLC·인버터와 같은 길이다.
+- 생산 시뮬레이터는 MQTT를 발행하지 않는다. OPC UA 노드에 값을 쓰고, 설비 DAS가 읽어 위 토픽으로 바꾼다. 실물 PLC·인버터와 같은 길이다. 설비 DAS가 붙기 전의 통합 시험에서는 예외로 생산 시뮬레이터가 `vehicle/event`, `equip/*/status`·`event`, `line/*/status`를 MQTT로 직접 발행할 수 있다(`--output mqtt`, 기본). DAS를 붙이면 `--output opcua`로 바꿔 같은 토픽을 두 곳에서 보내지 않는다. 생산 시뮬레이터는 `fms/task`를 구독해 `TO_DROPOFF`(AGV가 실음)이면 BF·셀에서 차를 빼고, `COMPLETED`(AGV가 내림)이면 목적지 공정(셀, CHASSIS는 Q1)에 넣는다.
 - 통신 끊김: OnTrack은 `status`나 AGV `state`가 5초 동안 안 오면 `COMM_LOST`로 본다 (기준정보 운영 기준).
 
 ## 3. 메시지 형식
@@ -80,20 +80,38 @@
 설비마다 값이 다르므로 `values` 안에 태그 시트의 항목 이름으로 넣는다.
 
 ```json
-{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"output_hz":45.2,"output_a":1.8,"run":true,"trip":false}}
+{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"set_hz":40.0,"output_hz":40.0,"output_a":1.8,"run_cmd":5057,"run":true}}
+{"msg_id":"...","ts":"...","equip_id":"S1-PLC1","values":{"d200":12345,"count":0}}
 ```
+
+키는 영어 snake_case이고 설비마다 다르다(설비 DAS 매핑 `docs/design/das-mapping.md` §8). OnTrack은 키를 검사하지 않고 그대로 저장·전달한다.
+`values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자·`null` 중 하나다. `null`은 "값 모름"(그 태그를 못 읽음)이다. 객체·배열은 거부한다. OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
 
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
 
-`event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
+`event_type`은 `JUDGMENT`(판정), `FAULT`, `RECOVER`, `KIT_CONSUMED`(키트 사용), `KIT_SUPPLIED`(키트 보충) 중 하나. 판정이 NG이면 `ng_code`는 공통 코드 NG01~NG07 중 하나.
+
+| `event_type` | 추가 필드 |
+| --- | --- |
+| `JUDGMENT` | `body_no`, `result`(`OK`/`NG`), `ng_code`(OK면 `null`) |
+| `FAULT` | `alarm_code`(같은 설비 `status`의 `alarm_code`와 같은 값) |
+| `RECOVER` | `alarm_code`는 `null` |
+| `KIT_CONSUMED` | `body_no`, `kit_code`(기준정보 키트 시트), `stock` |
+| `KIT_SUPPLIED` | `kit_code`, `qty`(이번에 보충한 수량), `stock` |
 
 ```json
 {"msg_id":"...","ts":"...","equip_id":"S2-EQ2","event_type":"JUDGMENT","body_no":"PV5-261116-0003","result":"NG","ng_code":"NG03"}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"FAULT","alarm_code":"EQ_FAULT"}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"RECOVER","alarm_code":null}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_CONSUMED","body_no":"PV5-261116-0003","kit_code":"KIT-S2","stock":5}
+{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_SUPPLIED","kit_code":"KIT-S2","qty":3,"stock":8}
 ```
+
+모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수, 필수)**이다. 결품을 허용하면 **음수**도 보낸다(D-074). OnTrack은 `stock`을 그대로 현재 수량으로 쓰고 다시 계산하지 않는다. `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다. 재고 기준 시트에 없는 셀·키트 조합은 거부한다. 같은 셀·키트에서 더 오래된 `ts`는 현재 수량을 바꾸지 않고, 같은 `ts`면 먼저 저장된 이벤트가 남는다(T3-64, `docs/api/tracking.md` "셀 키트 재고").
 
 ### 3.4 라인 상태 `line/{zone_id}/status`
 
-`state`는 `RUN`(가동), `STOP`(정지), `BLOCKED`(막힘) 중 하나. BF는 점유 칸 수도 보낸다.
+`state`는 `RUN`(가동), `STOP`(정지), `BLOCKED`(막힘) 중 하나. BF는 점유 칸 수도 보낸다. `STOP`은 그 구역의 설비가 고장일 때, `BLOCKED`는 다음 구역·버퍼가 가득 차 못 내보낼 때다. 원인은 `stop_reason`에 사람이 읽는 말로 적는다(예: `설비`, `물류(BF 만차)`).
 
 ```json
 {"msg_id":"...","ts":"...","zone_id":"BF","state":"RUN","occupied":1,"capacity":2,"stop_reason":null}
@@ -131,7 +149,7 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 ```
 
 - `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
-- **`revision`은 OnTrack이 꼭 받는다.** task를 바꿀 때마다 올린다(한 번 내보내기 전에 여러 번 바뀌면 번호가 건너뛸 수 있으니 "1씩"으로 가정하지 말고 크기만 비교한다). 상태가 그대로여도 내용(예: `eta_s`)이 바뀌어 다시 내보낼 때는 올린다. 처음 내보내는 `PLANNED`는 2부터다. OnTrack은 같은 `task_id`에서 받은 것보다 작거나 같은 `revision`을 반영하지 않는다(늦게 온 옛 상태로 되돌아가지 않게). 없으면 거부한다.
+- **`revision`은 필수다.** FMS는 task의 상태나 내용(예: `eta_s`)이 바뀌면 revision을 올린다. 발행 사이에 여러 번 바뀌면 수신한 번호가 건너뛸 수 있다("1씩"으로 가정하지 말고 크기만 비교한다). OnTrack은 양의 64비트 정수로 받고, 같은 `task_id`에서 마지막으로 반영한 값보다 큰 경우에만 반영한다(늦게 온 옛 상태로 되돌아가지 않게). 필드가 없으면 거부한다. #55 기준 첫 `PLANNED` 발행의 revision은 2다. #60이 반영되면 FMS의 시작 시각(밀리초)을 기준으로 시작하므로 첫 발행은 시작 시각 + 1이 된다(T3-27).
 - OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).
 - 공통 코드 시트의 첫 상태는 `REQUESTED`(요청됨)이고 이 절은 `PLANNED`다. OnTrack은 둘 다 받는다(어느 것으로 맞출지 확인 필요).
 - `fms/assignment`는 FMS가 `fms/task`보다 먼저 보낼 수 있다. OnTrack은 먼저 온 배정을 버리지 않는다.
@@ -171,6 +189,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | GET | `/api/zones` | 메인 라인·BF 구역 상태(IN, M1~M5, BF) | OPERATOR |
 | GET | `/api/vehicles`, `/api/vehicles/{body_no}` | 차량 목록·공정 이력 | OPERATOR |
 | GET | `/api/agvs`, `/api/agvs/{agv_id}` | AGV 목록·상세(위치, 배터리, 현재 task = `order_id`) | OPERATOR |
+| GET | `/api/kit-stocks` | 셀 키트 재고 목록(재고 기준 조합 전부, `qty` = 마지막 `stock`). 응답 모양은 `docs/api/tracking.md` (T3-64) | OPERATOR |
 | GET | `/api/tasks`, `/api/tasks/{task_id}` | task 목록 (`?status=`, `?agv_id=`)·상세. 응답 모양은 `docs/api/tracking.md` (T3-26) | OPERATOR |
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}` | OPERATOR |
 | GET | `/api/recommendations`, `/api/recommendations/{id}` | 정지 권고·경보 목록·상세(`?status=`, `type`으로 구분. `docs/api/alerts.md`) | OPERATOR |
@@ -178,11 +197,12 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | OPERATOR |
 | POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |
-| POST | `/api/master-data/imports` | 기준정보 업로드 → 검증 → 반영, 구간 거리표 자동 재계산 | ADMIN |
+| POST | `/api/master-data/imports?dry_run=true` | 기준정보 Excel 검증만(반영·알림 없음). `docs/api/master-data-admin.md` 3.5 (T3-24) | ADMIN |
+| POST | `/api/master-data/imports` | 기준정보 Excel 업로드 → 검증 → 반영(`If-Match` 버전 필수, 다르면 409). 구간 거리표 자동 재계산은 아직 없음 (T3-24) | ADMIN |
 | GET | `/api/master-data/{sheet}` | 기준정보 조회 (`stations`, `nodes`, `edges`, `routes`, `routing`, `settings` 등) | OPERATOR |
 | GET | `/api/master-data/export` | 활성 기준정보 XLSX 다운로드 (**T3-11 제안**, 범위·경로 프론트 합의 필요) | ADMIN |
 | GET, POST, PATCH | `/api/users`, `/api/users/{employee_no}` | 관제 요원 목록(`?page=&size=`)·생성·활성 상태 변경(역할 변경 없음: ADMIN 1명). 상세 `docs/api/auth.md` | ADMIN |
-| GET | `/api/audit-logs` | 누가 언제 무엇을 바꿨는지 | ADMIN |
+| GET | `/api/audit-logs` | 기준정보 성공 변경 이력 `{items,total}`. 수행자·시각·행위·대상·적용 버전, 최신순. 상세 `docs/api/master-data-admin.md` "감사 이력 조회" | ADMIN |
 
 기준정보 내보내기 제안(T3-11): 로그인 세션으로 요청하며 GET이므로 CSRF 헤더는 필요 없다.
 성공은 `200`, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,
@@ -197,7 +217,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴다. 문자열은 식별자의 앞자리 0과 `=`를 그대로 보존하고,
 숫자는 숫자 셀, null은 빈 셀로 쓴다. 기존 JSON 조회 및 POST 업로드 계약은 바꾸지 않는다.
 화면 설계서와 Jira에는 내보내기 범위·수정 후 재업로드 요구가 없으므로 확정 전 프론트 합의가 필요하다.
-현재 서버 업로드 파서는 미구현이다. 기존 Python 변환기와의 호환성 검증은 서버 업로드 보장을 대신하지 않는다.
+서버 업로드 파서는 T3-24에서 구현했다(`POST /api/master-data/imports`, 내보내기 → 검증 16개 시트 왕복을 테스트로 확인). 업로드 파일은 하나 5 MiB(5,242,880바이트)까지, 넘으면 `413 PAYLOAD_TOO_LARGE`(투입 계획 CSV도 같다).
 
 **투입 계획 검증 규칙 (POST /api/plans)**
 
@@ -216,7 +236,9 @@ DB 모드는 DB 현재 값, 메모리 모드는 활성 데이터셋 값을 쓴�
 **WebSocket**
 
 - 주소: `/ws` (STOMP, SockJS 없음). 로그인 세션이 있어야 연결된다(없으면 연결 요청이 401). 다른 출처의 페이지에서는 연결할 수 없다.
-- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/alerts`.
+- 채널: `/topic/equipments`, `/topic/zones`, `/topic/agvs`, `/topic/tasks`, `/topic/vehicles`, `/topic/kit-stocks`, `/topic/alerts`, `/topic/master-data`.
+- `/topic/kit-stocks`는 현재값이 바뀐 셀 키트 재고 1건(`GET /api/kit-stocks` 항목과 같은 모양)이다 (T3-64).
+- `/topic/master-data`는 기준정보 새 버전 적용 알림 `{"version","applied_at"}`만 보낸다. 화면은 받으면 기준정보를 다시 조회한다 (T3-24).
 - 메시지 내용은 같은 이름의 REST 상세 응답과 같은 모양(목록 항목도 같은 모양). Vue는 받은 것을 목록에 덮어쓴다. `/topic/zones`는 상세 API가 없으므로 목록 항목 모양.
 - AGV 위치는 서버가 AGV마다 초당 2번까지만 보낸다. 화면은 그 사이를 보간해서 그린다 (AGENTS.md §8).
 
@@ -276,6 +298,7 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 - **테스트 계정:** OPERATOR 사번 하나 이상, ADMIN은 처음 관리자 계정. 비밀번호는 `.env`에만 두고 커밋하지 않는다.
 - **거부 응답:** 로그인 안 함 = 401, 권한 없음 = 403. 둘 다 6장의 오류 형식으로 보낸다.
 - **감사 로그:** 재배정, 권고 확인, 계획 발행, 기준정보 반영, 역할 변경은 누가·언제·무엇을 남긴다.
+- **T3-24 구현 범위:** `/api/audit-logs`는 서버에서 ADMIN을 확인한다(미로그인 401, OPERATOR 403). DB의 커밋된 기준정보 IMPORT와 행 삭제 EDIT만 연결한다. dry-run·무변경·실패·충돌·롤백·초기 FILE 적재는 제외한다. 버전 행 재사용으로 중복 노출하지 않으며 행 삭제 대상은 시트/행 키다. 메모리 모드는 영속 조회 미지원(빈 목록). 계획 발행·사용자 변경·권고 확인·재배정 감사 연결은 후속 작업이다.
 - **작업자 HMI:** 설비 쓰기는 작업자 HMI의 자체 권한을 따른다. OnTrack 권한과 연동하지 않는다.
 
 ## 6. 오류 응답과 미정 사항
@@ -292,7 +315,8 @@ REST 오류는 전역 예외 처리기에서 아래 한 가지 형식으로 보�
 | `FORBIDDEN` | 403 | 역할 권한 없음 |
 | `NOT_FOUND` | 404 | 없는 설비·AGV·task·계획 |
 | `PLAN_INVALID` | 400 | 투입 계획 검증 실패 |
-| `MASTER_DATA_INVALID` | 400 | 기준정보 검증 실패 (없는 노드를 가리키는 간선 등) |
+| `MASTER_DATA_INVALID` | 400 | (쓰지 않음) 기준정보 검증 실패는 `VALIDATION_ERROR` + `errors[{sheet,row,field,reason}]` (`docs/api/master-data-admin.md` 3.4·3.5, T3-24) |
+| `PAYLOAD_TOO_LARGE` | 413 | 업로드 파일이 5 MiB(5,242,880바이트)를 넘음 (T3-24) |
 | `CONFLICT` | 409 | 이미 발행된 계획 재발행, 완료된 task 재배정 |
 | `VALIDATION_ERROR` | 400 | 요청 값 형식 오류 (사번 형식, 비밀번호 규칙 등) |
 | `INVALID_CREDENTIALS` | 401 | 로그인 실패. 없는 사번·틀린 비밀번호를 구분하지 않는다(비활성 계정이어도 비밀번호가 틀리면 이것) |

@@ -14,6 +14,7 @@ import {
   fetchVehicles,
   fetchTasks,
   fetchRecommendations,
+  fetchKitStocks,
   ackRecommendation,
 } from '@/api/plant'
 import { connectRealtime } from '@/api/realtime'
@@ -32,10 +33,11 @@ export const KINDS = {
   vehicle: { key: 'vehicles', id: (o) => o.bodyNo },
   task: { key: 'tasks', id: (o) => o.taskId },
   alert: { key: 'alerts', id: (o) => o.id },
+  kitStock: { key: 'kitStocks', id: (o) => `${o.zoneId}|${o.kitCode ?? ''}` }, // 셀·키트마다 하나
 }
 
 export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
-const SELECT_KINDS = ['agv', 'equipment', 'zone', 'vehicle']
+const SELECT_KINDS = ['agv', 'equipment', 'zone', 'vehicle', 'charger']
 const LEVEL_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 }
 const STATE_RANK = { OPEN: 0, ACKED: 1, CLEARED: 2 }
 
@@ -66,13 +68,14 @@ export const usePlantStore = defineStore('plant', () => {
   const vehicles = ref({})
   const tasks = ref({})
   const alerts = ref({})
+  const kitStocks = ref({}) // 셀 키트 재고 { 'S4|KIT-S2': KitStock } (서버 미구현이면 비어 있음)
   const realtimeStatus = ref('closed') // 'connecting' | 'open' | 'closed' | 'fake'
   const selected = ref(null) // { kind, id } | null
   const loading = ref(false)
   // 카메라 명령 (계약 밖): 3D 씬이 seq가 바뀌면 실행. name = 'overview' | 'top' | 'follow'
   const cameraCommand = ref({ seq: 0, name: null })
 
-  const maps = { agvs, equipments, zones, vehicles, tasks, alerts }
+  const maps = { agvs, equipments, zones, vehicles, tasks, alerts, kitStocks }
 
   // ---------------- 게터 ----------------
   // 해제(CLEARED)되지 않은 경보. 미확인 위
@@ -180,13 +183,14 @@ export const usePlantStore = defineStore('plant', () => {
   // ---------------- 액션 ----------------
   // REST 목록으로 처음 값(또는 다시 연결 뒤 전체 값)을 채운다. 그사이 stop()되면 false
   async function loadLists(token) {
-    const [a, e, z, v, t, r] = await Promise.allSettled([
+    const [a, e, z, v, t, r, k] = await Promise.allSettled([
       fetchAgvs(),
       fetchEquipments(),
       fetchZones(),
       fetchVehicles(),
       fetchTasks(),
       fetchRecommendations(),
+      fetchKitStocks(),
     ])
     if (token !== runToken) return false
     const val = (s) => (s.status === 'fulfilled' ? s.value : null)
@@ -196,6 +200,7 @@ export const usePlantStore = defineStore('plant', () => {
     fillList('vehicle', val(v))
     fillList('task', val(t))
     fillList('alert', val(r))
+    fillList('kitStock', val(k))
     return true
   }
 
@@ -308,6 +313,7 @@ export const usePlantStore = defineStore('plant', () => {
     vehicles,
     tasks,
     alerts,
+    kitStocks,
     realtimeStatus,
     selected,
     loading,

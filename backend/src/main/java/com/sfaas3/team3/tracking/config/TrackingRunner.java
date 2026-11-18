@@ -21,6 +21,8 @@ public class TrackingRunner implements SmartLifecycle {
     /** M8이 받는 토픽 6종 (인터페이스 계약 2장, decision D-003). FMS 2종은 T3-26 */
     public static final List<String> TOPICS = List.of(
             "ontrack/v1/equip/+/status",
+            "ontrack/v1/equip/+/event", // T3-47
+            "ontrack/v1/equip/+/data",  // T3-47
             "ontrack/v1/line/+/status",
             "ontrack/v1/vehicle/event",
             "uagv/v2/ontrack/+/state",

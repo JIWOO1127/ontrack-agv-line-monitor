@@ -3,6 +3,8 @@
 // 검증만 된(VALIDATED) 계획은 권한이 있으면 여기서도 [발행]할 수 있다.
 import { computed } from 'vue'
 import { PLAN_STATUS_LABEL, label, mdhm, pct } from '../control/format'
+import { planListCsv, planCsvName } from './planListCsv'
+import { downloadText } from './planTemplate'
 import './plans.css'
 
 const props = defineProps({
@@ -19,6 +21,7 @@ const hasProgress = computed(() => props.plans.some((p) => p.released != null ||
 const rows = computed(() =>
   props.plans.slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
 )
+const download = () => downloadText(planCsvName(), planListCsv(props.plans))
 </script>
 
 <template>
@@ -29,7 +32,17 @@ const rows = computed(() =>
         ><span class="mono">{{ plans.length }}</span
         >건</span
       >
-      <button type="button" class="pv-btn pv-right" :disabled="loading" @click="emit('reload')">
+      <button
+        type="button"
+        class="pv-btn pv-right"
+        :disabled="!plans.length"
+        title="목록을 CSV 파일로 내려받기"
+        data-test="list-csv"
+        @click="download"
+      >
+        CSV 내려받기
+      </button>
+      <button type="button" class="pv-btn" :disabled="loading" @click="emit('reload')">
         {{ loading ? '읽는 중…' : '새로 읽기' }}
       </button>
     </header>

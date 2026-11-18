@@ -1,6 +1,8 @@
 package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
@@ -32,6 +34,18 @@ public interface CurrentStateStore {
     List<EquipmentEvent> getEquipmentHistory(String equipId);
 
     void putEquipmentHistory(String equipId, List<EquipmentEvent> events);
+
+    // ---- 설비가 보낸 이벤트·값 (T3-47). 상태 변화 이력과 따로 둔다 ----
+
+    /** 설비 이벤트(equip/{id}/event). ts 순서로 오래된 것부터. 없으면 빈 목록 */
+    List<EquipEventEntry> getEquipEvents(String equipId);
+
+    void putEquipEvents(String equipId, List<EquipEventEntry> events);
+
+    /** 설비의 마지막 값(equip/{id}/data) */
+    Optional<EquipValues> getEquipValues(String equipId);
+
+    void putEquipValues(EquipValues values);
 
     Optional<LineState> getLine(String zoneId);
 

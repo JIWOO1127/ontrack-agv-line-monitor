@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { buildLayout, zoneKind, unitsOfZone, zoneCenter, zonesOfEquipment } from '../adapter'
+import {
+  agvBatteryLow,
+  buildLayout,
+  zoneKind,
+  unitsOfZone,
+  zoneCenter,
+  zonesOfEquipment,
+} from '../adapter'
 import { networkComponents, shortestPath, nearestNode } from '../graph'
 import { loadGithubSheets, clone } from './loadMaster'
 
@@ -164,5 +171,21 @@ describe('graph', () => {
     const d = L.nodeById.D_BF
     expect(nearestNode(L.NODES, d.x + 0.1, d.y, 'BODY').id).toBe('D_BF')
     expect(nearestNode([], 0, 0)).toBeNull()
+  })
+})
+
+describe('agvBatteryLow — 배터리 주의 기준 하나로', () => {
+  it('AGV 행 → 운영 기준 → 기본 20', () => {
+    const L = buildLayout(gh)
+    const id = L.AGV_FLEET[0].id
+    expect(agvBatteryLow(L, id)).toBe(L.AGV_FLEET[0].batteryLow)
+    expect(
+      agvBatteryLow(
+        { AGV_FLEET: [{ id: 'A', batteryLow: 35 }], SETTINGS: { batteryLow: 25 } },
+        'A',
+      ),
+    ).toBe(35)
+    expect(agvBatteryLow({ AGV_FLEET: [], SETTINGS: { batteryLow: 25 } }, 'X')).toBe(25)
+    expect(agvBatteryLow(null, 'X')).toBe(20)
   })
 })

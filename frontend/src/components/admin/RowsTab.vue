@@ -60,8 +60,7 @@ function openEdit(row) {
 
 function explain(e) {
   if (e?.status === 409) return e.message
-  if (e?.status === 404 || e?.status === 405)
-    return `서버에 아직 이 기능이 없습니다 (T3-24 진행 중): ${e.message}`
+  if (e?.status === 404 || e?.status === 405) return `서버에 아직 이 기능이 없습니다: ${e.message}`
   if (e?.status === 400 && e.errors?.length) return e.message
   return `적용하지 못했습니다: ${e?.message || '알 수 없는 오류'}`
 }

@@ -1,9 +1,13 @@
 package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitEvent;
+import com.sfaas3.team3.tracking.domain.KitStock;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.ProductionSummary;
@@ -11,6 +15,8 @@ import com.sfaas3.team3.tracking.domain.StateDurations;
 import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage;
+import com.sfaas3.team3.tracking.dto.EquipDataMessage;
+import com.sfaas3.team3.tracking.dto.EquipEventMessage;
 import com.sfaas3.team3.tracking.dto.EquipStatusMessage;
 import com.sfaas3.team3.tracking.dto.FmsAssignmentMessage;
 import com.sfaas3.team3.tracking.dto.FmsTaskMessage;
@@ -32,12 +38,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 수집·실적(M8)의 입구. MQTT 메시지 하나를 받아 검사하고 상태에 반영한 뒤, 바로 저장하고 바깥에 알린다.
@@ -61,18 +70,21 @@ public class TrackingService {
      */
     public static final Duration DUPLICATE_TTL = Duration.ofMinutes(10);
 
-    private final MasterData masterData;
+    /**
+     * 지금 쓰는 기준정보와 그것으로 만든 검사기·통신 끊김 시간. 기준정보 반영(T3-24) 때 reloadMasterData가 통째로 바꾼다.
+     * 통신 끊김 시간은 운영 기준 값이라 코드에 숫자를 두지 않는다 (decision D-032)
+     */
+    private volatile Active active;
     private final Clock clock;
-    /** 이 시간 동안 status·state가 안 오면 통신 끊김. 운영 기준 값이라 코드에 숫자를 두지 않는다 (decision D-032) */
-    private final Duration commLostAfter;
     private final MessageParser parser = new MessageParser();
-    private final MessageValidator validator;
     private final DuplicateFilter duplicates;
     private final VehicleTracker vehicles;
     private final EquipmentTracker equipments;
+    private final EquipReportTracker equipReports;
     private final LineTracker lines;
     private final AgvTracker agvs;
     private final TaskTracker tasks;
+    private final KitStockTracker kitStocks = new KitStockTracker();
     // 거부 이유별 개수. 거부된 메시지는 표에 저장하지 않고 로그와 개수로만 남긴다 (decision D-010)
     private final Map<RejectReason, AtomicLong> rejected = new ConcurrentHashMap<>();
     // nodeStates·edgeStates가 없는 AGV state. 거부하지 않고 "작업 여부 모름"으로 받되, 거부처럼 개수와 로그로 남긴다 (D-065)
@@ -102,18 +114,18 @@ public class TrackingService {
      */
     public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
                            List<TrackingListener> listeners, CurrentStateStore store, DuplicateFilter duplicates) {
-        this.masterData = masterData;
+        this.active = new Active(masterData);
         this.clock = clock;
-        this.commLostAfter = masterData.commLostAfter();
-        this.validator = new MessageValidator(masterData);
         this.duplicates = duplicates;
         this.vehicles = new VehicleTracker(masterData, store);
         this.equipments = new EquipmentTracker(store);
+        this.equipReports = new EquipReportTracker(store);
         this.lines = new LineTracker(store);
         this.agvs = new AgvTracker(store);
         this.tasks = new TaskTracker(store);
         this.repository = repository;
         this.listeners = List.copyOf(listeners);
+        kitStocks.load(masterData, clock.instant()); // 이벤트를 받기 전 updated_at = 초기 적재 시각 (T3-64)
     }
 
     /**
@@ -124,7 +136,7 @@ public class TrackingService {
     public synchronized HandleResult handle(String topic, String payload) {
         try {
             IncomingMessage message = parser.parse(topic, payload);
-            Instant ts = validator.validate(message);
+            Instant ts = active.validator().validate(message);
             Instant receivedAt = clock.instant();
             clockSkews.put(sourceOf(message), Duration.between(ts, receivedAt)); // 미래 시각 거부 전에 기록
             rejectIfFuture(ts, receivedAt);
@@ -157,7 +169,7 @@ public class TrackingService {
     @Transactional
     public synchronized void checkCommLost() {
         Instant now = clock.instant();
-        Instant silentSince = now.minus(commLostAfter);
+        Instant silentSince = now.minus(active.commLostAfter());
         for (EquipmentEvent event : equipments.checkCommLost(silentSince, now)) {
             repository.saveEquipment(equipments.find(event.equipId()).orElseThrow(), event);
             notifyChange(TrackingChange.Kind.EQUIPMENT, event.equipId());
@@ -184,6 +196,13 @@ public class TrackingService {
         TrackingSnapshot snapshot = repository.loadAll();
         Instant restoredAt = clock.instant();
         equipments.restore(snapshot.equipments(), snapshot.equipmentEvents(), restoredAt);
+        // 설비 이벤트: 설비별 최근 20개. 받은 msg_id는 중복 기억에도 넣는다 (T3-47). values는 DB에 없다
+        List<EquipEventEntry> equipEvents = repository.loadRecentEquipEvents(EquipReportTracker.RECENT_EVENTS);
+        equipReports.restore(equipEvents);
+        equipEvents.forEach(e -> duplicates.firstTime(e.msgId(), DUPLICATE_TTL));
+        // 셀 키트 재고: 설비별 최근 20개와 따로, 설비·키트별 최신 키트 이벤트를 읽어 셀로 합친다 (T3-64)
+        List<KitEvent> kitEvents = repository.loadLatestKitEvents();
+        kitStocks.restore(kitEvents, active.masterData());
         lines.restore(snapshot.lines(), restoredAt);
         agvs.restore(snapshot.agvs(), restoredAt);
         for (WorkOrderEvent event : snapshot.vehicleEvents()) {
@@ -194,9 +213,9 @@ public class TrackingService {
         TaskSnapshot taskSnapshot = repository.loadTasks(restoredAt.minus(TaskTracker.FINISHED_RETENTION));
         tasks.restore(taskSnapshot);
         taskSnapshot.assignments().forEach(a -> duplicates.firstTime(a.msgId(), DUPLICATE_TTL));
-        log.info("M8 복구: 설비 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}", snapshot.equipments().size(),
-                snapshot.lines().size(), snapshot.agvs().size(), snapshot.vehicleEvents().size(),
-                taskSnapshot.tasks().size());
+        log.info("M8 복구: 설비 {}, 설비 이벤트 {}, 키트 이벤트 {}, 라인 {}, AGV {}, 차량 이벤트 {}, task {}",
+                snapshot.equipments().size(), equipEvents.size(), kitEvents.size(), snapshot.lines().size(),
+                snapshot.agvs().size(), snapshot.vehicleEvents().size(), taskSnapshot.tasks().size());
     }
 
     /**
@@ -222,6 +241,18 @@ public class TrackingService {
                 repository.saveEquipment(equipments.find(m.equipId()).orElseThrow(), event);
                 notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
             }
+            case EquipEventMessage m -> {
+                // 상태는 바꾸지 않는다(status로만). 기록만 하고 설비 1대 전체를 다시 보낸다 (T3-47, 11/17 결정)
+                EquipEventEntry entry = equipReports.applyEvent(m, ts, receivedAt);
+                OptionalLong storedId = repository.saveEquipEvent(entry);
+                notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
+                if (storedId.isPresent() && KitStockTracker.isKitEvent(m.eventType())) {
+                    applyKitStockAfterCommit(m, ts, storedId.getAsLong());
+                }
+            }
+            case EquipDataMessage m ->
+                // 저장·알림 없음: 1초마다 오는 status가 /topic/equipments로 나갈 때 최신 values가 같이 실린다
+                equipReports.applyData(m, ts, receivedAt);
             case LineStatusMessage m -> {
                 lines.apply(m, ts, receivedAt);
                 repository.saveLine(lines.find(m.zoneId()).orElseThrow());
@@ -261,6 +292,31 @@ public class TrackingService {
         return true;
     }
 
+    /**
+     * 셀 키트 재고 (T3-64). 새로 저장된 키트 이벤트만(같은 msg_id가 이미 있으면 storedId가 없다) 커밋된 뒤 현재값에
+     * 반영하고, 현재값이 바뀌었을 때만 알린다. 롤백되면 반영하지 않는다. 트랜잭션이 없으면(메모리 전용) 바로 반영한다.
+     * 셀은 검사에서 확인한 설비 → 구역 매핑이다.
+     */
+    private void applyKitStockAfterCommit(EquipEventMessage m, Instant ts, long storedId) {
+        String zoneId = active.masterData().zoneOf(m.equipId()).orElseThrow();
+        KitEvent event = new KitEvent(storedId, m.msgId(), m.equipId(), m.kitCode(), m.stock(), ts);
+        Runnable apply = () -> {
+            if (kitStocks.apply(zoneId, event)) {
+                notifyChange(TrackingChange.kitStock(zoneId, m.kitCode()));
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    apply.run();
+                }
+            });
+        } else {
+            apply.run();
+        }
+    }
+
     /** 1초마다 오므로 AGV마다 처음 한 번만 경고 로그를 남기고, 나머지는 개수만 센다 */
     private void countMissingNodeStates(AgvStateMessage m) {
         if (m.nodeStates() != null && m.edgeStates() != null) {
@@ -275,7 +331,10 @@ public class TrackingService {
 
     /** 알림이 실패해도(예: 화면 연결 끊김) 저장과 다음 메시지 처리는 계속한다 */
     private void notifyChange(TrackingChange.Kind kind, String id) {
-        TrackingChange change = new TrackingChange(kind, id);
+        notifyChange(new TrackingChange(kind, id));
+    }
+
+    private void notifyChange(TrackingChange change) {
         for (TrackingListener listener : listeners) {
             try {
                 listener.onChange(change);
@@ -307,7 +366,25 @@ public class TrackingService {
 
     /** 검사·판정에 쓰는 기준정보. 조회 API가 기준정보 전체 목록을 만들 때 쓴다 */
     public MasterData masterData() {
-        return masterData;
+        return active.masterData();
+    }
+
+    /**
+     * 기준정보 반영(T3-24) 뒤 새 기준정보로 바꾼다. 메시지 처리(handle)·통신 끊김 판정과 같은 잠금이라 처리 하나는
+     * 옛 것이나 새 것 하나만 본다. 다음 메시지부터 새 기준정보로 검사·반영한다(새 설비·AGV·사양을 받는다).
+     * 현재 상태(차량·설비·AGV·task)는 그대로 둔다: 기준정보에서 빠진 ID의 상태도 지우지 않는다(조회 목록에서만 빠진다).
+     */
+    public synchronized void reloadMasterData(MasterData next) {
+        kitStocks.load(next, clock.instant());
+        this.active = new Active(next);
+        vehicles.useMasterData(next);
+    }
+
+    /** 기준정보 하나와 그것으로 만든 것들. 함께 바뀌어야 하므로 한 객체로 묶는다 */
+    private record Active(MasterData masterData, Duration commLostAfter, MessageValidator validator) {
+        Active(MasterData masterData) {
+            this(masterData, masterData.commLostAfter(), new MessageValidator(masterData));
+        }
     }
 
     /** 받은 차량 전부 (순서 없음) */
@@ -339,6 +416,26 @@ public class TrackingService {
     /** 설비 상태가 바뀐 기록. 오래된 것부터, 최근 20개 */
     public List<EquipmentEvent> equipmentHistory(String equipId) {
         return equipments.history(equipId);
+    }
+
+    /** 설비가 보낸 이벤트. ts 순서로 오래된 것부터, 최근 20개 (T3-47) */
+    public List<EquipEventEntry> equipEvents(String equipId) {
+        return equipReports.events(equipId);
+    }
+
+    /** 설비의 마지막 값. 받은 적 없거나 재시작 뒤 아직 안 왔으면 비어 있다 (T3-47) */
+    public Optional<EquipValues> equipValues(String equipId) {
+        return equipReports.values(equipId);
+    }
+
+    /** 셀 키트 재고. 지금 기준정보의 재고 기준 조합 전부, 셀·키트 순 (T3-64) */
+    public List<KitStock> kitStocks() {
+        return kitStocks.all(active.masterData());
+    }
+
+    /** 셀 키트 재고 하나. 재고 기준에 없는 조합이면 비어 있다 (T3-64) */
+    public Optional<KitStock> kitStock(String zoneId, String kitCode) {
+        return kitStocks.find(active.masterData(), zoneId, kitCode);
     }
 
     /** 메모리에 있는 FMS task 전부 (순서 없음) */
@@ -378,6 +475,8 @@ public class TrackingService {
     private static String sourceOf(IncomingMessage message) {
         return switch (message) {
             case EquipStatusMessage m -> m.equipId();
+            case EquipEventMessage m -> m.equipId();
+            case EquipDataMessage m -> m.equipId();
             case LineStatusMessage m -> m.zoneId();
             case VehicleEventMessage m -> VEHICLE_EVENT_SOURCE;
             case AgvStateMessage m -> m.serialNumber();
@@ -394,6 +493,8 @@ public class TrackingService {
     private static String dedupKey(IncomingMessage message) {
         return switch (message) {
             case EquipStatusMessage m -> m.msgId();
+            case EquipEventMessage m -> m.msgId();
+            case EquipDataMessage m -> m.msgId();
             case LineStatusMessage m -> m.msgId();
             case VehicleEventMessage m -> m.msgId();
             case AgvStateMessage m -> "agv:" + m.serialNumber() + ":" + m.headerId() + ":" + m.timestamp();

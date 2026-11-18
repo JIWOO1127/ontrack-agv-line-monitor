@@ -1,10 +1,12 @@
 package com.sfaas3.team3.tracking.repository;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
 import com.sfaas3.team3.tracking.domain.EquipState;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitEvent;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.StateDurations;
@@ -23,12 +25,14 @@ import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * M8 표(V2__create_tracking.sql)와 FMS task 표(V5__create_fms_task.sql)의 JdbcTemplate 구현.
+ * M8 표(V2__create_tracking.sql), FMS task 표(V5__create_fms_task.sql),
+ * 설비 이벤트 표(V6__create_equip_event_message.sql)의 JdbcTemplate 구현.
  * - SQL은 모두 파라미터 바인딩(?)만 쓴다 (AGENTS.md §6).
  * - 상태 표는 ON CONFLICT DO UPDATE(덮어쓰기), 이력 표는 ON CONFLICT DO NOTHING(처음 것만)이라
  *   같은 값을 두 번 저장해도 결과가 같다.
@@ -364,6 +368,69 @@ public class JdbcTrackingRepository implements TrackingRepository {
                 rs.getLong("revision"),
                 instant(rs, "ts"),
                 instant(rs, "received_at"));
+    }
+
+    // ---------- 설비 이벤트 (T3-47) ----------
+
+    @Override
+    public OptionalLong saveEquipEvent(EquipEventEntry e) {
+        // 이벤트 메시지마다 1행. 같은 msg_id는 한 번만 (UNIQUE(msg_id) + ON CONFLICT DO NOTHING).
+        // RETURNING: 새로 넣은 행만 id가 돌아온다. 이미 있던 msg_id면 0행 → 중복 (T3-64)
+        List<Long> ids = jdbc.query("""
+                INSERT INTO equip_event_message (msg_id, equip_id, event_type, body_no, result, ng_code,
+                                                 alarm_code, kit_code, qty, stock, ts, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (msg_id) DO NOTHING
+                RETURNING id
+                """, (rs, n) -> rs.getLong("id"),
+                e.msgId(), e.equipId(), e.eventType(), e.bodyNo(), e.result(), e.ngCode(),
+                e.alarmCode(), e.kitCode(), e.qty(), e.stock(), time(e.ts()), time(e.receivedAt()));
+        return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
+    }
+
+    /** 설비·키트마다 ts가 가장 늦은 키트 이벤트, 같은 ts면 먼저 저장된 것(id 작은 것) (T3-64) */
+    @Override
+    public List<KitEvent> loadLatestKitEvents() {
+        // DISTINCT ON: (설비, 키트)마다 ORDER BY의 첫 줄만 남긴다 (PostgreSQL). 셀로 합치는 일은 기준정보를 아는 서비스가 한다
+        return jdbc.query("""
+                SELECT DISTINCT ON (equip_id, kit_code) id, msg_id, equip_id, kit_code, stock, ts
+                FROM equip_event_message
+                WHERE event_type IN ('KIT_CONSUMED', 'KIT_SUPPLIED')
+                  AND kit_code IS NOT NULL AND stock IS NOT NULL
+                ORDER BY equip_id, kit_code, ts DESC, id ASC
+                """, (rs, n) -> new KitEvent(
+                        rs.getLong("id"),
+                        rs.getString("msg_id"),
+                        rs.getString("equip_id"),
+                        rs.getString("kit_code"),
+                        rs.getInt("stock"),
+                        instant(rs, "ts")));
+    }
+
+    /** 설비마다 ts가 늦은 perEquip개. 결과는 설비별로 ts 순서(오래된 것부터) */
+    @Override
+    public List<EquipEventEntry> loadRecentEquipEvents(int perEquip) {
+        // row_number(): 설비마다 늦은 것부터 번호를 매겨 perEquip개만 남긴다 (설비 상태 이력 복구와 같은 방식, D-043)
+        return jdbc.query("""
+                SELECT * FROM (
+                    SELECT m.*, row_number() OVER (PARTITION BY equip_id ORDER BY ts DESC, id DESC) AS rn
+                    FROM equip_event_message m) t
+                WHERE rn <= ?
+                ORDER BY equip_id, ts, id
+                """, (rs, n) -> new EquipEventEntry(
+                        rs.getString("msg_id"),
+                        rs.getString("equip_id"),
+                        rs.getString("event_type"),
+                        rs.getString("body_no"),
+                        rs.getString("result"),
+                        rs.getString("ng_code"),
+                        rs.getString("alarm_code"),
+                        rs.getString("kit_code"),
+                        rs.getObject("qty", Integer.class),   // null 칸은 null로 (getInt는 0이 된다)
+                        rs.getObject("stock", Integer.class),
+                        instant(rs, "ts"),
+                        instant(rs, "received_at")),
+                perEquip);
     }
 
     /** Instant → timestamptz. PostgreSQL 드라이버는 OffsetDateTime을 timestamptz로 바인딩한다 */

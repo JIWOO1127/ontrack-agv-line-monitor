@@ -15,6 +15,7 @@ import {
   sortAlerts,
   toList,
   wipVehicles,
+  zoneJobs,
 } from '../summary'
 import { hms, mss, pct, ngText, stateClass } from '../format'
 
@@ -173,6 +174,16 @@ describe('task · 계획 · KPI', () => {
     expect(g.active.map((t) => t.taskId)).toEqual(['t2', 't1'])
     expect(g.waiting.map((t) => t.taskId)).toEqual(['t3'])
   })
+  it('멈춘 작업(BLOCKED)은 진행·대기 모두 맨 위', () => {
+    const g = groupTasks([
+      { taskId: 't1', status: 'TO_PICKUP', agvId: 'AGV-B01', etaS: 5 },
+      { taskId: 't2', status: 'BLOCKED', agvId: 'AGV-B02', etaS: 90 },
+      { taskId: 't3', status: 'PLANNED', agvId: null, updatedAt: 1 },
+      { taskId: 't4', status: 'BLOCKED', agvId: null, updatedAt: 9 },
+    ])
+    expect(g.active.map((t) => t.taskId)).toEqual(['t2', 't1'])
+    expect(g.waiting.map((t) => t.taskId)).toEqual(['t4', 't3'])
+  })
   it('계획 진행률은 발행·완료 계획만 합한다', () => {
     const p = planProgress([
       { status: 'RELEASED', total: 10, released: 4, done: 2 },
@@ -297,5 +308,93 @@ describe('왼쪽 서랍 AGV·설비 현황', () => {
     })
     expect(groups[2].zones[0].zoneId).toBe('Q1~Q3')
     expect(equipmentGroups({}, {}, null)).toEqual([])
+  })
+
+  it('설비: 실물 설비(PLC·인버터)는 마지막 묶음으로, 받은 상태·수신 시각을 붙인다', () => {
+    const layout = {
+      ...LAYOUT,
+      OTHER_DEVICES: [
+        { id: 'Q-CV1', name: '검사 라인 컨베이어', zoneId: 'Q1~Q3', dataSource: '실물' },
+        { id: 'S1-PLC1', name: '셀 1 제어반', zoneId: 'S1', dataSource: '실물' },
+        { id: 'CHA-EQ1', name: '충전기', zoneId: 'CH-A', dataSource: '테스트 데이터' },
+      ],
+    }
+    const groups = equipmentGroups(
+      { 'Q-CV1': { equipId: 'Q-CV1', state: 'RUN', comm: 'OK', updatedAt: 1234 } },
+      {},
+      layout,
+    )
+    const real = groups.at(-1)
+    expect(real).toMatchObject({ key: 'REAL', label: '실물 설비 (PLC·인버터)', zones: [] })
+    expect(real.devices.map((d) => d.id)).toEqual(['Q-CV1', 'S1-PLC1']) // 실물만
+    expect(real.devices[0]).toMatchObject({
+      zoneId: 'Q1~Q3',
+      state: 'RUN',
+      comm: 'OK',
+      updatedAt: 1234,
+    })
+    // 받은 적 없으면 모름·수신 없음
+    expect(real.devices[1]).toMatchObject({ state: 'UNKNOWN', comm: 'NONE', updatedAt: null })
+  })
+  it('설비: 실물 설비가 없으면 묶음을 만들지 않는다', () => {
+    expect(
+      equipmentGroups({}, {}, { ...LAYOUT, OTHER_DEVICES: [] }).map((g) => g.key),
+    ).not.toContain('REAL')
+  })
+})
+
+describe('설비·라인 작업 (구역별 지금 하는 일)', () => {
+  const layout = {
+    ZONES: [
+      { id: 'M1', name: '도어 탈거', zoneType: '컨베이어' },
+      { id: 'S2', name: '카고 셀', zoneType: '셀' },
+    ],
+    EQUIPMENT_UNITS: [
+      { id: 'S2-EQ1', zoneId: 'S2', name: '체결 로봇', slot: 0 },
+      { id: 'S2-EQ2', zoneId: 'S2', name: '시험기', slot: 1 },
+      { id: 'M1-EQ1', zoneId: 'M1', name: '탈거 로봇', slot: 0 },
+    ],
+  }
+  const v = (bodyNo, currentZone, attempts, o = {}) => ({
+    bodyNo,
+    spec: 'CARGO',
+    status: 'IN_PROGRESS',
+    currentZone,
+    createdAt: 1,
+    steps: [{ stepId: currentZone, label: '셀', attempts }],
+    ...o,
+  })
+  const at = (o) => ({ round: 1, arrivedAt: null, startedAt: null, endedAt: null, ...o })
+
+  it('차량이 있는 구역만, 구역 순서대로, 차량 단계와 설비 상태를 붙인다', () => {
+    const rows = zoneJobs(
+      {
+        a: v('PV5-0002', 'S2', [at({ startedAt: 5 })]),
+        b: v('PV5-0001', 'M1', [at({ arrivedAt: 3 })]),
+        c: v('PV5-0003', 'S2', [at({ arrivedAt: 4 })]),
+        done: v('PV5-0009', 'M1', [], { status: 'DONE' }),
+      },
+      { 'S2-EQ1': { equipId: 'S2-EQ1', state: 'DOWN' } },
+      layout,
+    )
+    expect(rows.map((r) => r.zoneId)).toEqual(['M1', 'S2'])
+    expect(rows[0].vehicles).toEqual([
+      expect.objectContaining({ bodyNo: 'PV5-0001', phase: '대기' }),
+    ])
+    expect(rows[1].vehicles.map((x) => [x.bodyNo, x.phase])).toEqual([
+      ['PV5-0002', '작업 중'],
+      ['PV5-0003', '대기'],
+    ])
+    expect(rows[1]).toMatchObject({ name: '카고 셀' })
+    expect(rows[1].units.map((u) => [u.id, u.state])).toEqual([
+      ['S2-EQ1', 'DOWN'],
+      ['S2-EQ2', 'UNKNOWN'], // 받은 적 없음
+    ])
+  })
+
+  it('구역을 모르는 차량·빈 입력은 건너뛴다', () => {
+    expect(zoneJobs({ a: v('X', null, []) }, {}, layout)).toEqual([])
+    expect(zoneJobs({}, {}, null)).toEqual([])
+    expect(zoneJobs(null, null, layout)).toEqual([])
   })
 })

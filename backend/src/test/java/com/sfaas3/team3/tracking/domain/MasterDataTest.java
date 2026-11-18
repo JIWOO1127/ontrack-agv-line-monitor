@@ -18,7 +18,7 @@ class MasterDataTest {
         Collections.shuffle(shuffled, new Random(16));
 
         MasterData md = new MasterData(basic.equipIds(), basic.zoneIds(), basic.agvIds(), basic.specCodes(),
-                shuffled, basic.commLostAfter());
+                basic.kitCodes(), shuffled, basic.commLostAfter());
 
         assertThat(md.steps()).extracting(StepDef::stepId).containsExactly(
                 "IN", "M1", "M2", "M3", "M4", "M5", "BF", "S1", "S2", "S3", "S4", "Q1", "Q2", "Q3", "OUT");

@@ -63,6 +63,13 @@ public final class Messages {
             return new Msg(topic, copy);
         }
 
+        /** 객체·배열·숫자 등 아무 JSON 값이나 넣는다 (설비 data의 values 검사용) */
+        public Msg withJson(String field, String json) {
+            ObjectNode copy = body.deepCopy();
+            copy.set(field, MAPPER.readTree(json));
+            return new Msg(topic, copy);
+        }
+
         public Msg withNested(String parent, String field, double value) {
             ObjectNode copy = body.deepCopy();
             ((ObjectNode) copy.get(parent)).put(field, value);
@@ -79,6 +86,23 @@ public final class Messages {
         node.put("equip_id", equipId);
         node.put("state", state);
         return new Msg("ontrack/v1/equip/" + equipId + "/status", stamp(node));
+    }
+
+    /**
+     * 설비 이벤트 (계약 3.3, T3-47). kind는 fixture 이름 끝: judgment, fault, recover, kit-consumed, kit-supplied.
+     * 나머지 필드는 fixture 값(KIT-S2, NG03 등)
+     */
+    public Msg equipEvent(String equipId, String kind) {
+        ObjectNode node = fixture("equip-event-" + kind);
+        node.put("equip_id", equipId);
+        return new Msg("ontrack/v1/equip/" + equipId + "/event", stamp(node));
+    }
+
+    /** 설비 값 (계약 3.2, T3-47). values는 fixture 값(Q-CV1 인버터 키) */
+    public Msg equipData(String equipId) {
+        ObjectNode node = fixture("equip-data");
+        node.put("equip_id", equipId);
+        return new Msg("ontrack/v1/equip/" + equipId + "/data", stamp(node));
     }
 
     public Msg lineStatus(String zoneId, String state, int occupied, int capacity) {

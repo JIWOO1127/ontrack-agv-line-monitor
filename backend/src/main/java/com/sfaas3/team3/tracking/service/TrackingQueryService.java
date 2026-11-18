@@ -2,12 +2,15 @@ package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
+import com.sfaas3.team3.tracking.domain.EquipValues;
 import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.KitStockResponse;
 import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
 import com.sfaas3.team3.tracking.dto.ZoneResponse;
@@ -25,47 +28,53 @@ import java.util.Set;
 public class TrackingQueryService {
 
     private final TrackingService tracking;
-    private final MasterData masterData;
 
     public TrackingQueryService(TrackingService tracking) {
         this.tracking = tracking;
-        this.masterData = tracking.masterData();
+    }
+
+    /** 매번 지금 기준정보를 본다(기준정보 반영 뒤 목록이 바로 바뀐다, T3-24). 한 응답 안에서는 한 번만 꺼내 쓴다 */
+    private MasterData masterData() {
+        return tracking.masterData();
     }
 
     // ---- 설비 ----
 
     /** 기준정보 설비 전부, 설비 ID 순 */
     public List<EquipmentResponse> equipments() {
-        return masterData.equipIds().stream().sorted().map(this::toEquipment).toList();
+        return masterData().equipIds().stream().sorted().map(this::toEquipment).toList();
     }
 
     public EquipmentResponse equipment(String equipId) {
-        if (!masterData.equipIds().contains(equipId)) {
+        if (!masterData().equipIds().contains(equipId)) {
             throw notFound("설비를 찾을 수 없습니다.");
         }
         return toEquipment(equipId);
     }
 
     private EquipmentResponse toEquipment(String equipId) {
+        EquipValues values = tracking.equipValues(equipId).orElse(null); // data는 status와 따로 온다 (T3-47)
+        List<EquipEventEntry> equipEvents = tracking.equipEvents(equipId);
         return tracking.equipment(equipId)
                 .map(state -> EquipmentResponse.from(state, tracking.equipmentHistory(equipId),
-                        tracking.equipmentDurations(equipId).orElse(null)))
-                .orElseGet(() -> EquipmentResponse.unknown(equipId));
+                        tracking.equipmentDurations(equipId).orElse(null), values, equipEvents))
+                .orElseGet(() -> EquipmentResponse.unknown(equipId, values, equipEvents));
     }
 
     // ---- 구역 ----
 
     /** 기준정보 구역 전부, 라우팅 순서(IN, M1~M5, BF). 라우팅에 없는 구역은 뒤에 ID 순 */
     public List<ZoneResponse> zones() {
+        MasterData md = masterData();
         Set<String> ordered = new LinkedHashSet<>();
-        masterData.steps().stream().map(StepDef::stepId).filter(masterData.zoneIds()::contains).forEach(ordered::add);
-        masterData.zoneIds().stream().sorted().forEach(ordered::add); // 이미 있으면 Set이 무시한다
+        md.steps().stream().map(StepDef::stepId).filter(md.zoneIds()::contains).forEach(ordered::add);
+        md.zoneIds().stream().sorted().forEach(ordered::add); // 이미 있으면 Set이 무시한다
         return ordered.stream().map(this::toZone).toList();
     }
 
     /** 구역 1개. REST에는 없고 /topic/zones 메시지에 쓴다 */
     public ZoneResponse zone(String zoneId) {
-        if (!masterData.zoneIds().contains(zoneId)) {
+        if (!masterData().zoneIds().contains(zoneId)) {
             throw notFound("구역을 찾을 수 없습니다.");
         }
         return toZone(zoneId);
@@ -94,11 +103,11 @@ public class TrackingQueryService {
 
     /** 기준정보 AGV 전부, AGV ID 순 */
     public List<AgvResponse> agvs() {
-        return masterData.agvIds().stream().sorted().map(this::toAgv).toList();
+        return masterData().agvIds().stream().sorted().map(this::toAgv).toList();
     }
 
     public AgvResponse agv(String agvId) {
-        if (!masterData.agvIds().contains(agvId)) {
+        if (!masterData().agvIds().contains(agvId)) {
             throw notFound("AGV를 찾을 수 없습니다.");
         }
         return toAgv(agvId);
@@ -139,6 +148,19 @@ public class TrackingQueryService {
     }
 
     /** 전역 예외 처리기가 404 NOT_FOUND 오류 형식으로 바꾼다. 메시지에 입력값을 넣지 않는다 */
+    // ---- 셀 키트 재고 (T3-64) ----
+
+    /** 지금 기준정보의 재고 기준 조합 전부, 셀·키트 순. 이벤트를 받기 전 조합은 init_stock */
+    public List<KitStockResponse> kitStocks() {
+        return tracking.kitStocks().stream().map(KitStockResponse::from).toList();
+    }
+
+    /** /topic/kit-stocks 본문. 목록 항목과 같은 모양 */
+    public KitStockResponse kitStock(String zoneId, String kitCode) {
+        return tracking.kitStock(zoneId, kitCode).map(KitStockResponse::from)
+                .orElseThrow(() -> notFound("키트 재고를 찾을 수 없습니다."));
+    }
+
     private static BusinessException notFound(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND, message);
     }

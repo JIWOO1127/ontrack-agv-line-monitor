@@ -10,6 +10,21 @@ const plantApi = vi.hoisted(() => ({
   fetchVehicles: vi.fn(),
   fetchVehicle: vi.fn(),
   fetchEquipments: vi.fn(),
+  fetchTasks: vi.fn(async () => [
+    {
+      taskId: 'T-9',
+      type: 'BODY_TRANSFER',
+      status: 'BLOCKED',
+      blockCause: '목적 셀 고장',
+      bodyNo: 'PV5-261116-0001',
+      fromStation: 'ST-BF-OUT',
+      toStation: 'ST-S2-N',
+      agvId: 'AGV-B01',
+      leg: 1,
+      updatedAt: 1,
+      assignment: { agvId: 'AGV-B01', prevAgvId: 'AGV-B03', reason: 'REASSIGN_AGV_LOST' },
+    },
+  ]),
 }))
 vi.mock('@/api/plant', () => plantApi)
 const master = vi.hoisted(() => ({ fetchMasterSheets: vi.fn() }))
@@ -200,5 +215,46 @@ describe('HistoryView', () => {
     plantApi.fetchVehicles.mockResolvedValue([])
     const { w } = await mountAt('/history?tab=vehicles')
     expect(w.text()).toContain('투입된 차량이 없습니다.')
+  })
+})
+
+describe('HistoryView 후속 (T3-49)', () => {
+  it('?body= 로 들어오면 그 차 상세를 바로 열고, 닫으면 주소에서 body를 지운다', async () => {
+    plantApi.fetchVehicle.mockImplementation(async (no) => vehicle({ bodyNo: no }))
+    const { w, router } = await mountAt('/history?tab=vehicles&body=PV5-261116-0002')
+    expect(plantApi.fetchVehicle).toHaveBeenCalledWith('PV5-261116-0002')
+    expect(w.get('[data-test="vehicle-detail"]').text()).toContain('PV5-261116-0002')
+    await w.get('[data-test="vehicle-detail"] .ov-close').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.body).toBeUndefined()
+    expect(router.currentRoute.value.query.tab).toBe('vehicles')
+  })
+
+  it('제목 옆 요약 줄 (경보·미확인·출고·재작업)', async () => {
+    const { w } = await mountAt()
+    const text = w.get('[data-test="history-summary"]').text()
+    expect(text).toContain('오늘 경보')
+    expect(text).toContain('미확인')
+    expect(text).toContain('재작업')
+  })
+
+  it('탭마다 CSV 내보내기 버튼, 행이 없으면 꺼짐', async () => {
+    const { w } = await mountAt('/history?tab=equipments')
+    expect(w.get('[data-test="csv"]').attributes('disabled')).toBeUndefined()
+    plantApi.fetchVehicles.mockResolvedValue([])
+    const v = await mountAt('/history?tab=vehicles')
+    expect(v.w.get('[data-test="csv"]').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('HistoryView 운송 작업 탭 (T3-51)', () => {
+  it('task 목록: 막힘 이유·재배정·요약', async () => {
+    const { w } = await mountAt('/history?tab=tasks')
+    expect(w.get('[data-test="tab-tasks"]').classes()).toContain('is-active')
+    const row = w.get('[data-test="task-row"]')
+    expect(row.text()).toContain('T-9')
+    expect(row.get('[data-test="task-block"]').text()).toBe('목적 셀 고장')
+    expect(row.get('[data-test="task-assign"]').text()).toContain('AGV-B03 → AGV-B01')
+    expect(w.get('[data-test="task-sum"]').text()).toContain('막힘 1')
   })
 })
