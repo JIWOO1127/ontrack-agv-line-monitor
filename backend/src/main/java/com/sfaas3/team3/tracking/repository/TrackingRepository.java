@@ -1,6 +1,7 @@
 package com.sfaas3.team3.tracking.repository;
 
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.EquipEventEntry;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
@@ -9,6 +10,7 @@ import com.sfaas3.team3.tracking.domain.TaskAssignment;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * M8 상태 저장소. 같은 값을 두 번 저장해도 결과가 같다 (AGENTS.md §6).
@@ -71,5 +73,17 @@ public interface TrackingRepository {
     /** 진행 중인 task 전부 + finishedAfter 이후에 끝난 task, task마다 마지막 배정 */
     default TaskSnapshot loadTasks(Instant finishedAfter) {
         return TaskSnapshot.empty();
+    }
+
+    // ---- 설비 이벤트 (T3-47) ----
+    // 기본은 저장하지 않는다(메모리만). V6 표가 승인·반영되면 JdbcTrackingRepository가 구현한다 (D-068과 같은 방식)
+
+    /** 설비 이벤트 메시지 1건 = 1행. 같은 msg_id는 한 번만 저장한다 */
+    default void saveEquipEvent(EquipEventEntry event) {
+    }
+
+    /** 설비마다 ts가 늦은 perEquip개. 복구 때 쓴다 */
+    default List<EquipEventEntry> loadRecentEquipEvents(int perEquip) {
+        return List.of();
     }
 }

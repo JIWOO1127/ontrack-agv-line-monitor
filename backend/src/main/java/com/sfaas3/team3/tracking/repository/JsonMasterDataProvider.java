@@ -49,6 +49,7 @@ public class JsonMasterDataProvider implements MasterDataProvider {
                 lineZones(steps),
                 column("agvs", "agv_id"),
                 column("specs", "spec_code"),
+                column("kits", "kit_code"), // 키트 시트 (T3-47)
                 steps,
                 commLostAfter());
     }

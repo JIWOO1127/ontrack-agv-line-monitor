@@ -20,7 +20,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>매핑 규칙은 T3-8 decision D-042(JsonMasterDataProvider)와 같다. 출처만 JSON 파일 → 공용 조회 서비스로 바뀐다.
  * <ul>
- *   <li>설비 ID = 설비 시트 equip_id, AGV ID = AGV 시트 agv_id, 사양 코드 = 사양 시트 spec_code</li>
+ *   <li>설비 ID = 설비 시트 equip_id, AGV ID = AGV 시트 agv_id, 사양 코드 = 사양 시트 spec_code,
+ *       키트 코드 = 키트 시트 kit_code (T3-47)</li>
  *   <li>공정 = 라우팅 시트(seq 순서). 셀 행("사양 시트의 셀 (S1~S4)")은 사양 시트의 default_cell·overflow_cell 중
  *       구역 시트 zone_type이 "셀"인 구역으로 펼쳐 같은 seq에 둔다. 시작 = has_start_time, 판정 = has_result가 "예"로 시작</li>
  *   <li>라인 구역(line/{zone_id}/status를 보내는 구역) = 라우팅에서 BF까지(IN, M1~M5, BF. 계약 2장, D-033)</li>
@@ -69,6 +70,7 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
                 lineZones(steps),
                 column(query.rows("agvs"), "agv_id"),
                 column(query.rows("specs"), "spec_code"),
+                column(query.rows("kits"), "kit_code"), // 키트 시트 (T3-47)
                 steps,
                 commLostAfter());
     }

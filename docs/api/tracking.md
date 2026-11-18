@@ -39,7 +39,7 @@
 
 | 채널 | 메시지 | 언제 |
 | --- | --- | --- |
-| `/topic/equipments` | 설비 1대 | 상태 메시지를 반영할 때(1초 재전송 포함), 통신 끊김 판정 때 |
+| `/topic/equipments` | 설비 1대 | 상태 메시지를 반영할 때(1초 재전송 포함), 통신 끊김 판정 때, 설비 이벤트(`equip/{id}/event`)를 반영할 때(T3-47). 설비 값(`data`)만 왔을 때는 보내지 않는다: 다음 상태 메시지 때 최신 `values`가 같이 실린다 |
 | `/topic/zones` | 구역 1개 | 라인 상태를 반영할 때, 통신 끊김 판정 때 |
 | `/topic/vehicles` | 차량 1대 | 차량 이벤트를 반영할 때 |
 | `/topic/agvs` | AGV 1대 | AGV state를 반영할 때. **AGV마다 초당 2번까지**, 그 사이 값은 마지막 것만 |
@@ -64,6 +64,14 @@
   "recent_events": [
     {"from": null, "to": "RUN", "at": "2026-11-16T10:00:00+09:00", "alarm_code": null},
     {"from": "RUN", "to": "FAULT", "at": "2026-11-16T10:15:31.12+09:00", "alarm_code": "E-102"}
+  ],
+  "values": null,
+  "values_ts": null,
+  "recent_equip_events": [
+    {"event_type": "KIT_CONSUMED", "at": "2026-11-16T10:14:02.5+09:00", "body_no": "PV5-261116-0002",
+     "result": null, "ng_code": null, "alarm_code": null, "kit_code": "KIT-S2", "qty": null, "stock": 5},
+    {"event_type": "FAULT", "at": "2026-11-16T10:15:31.12+09:00", "body_no": null,
+     "result": null, "ng_code": null, "alarm_code": "E-102", "kit_code": null, "qty": null, "stock": null}
   ]
 }
 ```
@@ -77,8 +85,32 @@
 | `last_ts` / `last_received_at` | 마지막 메시지에 적힌 시각 / 서버가 받은 시각 |
 | `utilization` | 가동률 0~1 = RUN ÷ (RUN+IDLE+STOP+FAULT), 서버가 켜진 뒤 누적(decision D-024). 모르면 `null` |
 | `recent_events` | 상태가 바뀐 기록, 오래된 것부터 최근 20개. `from`이 `null`이면 처음 받은 상태 |
+| `values` | 마지막 설비 값(`equip/{id}/data`)의 `values` 그대로. 키는 설비마다 다르고 서버는 키를 검사하지 않는다(아래 예시). 값이 `null`이면 그 태그를 못 읽은 것("값 모름")이다. 받은 적 없으면 `null`. **DB에 저장하지 않으므로 서버를 다시 켜면 다음 data가 올 때까지(약 1초) `null`**. T3-47 |
+| `values_ts` | 그 data 메시지의 `ts`. `values`가 `null`이면 `null`. 통신이 끊겨도 마지막 값은 남으므로 이 시각으로 오래된 값인지 본다 |
+| `recent_equip_events` | 설비가 보낸 이벤트(`equip/{id}/event`, 계약 §3.3). `ts` 순서로 오래된 것부터 최근 20개. `recent_events`(상태 변화)와 다른 목록이다. T3-47 |
 
-받은 적 없는 설비: `{"equip_id":"CHA-EQ1","state":null,"current_body_no":null,"alarm_code":null,"state_since":null,"last_ts":null,"last_received_at":null,"utilization":null,"recent_events":[]}`
+`values` 예시. 설비 DAS가 보내는 키(영어 snake_case, `docs/design/das-mapping.md` §8). 위 예시의 S2-EQ1처럼 data를 보내지 않는 설비는 `null`이다.
+
+| 설비 | `values` |
+| --- | --- |
+| `Q-CV1` (인버터) | `{"set_hz":40.0,"output_hz":40.0,"output_a":1.8,"run_cmd":5057,"run":true}` |
+| `S1-PLC1` (PLC) | `{"d200":12345,"count":0}` |
+
+`recent_equip_events` 항목: 모든 항목이 같은 필드를 갖고, 그 `event_type`에 없는 필드는 `null`이다.
+
+| 필드 | 뜻 |
+| --- | --- |
+| `event_type` | `JUDGMENT` 판정, `FAULT` 고장, `RECOVER` 복구, `KIT_CONSUMED` 키트 사용, `KIT_SUPPLIED` 키트 보충 |
+| `at` | 이벤트 메시지의 `ts` |
+| `body_no` | `JUDGMENT`·`KIT_CONSUMED`의 차체 |
+| `result` / `ng_code` | `JUDGMENT`의 `OK`/`NG`와 NG 코드(NG01~NG07, OK면 `null`) |
+| `alarm_code` | `FAULT`의 고장 코드. `RECOVER`는 늘 `null` |
+| `kit_code` / `qty` / `stock` | 키트 코드 / 이번 보충 수량(`KIT_SUPPLIED`만) / 사용·보충한 뒤 남은 수량(음수 가능) |
+
+설비 이벤트는 기록만 한다. **설비 `state`는 상태 메시지(`status`)로만 바뀐다**(`FAULT` 이벤트가 와도 `state`는 그대로).
+
+받은 적 없는 설비: `{"equip_id":"CHA-EQ1","state":null,"current_body_no":null,"alarm_code":null,"state_since":null,"last_ts":null,"last_received_at":null,"utilization":null,"recent_events":[],"values":null,"values_ts":null,"recent_equip_events":[]}`
+상태 메시지는 없이 data·이벤트만 받은 설비는 `state` 등은 `null`이고 `values`·`recent_equip_events`만 채워진다.
 
 ## 구역 `zone`
 

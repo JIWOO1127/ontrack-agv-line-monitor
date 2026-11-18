@@ -1015,3 +1015,75 @@
 - 출처: 서지우 지시
 - 영향도: local (계획)
 - 충돌: 없음
+
+## D-070 설비 이벤트(equip/{id}/event)는 기록만 하고 설비 상태를 바꾸지 않는다 (T3-47)
+
+- 날짜: 2026-11-17
+- 문제: 계약 3.3의 `FAULT`·`RECOVER` 이벤트와 3.1 `status`의 `FAULT`가 둘 다 고장을 알린다. 어느 쪽으로 상태를 바꿀지 정해야 한다
+- 선택
+  - **설비 상태는 `status`로만 바꾼다.** 이벤트 5종은 기록만 한다(11/17 서지우)
+  - 기록은 `EquipReportTracker`가 설비별 최근 20개를 `ts` 순서로 둔다. 늦게 도착한 이벤트도 제자리에 끼운다(계약 3.3 "ts로 시간순 정렬"). `ts`가 같으면 받은 순서
+  - 화면: 이벤트를 반영하면 `/topic/equipments`로 설비 1대 전체를 보낸다. 새 채널은 만들지 않는다(계약 4장 "채널 내용 = REST 상세 모양")
+  - 응답 필드 `recent_equip_events`(9개 필드, 없는 것은 `null`). 기존 `recent_events`(상태 변화)와 따로 둔다. 이름은 11/17 서지우 확인
+- 근거: `EquipEventTrackingTest` `이벤트는_설비_상태를_바꾸지_않는다`, `늦게_도착한_이벤트도_ts_순서로_놓는다`, `최근_이벤트는_20개까지이고_넘으면_오래된_것부터_빠진다`
+- 출처: 서지우 결정 → Claude 구현
+- 영향도: significant (API 응답 모양)
+- 충돌: 없음
+
+## D-071 설비 값(equip/{id}/data)은 DB에 저장하지 않고 마지막 values만 메모리에 둔다 (T3-47)
+
+- 날짜: 2026-11-17
+- 문제: data는 설비마다 1초에 한 번 온다. 전부 쌓으면 표가 빨리 커지고, 화면은 최신 값만 쓴다
+- 선택
+  - 저장하지 않는다. `CurrentStateStore`에 설비별 마지막 `EquipValues`(values + ts)만 둔다. 다음 data가 오면 통째로 바꾼다(이전 키를 남기지 않음)
+  - data만으로는 알림을 보내지 않는다. 1초마다 오는 `status`가 `/topic/equipments`로 나갈 때 최신 `values`가 같이 실린다
+  - 재시작 직후 `values`는 `null`이다(다음 data까지 약 1초). 통신이 끊겨도 마지막 값은 남고, `values_ts`로 오래된 값인지 본다
+  - 검사: `values` 없음·`null` → `MISSING_FIELD`, 빈 `{}` → `INVALID_VALUE`(마지막 값을 빈 값으로 지우지 않게), 값이 객체·배열 → `INVALID_VALUE`. **값 `null`은 "값 모름"으로 받는다**(태그 하나를 못 읽어도 나머지를 잃지 않게, 11/17 서지우). `values`가 객체가 아니면 파싱 단계에서 `MALFORMED`
+  - **키는 검사하지 않는다.** 설비마다 키가 다르다(설비 DAS 매핑 `docs/design/das-mapping.md` §8: Q-CV1 `set_hz`·`output_hz`·`output_a`·`run_cmd`·`run`, S1-PLC1 `d200`·`count`). 보낸 순서를 지키려고 `LinkedHashMap` 복사본을 쓴다(`Map.copyOf`는 순서·null을 못 다룸)
+- 근거: `EquipDataTrackingTest` 14개, `TrackingQueryApiTest` `상태_메시지_없이_data만_받은_설비도_values가_실린다`
+- 출처: 서지우 결정 → Claude 구현
+- 영향도: significant (API 응답 모양, 재시작 동작)
+- 충돌: 없음
+
+## D-072 설비 이벤트 검사 세부 (T3-47)
+
+- 날짜: 2026-11-17
+- 선택
+  - 키트 코드: `MasterData`에 `kitCodes`(키트 시트 `kit_code`)를 더했다. 생성자를 부르는 곳이 5곳(main 2, 테스트 3)뿐이라 이번 작업에서 했다. 시트에 없으면 `UNKNOWN_ID`(다른 기준정보 ID와 같은 이유 코드)
+  - NG 코드 NG01~NG07은 M8 기준정보에 공통 코드가 없어 `MessageValidator`에 상수로 둔다(운송 작업 상태와 같은 방식)
+  - `JUDGMENT`: `OK`인데 `ng_code`가 있으면 `INVALID_VALUE`(어느 쪽이 맞는지 모름)
+  - `RECOVER`에 `alarm_code`가 오면 거부하지 않고 버린다(`null`로 기록). 계약상 `null`이지만, 거부하면 복구 이벤트를 잃는다
+  - `stock` ≥ 0, `qty` ≥ 1. 같은 msg_id는 `DUPLICATE`
+- 근거: `EquipEventTrackingTest` 거부 테스트들
+- 출처: T3-47 계획 → Claude 구현(RECOVER는 계획의 제안대로)
+- 영향도: local
+- 충돌: 없음
+
+## D-073 설비 이벤트 저장 표 V6 `equip_event_message` (T3-47)
+
+- 날짜: 2026-11-17
+- 문제: 기존 `equipment_event`(V2)는 상태 변화 이력이라(`from_state`/`to_state` 필수, 상태 값 CHECK) 설비 이벤트를 넣을 수 없다
+- 선택
+  - 변경안 `docs/plan/T3-47-V6__create_equip_event_message.sql` → 11/17 서지우 승인 → `V6__create_equip_event_message.sql`(머리 주석만 바꿈)
+  - 표 1개, 메시지 1건 = 1행. `UNIQUE (msg_id)`, `event_type`·`result`·`qty ≥ 1`·`stock ≥ 0` CHECK, 복구용 인덱스 `(equip_id, ts DESC)`. 외래 키 없음(다른 M8 표와 같음)
+  - 저장: `ON CONFLICT (msg_id) DO NOTHING`. 복구: 설비마다 `ts`가 늦은 20개(`row_number()`, D-043과 같은 방식). 복구한 msg_id는 중복 기억에도 넣는다. 복구 중에는 보내지 않는다(D-044)
+  - 승인 전에는 `TrackingRepository` 기본 메서드(아무것도 안 함)로 메모리만 썼다(D-068과 같은 방식)
+- 근거(실패 먼저 확인: 5개 모두 실패 → 구현 뒤 통과) `JdbcEquipEventRepositoryTest` 5개: 같은 msg_id 두 번 1줄 / 필드 왕복(빈 칸 null) / CHECK가 qty 0을 막음 / 설비별 최근 20개 / 재시작 끝까지(알림 0, values 없음, 같은 msg_id DUPLICATE). `EquipEventMigrationPostgresTest`: V1~V5 DB에 V6만 더함
+- 기존 테스트 변경(명세 변경, 약하게 하지 않음)
+  - `FmsTaskMigrationPostgresTest`: 두 번째 단계가 "최신까지 반영"이라 V6이 생기자 실패했다(실행 수 1 → 2). 반영 목표를 `"5"`로 고정했다(D-068의 `PlanMigrationPostgresTest`와 같은 처리)
+  - `TrackingSubscriptionTest`: 마이그레이션 기대값에 `"6"`, 구독 토픽 6 → 8개
+  - `TrackingQueryApiTest`: 설비 응답 키 목록에 `values`·`values_ts`·`recent_equip_events`
+  - `MessageCheckTest`: "모르는 토픽" 예시가 `equip/.../data`였다. 이제 받는 토픽이라 계약에 없는 `.../config`로 바꿨다
+- 결과: `gradlew test --rerun` 669개, 실패 0, 건너뜀 25(다른 작업의 PostgreSQL·브로커 통합 테스트, 실행 조건 필요)
+- 출처: 서지우 승인 → Claude 구현
+- 영향도: significant (DB)
+- 충돌: 없음
+
+## D-074 키트 재고 `stock`은 음수도 받는다 (T3-47, T3-64)
+- 결정: `KIT_CONSUMED`·`KIT_SUPPLIED`의 `stock`에 하한을 두지 않는다. 검사(MessageValidator)의 `stock >= 0`을 빼고, V6의 `ck_equip_event_message_stock`을 지웠다. `qty >= 1`(보충 수량)은 그대로다
+- 이유: 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 생산 시뮬레이터가 결품이 이어지면 음수 stock을 보낸다(최승재 11/18 요청). 막으면 재고 기록이 끊겨 화면·경보가 틀린다. 0 미만을 결품으로 어떻게 보여 줄지는 프론트와 정한다
+- 방법: V6가 아직 main에 반영 전이라 새 마이그레이션(V8 변경안, #72) 대신 V6 파일을 고쳤다(11/18 서지우 승인). #61 브랜치로 로컬 DB를 띄운 적이 있으면 Flyway 체크섬이 달라 DB를 다시 만들어야 한다
+- 근거: `EquipEventTrackingTest` 음수 받기 2개(사용 -1, 보충 뒤 -2), `JdbcEquipEventRepositoryTest` 음수 저장·복구 1개. 기존 '음수 거절' 기대 2곳은 계약 변경이라 바꿨다(약하게 한 것 아님). 임시 PostgreSQL 16에서 V1~V6 적용 뒤 stock -3 저장, qty 0 거절 확인. CI backend(`./gradlew test`) 통과
+- 출처: 최승재 요청 → 서지우 승인 → Claude 구현
+- 영향도: significant (DB)
+- 충돌: #72(T3-64)의 V8 변경안이 필요 없어짐

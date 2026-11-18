@@ -11,6 +11,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class MessageParser {
 
     private static final Pattern EQUIP_STATUS = Pattern.compile("ontrack/v1/equip/[^/]+/status");
+    private static final Pattern EQUIP_EVENT = Pattern.compile("ontrack/v1/equip/[^/]+/event");
+    private static final Pattern EQUIP_DATA = Pattern.compile("ontrack/v1/equip/[^/]+/data");
     private static final Pattern LINE_STATUS = Pattern.compile("ontrack/v1/line/[^/]+/status");
     private static final String VEHICLE_EVENT = "ontrack/v1/vehicle/event";
     private static final Pattern AGV_STATE = Pattern.compile("uagv/v2/ontrack/[^/]+/state");
@@ -31,6 +33,12 @@ public class MessageParser {
     private static Class<? extends IncomingMessage> typeOf(String topic) {
         if (EQUIP_STATUS.matcher(topic).matches()) {
             return EquipStatusMessage.class;
+        }
+        if (EQUIP_EVENT.matcher(topic).matches()) {
+            return EquipEventMessage.class;
+        }
+        if (EQUIP_DATA.matcher(topic).matches()) {
+            return EquipDataMessage.class;
         }
         if (LINE_STATUS.matcher(topic).matches()) {
             return LineStatusMessage.class;

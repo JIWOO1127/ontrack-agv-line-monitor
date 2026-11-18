@@ -80,8 +80,12 @@
 설비마다 값이 다르므로 `values` 안에 태그 시트의 항목 이름으로 넣는다.
 
 ```json
-{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"output_hz":45.2,"output_a":1.8,"run":true,"trip":false}}
+{"msg_id":"...","ts":"...","equip_id":"Q-CV1","values":{"set_hz":40.0,"output_hz":40.0,"output_a":1.8,"run_cmd":5057,"run":true}}
+{"msg_id":"...","ts":"...","equip_id":"S1-PLC1","values":{"d200":12345,"count":0}}
 ```
+
+키는 영어 snake_case이고 설비마다 다르다(설비 DAS 매핑 `docs/design/das-mapping.md` §8). OnTrack은 키를 검사하지 않고 그대로 저장·전달한다.
+`values`는 비어 있지 않은 객체이고, 값은 숫자·참거짓·글자·`null` 중 하나다. `null`은 "값 모름"(그 태그를 못 읽음)이다. 객체·배열은 거부한다. OnTrack은 data를 DB에 저장하지 않고 설비별 마지막 `values`만 들고 있다가 설비 상세에 싣는다(T3-47).
 
 ### 3.3 설비 이벤트 `equip/{equip_id}/event`
 
@@ -103,7 +107,7 @@
 {"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_SUPPLIED","kit_code":"KIT-S2","qty":3,"stock":8}
 ```
 
-모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수)**이다. `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다.
+모든 설비 이벤트에 `msg_id`와 `ts`가 있다(중복 제거와 시간순 정렬에 쓴다). `stock`은 **그 셀에서 그 키트의 남은 수량(정수)**이다. 음수일 수 있다(시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 결품이 이어지면 0 아래로 내려간다). 받는 쪽은 막지 않고 그대로 쓴다(11/18 결정). `KIT_CONSUMED`는 사용한 뒤, `KIT_SUPPLIED`는 보충한 뒤의 값이다. 구역은 `equip_id`로 기준정보 설비 시트에서 찾고, 같은 구역에 키트가 여러 종류면(예: S4) 키트마다 따로 센다. 재주문점은 기준정보 재고 기준 시트에서 가져온다. 보충 이벤트가 없으면 재고가 줄기만 하므로 `KIT_SUPPLIED`를 둔다.
 
 ### 3.4 라인 상태 `line/{zone_id}/status`
 

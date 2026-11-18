@@ -2,6 +2,8 @@ package com.sfaas3.team3.tracking.service;
 
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage;
+import com.sfaas3.team3.tracking.dto.EquipDataMessage;
+import com.sfaas3.team3.tracking.dto.EquipEventMessage;
 import com.sfaas3.team3.tracking.dto.EquipStatusMessage;
 import com.sfaas3.team3.tracking.dto.FmsAssignmentMessage;
 import com.sfaas3.team3.tracking.dto.FmsTaskMessage;
@@ -14,6 +16,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -26,6 +29,11 @@ class MessageValidator {
     private static final Set<String> LINE_STATES = Set.of("RUN", "STOP", "BLOCKED");
     private static final Set<String> PHASES = Set.of("ARRIVE", "START", "END");
     private static final Set<String> RESULTS = Set.of("OK", "NG");
+    /** 설비 이벤트 종류 (계약 3.3, T3-47) */
+    static final Set<String> EQUIP_EVENT_TYPES =
+            Set.of("JUDGMENT", "FAULT", "RECOVER", "KIT_CONSUMED", "KIT_SUPPLIED");
+    /** 공통 코드 NG 코드. M8 기준정보에 공통 코드가 없어 상수로 둔다(운송 작업 상태와 같은 방식, T3-47) */
+    static final Set<String> NG_CODES = Set.of("NG01", "NG02", "NG03", "NG04", "NG05", "NG06", "NG07");
     /** FMS task 종류 (계약 3.7) */
     static final Set<String> TASK_TYPES = Set.of("BODY_TRANSFER", "KIT_SUPPLY", "CHARGE");
     /**
@@ -58,6 +66,25 @@ class MessageValidator {
                 require("state", m.state());
                 known("equip_id", m.equipId(), masterData.equipIds());
                 oneOf("state", m.state(), EQUIP_STATES);
+                yield parseTs(m.ts());
+            }
+            case EquipEventMessage m -> {
+                require("msg_id", m.msgId());
+                require("ts", m.ts());
+                require("equip_id", m.equipId());
+                require("event_type", m.eventType());
+                known("equip_id", m.equipId(), masterData.equipIds());
+                oneOf("event_type", m.eventType(), EQUIP_EVENT_TYPES);
+                checkEquipEvent(m);
+                yield parseTs(m.ts());
+            }
+            case EquipDataMessage m -> {
+                require("msg_id", m.msgId());
+                require("ts", m.ts());
+                require("equip_id", m.equipId());
+                require("values", m.values());
+                known("equip_id", m.equipId(), masterData.equipIds());
+                checkValues(m.values());
                 yield parseTs(m.ts());
             }
             case LineStatusMessage m -> {
@@ -142,6 +169,59 @@ class MessageValidator {
                 yield parseTs(m.ts());
             }
         };
+    }
+
+    /** event_type별 필드 (계약 3.3 표). event_type은 이미 5개 중 하나다 */
+    private void checkEquipEvent(EquipEventMessage m) {
+        switch (m.eventType()) {
+            case "JUDGMENT" -> {
+                require("body_no", m.bodyNo());
+                require("result", m.result());
+                oneOf("result", m.result(), RESULTS);
+                if ("NG".equals(m.result())) {
+                    require("ng_code", m.ngCode());
+                    oneOf("ng_code", m.ngCode(), NG_CODES);
+                } else if (m.ngCode() != null) { // OK인데 NG 코드가 있으면 어느 쪽이 맞는지 모른다
+                    throw reject(RejectReason.INVALID_VALUE, "result=OK인데 ng_code=" + m.ngCode());
+                }
+            }
+            case "FAULT" -> require("alarm_code", m.alarmCode());
+            case "RECOVER" -> {
+                // alarm_code는 계약상 null. 값이 와도 거부하지 않고 버린다(복구 이벤트를 잃지 않게, decision 참고)
+            }
+            case "KIT_CONSUMED" -> {
+                require("body_no", m.bodyNo());
+                require("kit_code", m.kitCode());
+                require("stock", m.stock());
+                known("kit_code", m.kitCode(), masterData.kitCodes());
+                // stock은 음수도 받는다(11/18 결정): 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 시뮬레이터가 음수를 보낸다
+            }
+            case "KIT_SUPPLIED" -> {
+                require("kit_code", m.kitCode());
+                require("qty", m.qty());
+                require("stock", m.stock());
+                known("kit_code", m.kitCode(), masterData.kitCodes());
+                atLeast("qty", m.qty(), 1);
+                // stock은 음수도 받는다: 결품이 깊으면 보충한 뒤에도 아직 음수일 수 있다
+            }
+            default -> throw reject(RejectReason.INVALID_VALUE, "event_type=" + m.eventType());
+        }
+    }
+
+    /**
+     * 설비 값: 비어 있으면 안 되고(마지막 값을 빈 값으로 지우지 않게), 값은 숫자·참거짓·글자·null만.
+     * null은 "값 모름"(태그 하나를 못 읽음)이라 받는다. 키는 설비마다 달라 검사하지 않는다 (T3-47).
+     */
+    private static void checkValues(Map<String, Object> values) {
+        if (values.isEmpty()) {
+            throw reject(RejectReason.INVALID_VALUE, "values={}");
+        }
+        for (Map.Entry<String, Object> e : values.entrySet()) {
+            Object v = e.getValue();
+            if (v != null && !(v instanceof Number || v instanceof Boolean || v instanceof String)) { // 객체·배열
+                throw reject(RejectReason.INVALID_VALUE, "values." + e.getKey() + "=" + v);
+            }
+        }
     }
 
     /** value가 있으면 min 이상이어야 한다. 없으면(null) 검사하지 않는다 */
