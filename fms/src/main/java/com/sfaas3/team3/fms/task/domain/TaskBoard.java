@@ -119,6 +119,34 @@ public final class TaskBoard {
         return s;
     }
 
+    /** 통신이 끊겨 막힌 task(BLOCKED·AGV_LOST) 중 아직 싣기 전 단계(ASSIGNED·TO_PICKUP)였던 것. 재배정 후보 판정용. */
+    public Optional<Task> lostPickupTaskOf(String agvId) {
+        return tasks.values().stream().filter(t -> agvId.equals(t.agvId()) && t.status() == TaskStatus.BLOCKED
+                && "AGV_LOST".equals(t.blockCause()) && (t.suspendedStatus() == TaskStatus.ASSIGNED
+                        || t.suspendedStatus() == TaskStatus.TO_PICKUP)).findFirst();
+    }
+
+    /** 그 task 출발지(픽업)의 노드. */
+    public Optional<String> pickupNodeOf(Task t) {
+        return t.source() == null ? Optional.empty() : nodeOfStation.apply(t.source());
+    }
+
+    /** 다른 AGV 에 넘겨도 된다고 판정한 BLOCKED task 로 표시한다. 상태는 그대로(후보가 없으면 BLOCKED 로 기다린다). */
+    public boolean markReassignable(String taskId) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.BLOCKED || t.reassignable()) {
+            return false;
+        }
+        t.setReassignable(true);
+        return true;
+    }
+
+    /** 재배정 대기 중인 task(배차 라운드에서 일반 대기열보다 먼저 본다). */
+    public List<Task> reassignableTasks() {
+        return tasks.values().stream().filter(t -> t.status() == TaskStatus.BLOCKED && t.reassignable())
+                .sorted(Comparator.comparing(Task::taskId)).toList();
+    }
+
     public Optional<Task> activeTaskOf(String agvId) {
         return tasks.values().stream().filter(t -> agvId.equals(t.agvId()) && t.holdsAgv()).findFirst();
     }
@@ -329,6 +357,9 @@ public final class TaskBoard {
      */
     public Task assign(String taskId, String agvId, String destination) {
         Task t = require(taskId);
+        if (t.status() == TaskStatus.BLOCKED && t.reassignable()) {
+            return reassign(t, agvId);
+        }
         if (t.status() != TaskStatus.PLANNED || !t.ready()) {
             throw new IllegalStateException(taskId + ": 출발 조건이 충족된 PLANNED 만 배정 가능 (" + t.status() + ")");
         }
@@ -352,6 +383,22 @@ public final class TaskBoard {
         }
         t.setAgvId(agvId);
         transition(t, TaskStatus.ASSIGNED, "TASK_ASSIGNED", "agv=" + agvId);
+        return t;
+    }
+
+    /** 통신이 끊긴 AGV 의 task 를 다른 AGV 에 넘긴다. 목적지는 이미 정해져 있다. 같은 AGV 로는 넘기지 않는다. */
+    private Task reassign(Task t, String agvId) {
+        if (agvId.equals(t.agvId())) {
+            throw new IllegalStateException(t.taskId() + ": 끊긴 AGV 에 다시 배정할 수 없다");
+        }
+        if (busyAgvs().contains(agvId)) {
+            throw new IllegalStateException(agvId + ": 이미 진행 중인 task 가 있다");
+        }
+        String prev = t.agvId();
+        t.reassignTo(agvId);
+        t.setSuspendedStatus(null);
+        t.setBlockCause(null);
+        transition(t, TaskStatus.ASSIGNED, "TASK_REASSIGNED", "from=" + prev + " to=" + agvId);
         return t;
     }
 
@@ -433,6 +480,7 @@ public final class TaskBoard {
                 TaskStatus back = t.suspendedStatus();
                 t.setSuspendedStatus(null);
                 t.setBlockCause(null);
+                t.setReassignable(false);
                 transition(t, back, "TASK_RESUMED", cause);
                 changed.add(t);
             }

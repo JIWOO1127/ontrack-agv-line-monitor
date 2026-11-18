@@ -30,6 +30,9 @@ public final class Task {
     private String kitZone;      // KIT_SUPPLY 만: 공급받는 셀 구역(`S2`)
     private String kitCode;      // KIT_SUPPLY 만
     private int qty;             // KIT_SUPPLY 만: 공급 수량
+    private String prevAgvId;    // 통신 끊김으로 다른 AGV 에 넘겼을 때 이전 AGV
+    private int orderUpdateId;   // 재배정할 때마다 1 올린다(새 AGV 에 보내는 order 의 orderUpdateId)
+    private boolean reassignable; // BLOCKED(AGV_LOST) 인 task 를 다른 AGV 에 넘겨도 되는 것으로 판정했다
 
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
             String source, String destination) {
@@ -99,6 +102,9 @@ public final class Task {
     public String agvId() { return agvId; }
     public String blockCause() { return blockCause; }
     public long revision() { return revision; }
+    public String prevAgvId() { return prevAgvId; }
+    public int orderUpdateId() { return orderUpdateId; }
+    public boolean reassignable() { return reassignable; }
 
     /** 같은 차를 이루는 두 task 를 묶는 키. */
     String unitKey() {
@@ -123,6 +129,13 @@ public final class Task {
     TaskStatus suspendedStatus() { return suspendedStatus; }
     void setBlockCause(String v) { blockCause = v; }
     void bump() { revision++; }
+    void setReassignable(boolean v) { reassignable = v; }
+    void reassignTo(String agvId) {
+        prevAgvId = this.agvId;
+        orderUpdateId++;
+        reassignable = false;
+        this.agvId = agvId;
+    }
 
     @Override
     public String toString() {

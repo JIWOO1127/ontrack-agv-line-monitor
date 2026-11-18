@@ -93,11 +93,13 @@ public final class MasterDataLoader {
         Duration commLost = d.commLost();
         double empty = d.emptySpeedMps();
         double loaded = d.loadedSpeedMps();
+        Duration reassignWait = d.reassignWait();
         for (JsonNode s : settings) {
             switch (JsonSupport.text(s, "item")) {
                 case "통신 끊김 판정 시간" -> commLost = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 case "AGV 무적재 속도" -> empty = JsonSupport.number(s, "value");
                 case "AGV 적재 속도" -> loaded = JsonSupport.number(s, "value");
+                case "재배정 대기 시간" -> reassignWait = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 default -> { }
             }
         }
@@ -108,7 +110,8 @@ public final class MasterDataLoader {
                     JsonSupport.integer(k, "reorder_point"), JsonSupport.integer(k, "supply_qty")));
         }
         return new MasterData(graph, st, ag, sp,
-                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded), List.copyOf(kits));
+                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait),
+                List.copyOf(kits));
     }
 
     /** "없음" 은 셀이 없다는 뜻(CHASSIS). */

@@ -54,6 +54,11 @@ public final class VdaOrderBuilder {
     }
 
     public synchronized String build(String agvId, String taskId, List<String> nodePath) {
+        return build(agvId, taskId, nodePath, 0);
+    }
+
+    /** @param orderUpdateId 재배정이면 기존 시도보다 큰 값(0 은 첫 시도) */
+    public synchronized String build(String agvId, String taskId, List<String> nodePath, long orderUpdateId) {
         if (nodePath.isEmpty()) {
             throw new IllegalArgumentException("경로가 비어 있다");
         }
@@ -65,7 +70,7 @@ public final class VdaOrderBuilder {
         o.put("manufacturer", manufacturer);
         o.put("serialNumber", agvId);
         o.put("orderId", taskId);
-        o.put("orderUpdateId", 0);
+        o.put("orderUpdateId", orderUpdateId);
         ArrayNode nodes = o.putArray("nodes");
         ArrayNode edges = o.putArray("edges");
         for (int i = 0; i < nodePath.size(); i++) {
