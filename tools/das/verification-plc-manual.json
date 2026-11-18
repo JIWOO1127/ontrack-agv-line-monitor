@@ -1,0 +1,78 @@
+{
+  "result": "PASS",
+  "hardware": "localhost MC 3E mock only; no real PLC writes",
+  "automaticWrites": 0,
+  "manualWrites": [
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        0,
+        0
+      ],
+      "denied": false
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        1,
+        0
+      ],
+      "denied": false
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        2,
+        0
+      ],
+      "denied": false
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        3,
+        1
+      ],
+      "denied": false
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        2,
+        0
+      ],
+      "denied": false
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        3,
+        1
+      ],
+      "denied": true
+    },
+    {
+      "address": 3000,
+      "count": 2,
+      "values": [
+        2,
+        0
+      ],
+      "denied": false
+    }
+  ],
+  "checks": [
+    "STOP/IDLE/RUN/FAULT 2-word write/readback/MQTT",
+    "restore initial words",
+    "second restore rejected",
+    "failed write retains backup",
+    "read collection continues",
+    "D200/D3002 not written"
+  ]
+}

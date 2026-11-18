@@ -73,3 +73,13 @@ actionId 결과는 프로세스 메모리에만 보존하며 재시작 이후 �
 
 
 T3-27 재할당 지원: State.orderUpdateId는 수락한 값을 보고한다. 같은 로봇 재수락은 마지막 노드 sequence를 이어 쓰고, 작업을 처음 받는 다른 로봇은 sequence=0부터 시작한다. 실제 FMS의 새 기능과 공동 통합은 별도 검증한다.
+
+## T3-44 충전 연동 확인 (2026-11-18)
+
+task 매핑 없이 `CHG-...` order를 받는다. 충전소 station ID(ST-CHA-*/ST-CHB-*) 자체가 아니라 기준정보의 연결 node ID(D_CHA*/D_CHB*)를 VDA order.nodes[].nodeId에 넣어야 한다. 현재 위치부터 유효한 released 경로를 주면 충전소 도착 후 IDLE/DONE 상태에서 자동 충전하고 state.batteryState.charging=true를 보고한다. 별도 startCharging 액션은 구현하지 않았으며 이동 중 충전 주문이 취소/실패하면 실제 충전소 도착을 가정하지 않는다.
+
+충전소 도착·주문 완료 후 통신이 끊겨도 배터리는 계속 증가하고 재접속 후에도 충전한다. 단절 중 MQTT state는 수신할 수 없으며, 복귀 상태에서 증가한 배터리와 charging=true를 확인한다. 이동·취급 동결 정책과 충전 중 배터리 갱신은 구분한다. 충전소로 이동 중 단절되면 위치는 동결되며 복귀 후 자동 이동을 재개하지 않는다. FMS가 기존 주문 cancelOrder를 처리하고 새 경로를 보내야 한다.
+
+따라서 FMS가 단절 즉시 충전기 예약을 반환하면, 기존 AGV가 실제로 그 충전소에 남아 있는 동안 다른 AGV에 같은 자리를 배정할 수 있다. 시뮬레이터는 물리 충전기 점유를 상호 배제하지 않는다. 위치 불명 AGV의 충전기 예약 해제·복귀 주문 취소 정책은 FMS/PM 확인 필요이며, 이번 확인에서는 동작을 임의로 바꾸지 않았다.
+
+`cd simulators; python -m unittest agv.test_charge_integration -v`: 3개 PASS, 기준정보의 충전소 4곳을 포함한다. 실제 FMS PR #100 프로세스와 MQTT 공동 시험은 실행하지 못함. 시험 작성 초기 AgvSpec 속성명을 kind로 잘못 사용해 오류가 났고, 실제 속성 agv_kind로 수정한 뒤 통과했다.
