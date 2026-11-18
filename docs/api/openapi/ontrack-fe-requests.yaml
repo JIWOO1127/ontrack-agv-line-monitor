@@ -1,0 +1,615 @@
+openapi: 3.0.3
+info:
+  title: OnTrack FE 요청 API
+  version: 0.1.4
+  license:
+    name: 팀 내부 문서 (sfaas3-team3)
+  description: |
+    FE 화면에 있는데 서버에 아직 없거나 모양이 확정되지 않은 API 요청서 (T3-65, 2026-11-18, main 7c4de75 기준).
+
+    - **원본은 저장소** `docs/api/openapi/ontrack-fe-requests.yaml`. SwaggerHub에서 고친 내용은 PR로 저장소에 되돌린다.
+    - 이미 구현된 API 전체 문서가 아니다. 요청·합의 대상만 담는다. 구현된 API는 `docs/api/*.md`가 원본이다.
+    - 항목마다 확장 필드:
+      - `x-status`: `requested` 요청 / `agreed` 합의(구현 전) / `implemented` 서버에 있음 / `fe-todo` 서버는 있고 FE 연결만 남음
+      - `x-owner`: 담당·Jira 이슈
+      - `x-fe-code`: 응답을 받는 FE 코드(필드 이름이 바뀌면 여기만 고친다)
+    - 공통: 세션 쿠키 로그인, 변경 요청은 `X-XSRF-TOKEN` 헤더(auth.md). 목록은 `{items, total}`. 시각은 ISO-8601(+09:00). 오류는 `Error`.
+    - 키트 lot은 **키팅 1회 공급분 = lot 1개**. 형식 `{kit_code}-{YYMMDD}-{seq3}`(초기 재고 `-000`). 키트 lot ↔ 부품 lot 대응은 범위 밖(창고 시스템).
+
+    ## 담당별 요청 (0.1.4, 11/18)
+    왼쪽 목록은 **담당자별 태그**로 묶었다. HTTP가 아닌 MQTT 변경은 파일 끝 `x-mqtt-requests`.
+
+    | 담당 | 할 일 |
+    | --- | --- |
+    | 서지우 (PM·기준정보·수집/경보 서버) | 설비 상세 `values`·`recent_equip_events` (T3-47) · 설비 이벤트 기간 조회 · 경보 기간 조회 · 권고 확인 응답 확인 · 기준정보 버전 목록, 행 추가·수정 · 감사 로그 action 추가 · **PM: lot 계약(interface.md) 합의, AGV `charging` 포함 여부 결정, 미정 항목 배정** |
+    | 조성원 (키트 재고·부품 lot) | 키트 재고 API·토픽 (T3-64, **#72 머지됨**) · `KIT_SUPPLIED`·`KIT_CONSUMED`의 `lot_no` 저장 · 차량 상세 `steps[].kit_lots` · 설비 이벤트 `lot_no` · 키트 재고 `current_lot_no` · lot 역추적 `GET /api/kit-lots/{lot_no}` |
+    | 최승재 (생산 시뮬레이터) | `KIT_SUPPLIED`·`KIT_CONSUMED`에 `lot_no` 넣기 (공급 1회 = lot 1개, 사용은 FIFO) |
+    | 정예림 (FMS) | KIT_SUPPLY task `load_id` = lot_no · AGV 배정·재배정 사건 제공 |
+    | 성재원 (FE) | 감사 로그 화면 연결 · 키트 lot 화면(차량 카드·이력·CSV) |
+    | 미정 (PM 배정) | AGV `charging` (T3-64 포함 여부 결정 대기) · 차량 목록 기간·상태·페이지 쿼리 · AGV 이벤트 기간 조회(백엔드) |
+servers:
+  - url: /
+    description: 같은 주소(origin). 개발 vite, 배포 nginx가 /api를 백엔드로 넘긴다
+tags:
+  - name: 서지우 · 백엔드
+    description: 서지우 — PM·기준정보·수집/경보 서버 (T3-47 설비, M9 경보, T3-24 후속 기준정보)
+  - name: 조성원 · 키트 재고·lot
+    description: 조성원 — 셀 키트 재고(T3-64)·부품(키트) lot 저장·차량 조립 이력·역추적. 시뮬레이터 lot_no는 최승재, FMS load_id는 정예림 (x-mqtt-requests)
+  - name: 성재원 · FE
+    description: 성재원 — 서버는 있고 FE 연결만 남은 것
+  - name: 담당 미정 (PM 배정)
+    description: 백엔드 담당이 아직 없는 것. PM이 배정
+
+paths:
+  /api/kit-stocks:
+    get:
+      tags: [조성원 · 키트 재고·lot]
+      summary: 셀 키트 재고 목록 (구현됨, #72)
+      description: |
+        셀·키트마다 한 행(S4는 KIT-S1·S2·S3 세 행). `qty`는 시뮬레이터 `equip/event`의
+        `KIT_CONSUMED`·`KIT_SUPPLIED`에 담긴 `stock`을 그대로 쓴다(서버 계산 없음, 음수 가능).
+        FE 가짜 모드의 "셀 시작 -1 / 공급 완료 +supply_qty" 계산은 가짜 모드 전용이다.
+      operationId: listKitStocks
+      x-status: implemented
+      x-owner: 조성원 (T3-64, #72 머지 11/18) — 다음 버전에서 뺌
+      x-fe-code: frontend/src/api/plant.js fetchKitStocks, mappers.js mapKitStock
+      responses:
+        '200':
+          description: 목록. WebSocket `/topic/kit-stocks` 본문은 항목(KitStock) 하나
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/KitStock' } }
+                  total: { type: integer, example: 6 }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/kit-lots/{lot_no}:
+    get:
+      tags: [조성원 · 키트 재고·lot]
+      summary: lot 하나 역추적 (이 lot을 쓴 차량)
+      description: |
+        품질 문제가 생긴 lot을 쓴 차량을 찾는다. 공급(`KIT_SUPPLIED`)과 사용(`KIT_CONSUMED`) 이벤트의 `lot_no`로 만든다.
+        우선순위 낮음: 차량 → lot(차량 상세 `kit_lots`)이 먼저다.
+      operationId: getKitLot
+      x-status: requested
+      x-owner: 조성원 (백엔드 lot)
+      x-fe-code: (다음 PR) frontend/src/api/history.js
+      parameters:
+        - name: lot_no
+          in: path
+          required: true
+          schema: { type: string, example: KIT-S2-261118-007 }
+      responses:
+        '200':
+          description: lot 정보와 사용 차량
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KitLot' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/vehicles/{body_no}:
+    get:
+      tags: [조성원 · 키트 재고·lot]
+      summary: 차량 상세 — 셀 공정에 키트 lot 추가 (기존 API 필드 추가)
+      description: |
+        tracking.md 차량 상세 `steps[]`에 **`kit_lots`** 를 더한다. 그 공정에서 이 차에 쓴 키트 lot.
+        서버는 `KIT_CONSUMED`(`body_no`, `kit_code`, `lot_no`)를 받으면 그 차의 셀 공정 1회차에 붙인다.
+        재작업(2회차 이상)은 키트를 새로 쓰지 않으므로 `[]`. 셀이 아닌 공정도 `[]`.
+        나머지 필드는 tracking.md 그대로(여기서는 바뀌는 부분만 적음).
+      operationId: getVehicleWithKitLots
+      x-status: requested
+      x-owner: 조성원 (백엔드 lot 저장), 최승재 (시뮬레이터 lot_no)
+      x-fe-code: (다음 PR) frontend/src/api/mappers.js mapVehicle, components/cards/VehicleCard.vue, history/VehicleHistoryTab.vue
+      parameters:
+        - name: body_no
+          in: path
+          required: true
+          schema: { type: string, example: PV5-261118-0003 }
+      responses:
+        '200':
+          description: 차량 (바뀌는 부분만)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  body_no: { type: string }
+                  steps:
+                    type: array
+                    items: { $ref: '#/components/schemas/VehicleStep' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/agvs:
+    get:
+      tags: [담당 미정 (PM 배정)]
+      summary: AGV 목록 — `charging` 추가 (기존 API 필드 추가)
+      description: |
+        시뮬레이터 VDA 5050 `batteryState.charging`을 받은 그대로 `charging`으로 전달. 모르면 `null`.
+        `/topic/agvs` 본문과 `GET /api/agvs/{agv_id}`도 같다. 나머지 필드는 tracking.md 그대로.
+        값이 오기 전 FE는 "충전 자리에 서서 달리지 않으면 충전 중"으로 추정한다.
+      operationId: listAgvsWithCharging
+      x-status: requested
+      x-owner: 미정 — T3-64 포함 여부 PM 결정 대기
+      x-fe-code: frontend/src/api/mappers.js mapAgv, domain/chargers.js isCharging
+      responses:
+        '200':
+          description: 목록 (바뀌는 부분만)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        agv_id: { type: string, example: AGV-P01 }
+                        battery_charge: { type: number, example: 18.4 }
+                        charging: { type: boolean, nullable: true, example: true }
+                  total: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/equipments/{equip_id}:
+    get:
+      tags: [서지우 · 백엔드, 조성원 · 키트 재고·lot]
+      summary: 설비 상세 — values·recent_equip_events (+ lot_no 요청)
+      description: |
+        `values`·`values_ts`·`recent_equip_events`는 T3-47(#61)로 main에 들어감(11/18).
+        여기서는 **`recent_equip_events[].lot_no` 추가만 새로 요청**한다(`KIT_CONSUMED`·`KIT_SUPPLIED`에서, 그 밖은 `null`).
+      operationId: getEquipment
+      x-status: implemented
+      x-owner: 서지우 (T3-47, #61 머지 11/18, values·recent_equip_events), 조성원 (lot_no 추가만 requested)
+      x-fe-code: frontend/src/api/mappers.js mapEquipment, components/cards/EquipmentCard.vue
+      parameters:
+        - name: equip_id
+          in: path
+          required: true
+          schema: { type: string, example: S2-EQ1 }
+      responses:
+        '200':
+          description: 설비 (바뀌는 부분만)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  equip_id: { type: string }
+                  recent_equip_events:
+                    type: array
+                    items: { $ref: '#/components/schemas/EquipEvent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/equipment-events:
+    get:
+      tags: [서지우 · 백엔드]
+      summary: 설비 이벤트 기간 조회
+      description: |
+        이력 › 설비 탭. 지금은 설비마다 최근 20개(`recent_events`·`recent_equip_events`)만 볼 수 있다.
+        상태 변화(`STATE`)와 설비 이벤트(`JUDGMENT`·`FAULT`·`RECOVER`·`KIT_CONSUMED`·`KIT_SUPPLIED`)를 한 목록으로,
+        `at` 최신순.
+      operationId: listEquipmentEvents
+      x-status: requested
+      x-owner: 서지우 (M8 설비 이벤트 수신, T3-47 후속)
+      x-fe-code: frontend/src/components/history/EquipEventTab.vue
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: equip_id, in: query, schema: { type: string }, description: 없으면 전체 }
+        - { name: zone_id, in: query, schema: { type: string } }
+        - name: event_type
+          in: query
+          description: 여러 개는 쉼표. 없으면 전부
+          schema: { type: string, example: 'FAULT,KIT_CONSUMED' }
+        - { name: body_no, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/EquipEvent'
+                        - type: object
+                          properties:
+                            equip_id: { type: string }
+                            zone_id: { type: string }
+                            state: { type: string, nullable: true, description: '`STATE`일 때 바뀐 상태 (RUN·IDLE·STOP·FAULT…)' }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /api/agv-events:
+    get:
+      tags: [담당 미정 (PM 배정)]
+      summary: AGV 이벤트 기간 조회
+      description: |
+        이력 › AGV 이벤트 탭(지금 "준비 중"). 충전 시작·끝, 오류(errors) 생김·풀림, 통신 끊김·복구, 작업 배정·재배정.
+      operationId: listAgvEvents
+      x-status: requested
+      x-owner: 미정 — PM 배정 (백엔드), 배정 사건 제공은 정예림 (FMS)
+      x-fe-code: frontend/src/views/HistoryView.vue (AGV 이벤트 탭)
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: agv_id, in: query, schema: { type: string } }
+        - name: event_type
+          in: query
+          schema: { type: string, example: 'CHARGE_START,COMM_LOST' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 목록, `at` 최신순
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AgvEvent' } }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /api/alerts/history:
+    get:
+      tags: [서지우 · 백엔드]
+      summary: 경보·권고 기간 조회
+      description: |
+        이력 › 경보·권고 탭. 지금 `GET /api/recommendations`는 열린 것 전부 + 최근 해제 50건이라 그보다 오래된 해제 경보를 못 본다.
+        항목 모양은 alerts.md의 경보 한 건과 같다.
+      operationId: listAlertHistory
+      x-status: requested
+      x-owner: 서지우 (M9 경보)
+      x-fe-code: frontend/src/api/history.js fetchAlertHistory, mappers.js mapAlert
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: kind, in: query, schema: { type: string, example: 'LINE_STOP_RISK,EQUIP_FAULT' } }
+        - { name: level, in: query, schema: { type: string, enum: [CRITICAL, WARNING, INFO] } }
+        - { name: state, in: query, schema: { type: string, enum: [OPEN, ACKED, CLEARED] } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 목록 `{items, total}`, `opened_at` 최신순. 항목 = alerts.md 경보 한 건
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object, description: alerts.md 경보 한 건 } }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /api/vehicles:
+    get:
+      tags: [담당 미정 (PM 배정)]
+      summary: 차량 목록 — 기간·상태·페이지 쿼리 추가 (기존 API)
+      description: |
+        이력 › 차량 탭. 지금은 서버가 가진 차량 전체를 한 번에 받아 화면에서 거른다(input-history-frontend.md).
+        쿼리가 없으면 지금처럼 전체를 준다(하위 호환).
+      operationId: listVehiclesFiltered
+      x-status: requested
+      x-owner: 미정 — PM 배정 (백엔드)
+      x-fe-code: frontend/src/components/history/VehicleHistoryTab.vue
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: status, in: query, schema: { type: string, example: 'IN_PROGRESS,DONE' } }
+        - { name: spec, in: query, schema: { type: string, example: CARGO } }
+        - { name: plan_id, in: query, schema: { type: string } }
+        - { name: q, in: query, description: 바디번호 일부, schema: { type: string } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 목록 `{items, total}`. 항목 = tracking.md 차량. `from`·`to`는 투입(IN 도착) 시각 기준
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /api/master-data/versions:
+    get:
+      tags: [서지우 · 백엔드]
+      summary: 기준정보 버전 목록
+      operationId: listMasterDataVersions
+      x-status: requested
+      x-owner: 서지우 (기준정보, T3-24 후속)
+      x-fe-code: frontend/src/api/masterAdmin.js fetchVersions, views/AdminView.vue
+      responses:
+        '200':
+          description: 목록, 최신 버전 먼저
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version: { type: integer, example: 3 }
+                        applied_at: { type: string, format: date-time }
+                        applied_by: { type: string, description: 사번 또는 이름 }
+                        source: { type: string, enum: [EDIT, IMPORT, FILE] }
+                        summary: { type: string, example: '행 삭제 agvs/AGV-B04' }
+                  total: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/master-data/{sheet}/rows:
+    post:
+      tags: [서지우 · 백엔드]
+      summary: 기준정보 행 추가
+      description: master-data-admin.md §3.1. 삭제(DELETE)만 구현돼 있고 추가·수정이 없다.
+      operationId: addMasterRow
+      x-status: requested
+      x-owner: 서지우 (기준정보, T3-24 후속)
+      x-fe-code: frontend/src/api/masterAdmin.js addRow, components/admin/RowsTab.vue
+      parameters:
+        - $ref: '#/components/parameters/Sheet'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true, description: 행 하나(그 시트 열 이름) }
+      responses:
+        '201': { description: 추가됨. 본문 = 새 버전 정보(imports 응답과 같은 모양) }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/master-data/{sheet}/rows/{id}:
+    patch:
+      tags: [서지우 · 백엔드]
+      summary: 기준정보 행 수정
+      description: master-data-admin.md §3.2. 본문 = 바꿀 필드만.
+      operationId: updateMasterRow
+      x-status: requested
+      x-owner: 서지우 (기준정보, T3-24 후속)
+      x-fe-code: frontend/src/api/masterAdmin.js updateRow
+      parameters:
+        - $ref: '#/components/parameters/Sheet'
+        - { name: id, in: path, required: true, schema: { type: string, example: S2-EQ1 } }
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200': { description: 수정됨 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/audit-logs:
+    get:
+      tags: [성재원 · FE, 서지우 · 백엔드]
+      summary: 감사 로그 (서버 있음, FE 연결만 남음)
+      description: |
+        master-data-admin.md "감사 이력 조회". 서버는 구현돼 있고 FE 이력 › 감사 로그 탭이 아직 "준비 중"이다 → FE 할 일.
+        11/18 main 확인: `GET /api/audit-logs`는 쿼리 없이 전체 목록(`AuditLogController`).
+        추가 요청: 계획 발행·사용자 변경도 같은 목록에 (지금은 기준정보 업로드·행 삭제만), 기간·페이지 쿼리(`from`·`to`·`page`·`size`).
+      operationId: listAuditLogs
+      x-status: fe-todo
+      x-owner: 성재원 (FE 연결), 서지우 (추가 action)
+      x-fe-code: (다음 PR) frontend/src/api/history.js, views/HistoryView.vue
+      responses:
+        '200': { description: '`{items, total}` — master-data-admin.md 그대로' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/recommendations/{id}/acknowledgements:
+    post:
+      tags: [서지우 · 백엔드]
+      summary: 권고 확인 — 응답 본문 확인 (확인됨, 200 + 경보)
+      description: |
+        11/18 main(`AlertController.acknowledge`) 확인: **200 + 확인된 경보 한 건(AlertResponse)**.
+        FE `plant.js ackRecommendation`은 본문을 그대로 쓴다(204 대비 처리는 남겨 둠). 다음 버전에서 뺀다.
+      operationId: ackRecommendation
+      x-status: implemented
+      x-owner: 서지우 (M9 경보) — 11/18 main 확인: 200 + 경보 본문
+      x-fe-code: frontend/src/api/plant.js ackRecommendation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 확인된 경보 한 건 (alerts.md). FE는 바로 갱신 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  parameters:
+    From:
+      name: from
+      in: query
+      description: 시작 시각(포함). 없으면 제한 없음
+      schema: { type: string, format: date-time, example: '2026-11-18T09:00:00+09:00' }
+    To:
+      name: to
+      in: query
+      description: 끝 시각(제외). 없으면 지금
+      schema: { type: string, format: date-time }
+    Page:
+      name: page
+      in: query
+      description: 0부터. auth.md 사용자 목록과 같은 규칙
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Sheet:
+      name: sheet
+      in: path
+      required: true
+      description: 기준정보 시트 영어 이름 (zones, equipment, agvs …)
+      schema: { type: string, example: agvs }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 지금 기준정보 버전 (동시 수정 막기, master-data-admin.md)
+      schema: { type: string, example: '"3"' }
+
+  responses:
+    Unauthenticated:
+      description: 로그인 안 함
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: 권한 없음 (ADMIN 전용)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: 없음
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationError:
+      description: 요청 값 오류 (`errors`에 필드별 이유)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: 버전 불일치·삭제 보호 등
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      description: auth.md 공통 오류
+      required: [status, code, message, errors, ts]
+      properties:
+        status: { type: integer, example: 400 }
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string, example: 요청 값이 올바르지 않습니다. }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              reason: { type: string }
+        ts: { type: string, format: date-time }
+
+    KitStock:
+      type: object
+      description: 셀·키트 하나의 재고. 키 = (zone_id, kit_code)
+      required: [zone_id, kit_code, qty, max_qty, reorder_point, inbound_qty, updated_at]
+      properties:
+        zone_id: { type: string, example: S4 }
+        kit_code: { type: string, example: KIT-S2 }
+        qty:
+          type: integer
+          description: 시뮬레이터 stock 그대로. 결품 허용 정책이면 음수
+          example: 3
+        max_qty: { type: integer, description: 'inventory_policy.max_stock', example: 6 }
+        reorder_point: { type: integer, description: 'inventory_policy.reorder_point', example: 2 }
+        inbound_qty: { type: integer, description: '싣고 오는 중인 수량(진행 중 KIT_SUPPLY). T3-45 FMS 계약 확정 전까지 0', example: 0 }
+        updated_at: { type: string, format: date-time, description: 필수 }
+        current_lot_no:
+          type: string
+          nullable: true
+          description: '(lot 요청, requested) 다음에 쓸 lot = 남은 것 중 가장 먼저 들어온 lot'
+          example: KIT-S2-261118-006
+
+    KitLotUse:
+      type: object
+      description: 차량 공정 하나에서 쓴 키트 lot
+      required: [kit_code, lot_no]
+      properties:
+        kit_code: { type: string, example: KIT-S2 }
+        lot_no: { type: string, example: KIT-S2-261118-007 }
+        consumed_at: { type: string, format: date-time, description: KIT_CONSUMED의 ts }
+
+    VehicleStep:
+      type: object
+      description: tracking.md 차량 공정 기록 한 줄 + kit_lots (새 필드)
+      properties:
+        step_id: { type: string, example: S2 }
+        round: { type: integer, example: 1 }
+        arrived_at: { type: string, format: date-time, nullable: true }
+        started_at: { type: string, format: date-time, nullable: true }
+        ended_at: { type: string, format: date-time, nullable: true }
+        result: { type: string, nullable: true, enum: [OK, NG, null] }
+        ng_code: { type: string, nullable: true }
+        out_of_order: { type: boolean }
+        kit_lots:
+          type: array
+          description: (새 필드, requested) 셀 공정 1회차에서 쓴 키트 lot. 재작업·셀 아닌 공정은 []
+          items: { $ref: '#/components/schemas/KitLotUse' }
+
+    KitLot:
+      type: object
+      properties:
+        lot_no: { type: string, example: KIT-S2-261118-007 }
+        kit_code: { type: string, example: KIT-S2 }
+        zone_id: { type: string, example: S2 }
+        supplied_at: { type: string, format: date-time, description: KIT_SUPPLIED의 ts. 초기 재고(-000)면 null, nullable: true }
+        qty: { type: integer, description: 이 lot으로 들어온 수량, example: 5 }
+        remaining: { type: integer, example: 2 }
+        consumed:
+          type: array
+          items:
+            type: object
+            properties:
+              body_no: { type: string, example: PV5-261118-0003 }
+              at: { type: string, format: date-time }
+
+    EquipEvent:
+      type: object
+      description: T3-47 recent_equip_events 항목 + lot_no (새 필드)
+      properties:
+        event_type: { type: string, enum: [STATE, JUDGMENT, FAULT, RECOVER, KIT_CONSUMED, KIT_SUPPLIED] }
+        at: { type: string, format: date-time }
+        body_no: { type: string, nullable: true }
+        result: { type: string, nullable: true }
+        ng_code: { type: string, nullable: true }
+        alarm_code: { type: string, nullable: true }
+        kit_code: { type: string, nullable: true }
+        qty: { type: integer, nullable: true }
+        stock: { type: integer, nullable: true }
+        lot_no:
+          type: string
+          nullable: true
+          description: (새 필드, requested) KIT_CONSUMED·KIT_SUPPLIED의 lot. 그 밖은 null
+          example: KIT-S2-261118-007
+
+    AgvEvent:
+      type: object
+      properties:
+        agv_id: { type: string, example: AGV-P01 }
+        at: { type: string, format: date-time }
+        event_type:
+          type: string
+          enum: [CHARGE_START, CHARGE_END, ERROR_ON, ERROR_OFF, COMM_LOST, COMM_RESTORED, ASSIGNED, REASSIGNED]
+        battery_charge: { type: number, nullable: true, example: 18.4 }
+        node_id: { type: string, nullable: true, description: 그때 last_node_id }
+        task_id: { type: string, nullable: true }
+        error_code: { type: string, nullable: true }
+        detail: { type: string, nullable: true, description: 사람이 읽는 설명 }
+
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: POST /api/auth/login 으로 받은 세션 (auth.md)
+security:
+  - session: []
+
+x-mqtt-requests:
+  description: |
+    HTTP가 아닌 계약 변경 요청 (interface.md §3.3 `ontrack/v1/equip/{equip_id}/event`). OpenAPI로 표현할 수 없어 여기에 적는다.
+    PM 합의 후 interface.md·simulator-output.md에 반영. 담당: 최승재(시뮬레이터 lot_no), 조성원(백엔드 lot 저장), 정예림(FMS load_id), 서지우(PM 합의).
+  changes:
+    - event_type: KIT_SUPPLIED
+      add_field: lot_no
+      rule: '키팅 1회 공급 = lot 1개. {kit_code}-{YYMMDD}-{seq3}. qty개가 같은 lot'
+      example: '{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_SUPPLIED","kit_code":"KIT-S2","qty":3,"stock":8,"lot_no":"KIT-S2-261118-007"}'
+    - event_type: KIT_CONSUMED
+      add_field: lot_no
+      rule: '먼저 들어온 lot부터 사용(FIFO). 초기 재고는 {kit_code}-{YYMMDD}-000'
+      example: '{"msg_id":"...","ts":"...","equip_id":"S2-EQ1","event_type":"KIT_CONSUMED","body_no":"PV5-261118-0003","kit_code":"KIT-S2","stock":5,"lot_no":"KIT-S2-261118-006"}'
+    - topic: ontrack/v1/fms/task (KIT_SUPPLY)
+      add_field: load_id = lot_no
+      rule: 부품 AGV가 싣고 가는 lot이 AGV 카드·운송 이력에 보이게
