@@ -1,6 +1,7 @@
 // 관제 서랍 계산 (순수 함수). 화면 컴포넌트는 이 결과만 그린다 → 테스트가 쉽다.
 // 입력은 계약서의 정규화 모양(Alert, Vehicle, Task, Equipment, PlanItem)이다.
 import { agvBusy } from '@/domain/plantItems'
+import { agvBatteryLow } from '@/domain/master/adapter'
 import { ALERT_KIND_LABEL } from './format'
 
 export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
@@ -128,15 +129,16 @@ export function zoneJobs(vehicles, equipments, layout) {
 }
 
 const DONE_TASK = new Set(['COMPLETED', 'CANCELLED', 'FAILED'])
-// task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, ETA 짧은 것이 위
+// task 묶기: 진행(AGV 배정됨) / 대기(아직 AGV 없음). 끝난 것은 빼고, 멈춘 작업(BLOCKED)이 맨 위, 그다음 ETA 짧은 것
 export function groupTasks(tasks) {
   const open = toList(tasks).filter((t) => !DONE_TASK.has(t.status))
-  const byEta = (a, b) => (a.etaS ?? 1e9) - (b.etaS ?? 1e9)
+  const blockedFirst = (a, b) => (b.status === 'BLOCKED') - (a.status === 'BLOCKED')
+  const byEta = (a, b) => blockedFirst(a, b) || (a.etaS ?? 1e9) - (b.etaS ?? 1e9)
   return {
     active: open.filter((t) => t.agvId && t.status !== 'PLANNED').sort(byEta),
     waiting: open
       .filter((t) => !t.agvId || t.status === 'PLANNED')
-      .sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0)),
+      .sort((a, b) => blockedFirst(a, b) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0)),
   }
 }
 
@@ -194,7 +196,6 @@ export const AGV_STATE_TEXT = {
   LOST: '통신 끊김',
   NONE: '받은 적 없음',
 }
-const BATTERY_LOW_DEFAULT = 30 // 기준정보에 충전 진입 기준이 없을 때(%)
 
 function agvState(a) {
   if (!a || a.comm === 'NONE') return 'NONE'
@@ -213,7 +214,7 @@ export function fleetRows(agvs, layout) {
     .map((id) => {
       const a = byId[id] || null
       const f = fleet.find((x) => x.id === id)
-      const low = f?.batteryLow ?? BATTERY_LOW_DEFAULT
+      const low = agvBatteryLow(layout, id)
       const battery = a?.batteryPct ?? null
       return {
         agvId: id,

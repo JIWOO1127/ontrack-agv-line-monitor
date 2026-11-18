@@ -1,7 +1,7 @@
 // 정적 공장 모델: 바닥 판, 통로 흰 선, 메인·검사 라인 연속 컨베이어, 구역(흰 면 + 연회색 모서리선)과 구역 안 설비,
 // 키트 도킹 자리, 교통 통제 구역 표시. 위치·크기·흐름·통로는 모두 기준정보 배치(S = createSceneLayout(layout))에서 온다.
 // 색은 쓰지 않는다(흰 모형). 설비 상태 색은 구역마다 따로 둔 재질(zoneMats)을 FactoryScene이 바꾼다.
-// buildFactory(S) → THREE.Group. userData.zoneHits = 구역 클릭 판정 상자(userData.zoneId), userData.zoneMats = { zoneId: 재질 }
+// buildFactory(S) → THREE.Group. userData.zoneHits = 구역 클릭 판정 상자(userData.zoneId), userData.chargerHits = 충전 구역 클릭 판정, userData.zoneMats = { zoneId: 재질 }
 // userData.conveyors = 구역별 슬랫 [{ zoneId, dir, obj, baseX }] (움직임은 conveyorMotion.js가 FactoryScene 루프에서 바꾼다)
 // userData.conveyorHits = 구역별 컨베이어 클릭 판정 상자(userData.conveyorZoneId), userData.conveyorSigns = 설비 상태 표지
 
@@ -12,6 +12,7 @@ import { makeLabel } from './sceneUtil'
 import { AGV_SIZE } from './agvMesh'
 import { BED_W, BED_H, JIG_H, unitLocalX } from './sceneLayout'
 import { ARROW_GAP, ARROW_LEN, ARROW_OPACITY, SLAT_GAP, conveyorDrivers } from './conveyorMotion'
+import { KIT_PAD } from './kitStacks'
 
 const LINE_Y = 0.012 // 바닥 선 높이 (바닥과 겹쳐 깜빡이지 않게 살짝 띄움)
 const FENCE_H = 1.4 // 셀 펜스 높이
@@ -194,10 +195,10 @@ function buildFloor(S, group, M, paint) {
   for (const id of Object.values(S.CELL_KIT_DOCK)) {
     const n = S.nodeById[id]
     if (!n) continue
-    const x0 = n.x + 1.4
-    const x1 = n.x + 4.0
-    const y0 = n.y - 1.3
-    const y1 = n.y + 0.7
+    const x0 = n.x + KIT_PAD.dx0
+    const x1 = n.x + KIT_PAD.dx1
+    const y0 = n.y + KIT_PAD.dy0
+    const y1 = n.y + KIT_PAD.dy1
     solidLine(
       tw,
       paint,
@@ -695,12 +696,6 @@ function zoneLabel(e) {
   const name = document.createElement('span')
   name.className = 'fs-eq-name'
   name.textContent = e.label
-  if (e.assumed) {
-    const tag = document.createElement('span')
-    tag.className = 'fs-eq-assumed'
-    tag.textContent = '가정'
-    name.appendChild(tag)
-  }
   el.appendChild(name)
   if (e.sub) {
     const sub = document.createElement('span')
@@ -739,6 +734,7 @@ export function buildFactory(S) {
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false })
   const zoneHits = []
+  const chargerHits = [] // 충전 구역 클릭 판정 (userData.chargerZoneId) → 충전소 카드
   const zoneMats = {}
   const production = new Set(S.PRODUCTION_ZONES)
   for (const e of S.ZONES) {
@@ -763,11 +759,19 @@ export function buildFactory(S) {
       zoneHits.push(hit)
     } else {
       g.add(zoneLabel(e))
+      if (e.kind === 'pad') {
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(e.w, 2, e.d), hitMat)
+        hit.position.y = 1
+        hit.userData.chargerZoneId = e.id
+        g.add(hit)
+        chargerHits.push(hit)
+      }
     }
     group.add(g)
   }
   for (const z of S.TRAFFIC_ZONES) group.add(trafficLabel(S, z))
   group.userData.zoneHits = zoneHits
+  group.userData.chargerHits = chargerHits
   group.userData.zoneMats = zoneMats
   group.userData.conveyors = conveyors
   group.userData.conveyorHits = conveyorHits

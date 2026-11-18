@@ -4,7 +4,7 @@
 
 import * as THREE from 'three'
 import { COLORS, agvColor, grayOf } from './colors'
-import { startTrack, nextTrack, poseAt, hold } from './interpolate'
+import { startTrack, nextTrack, poseAt, hold, laneShift, stepLane } from './interpolate'
 import { makeLabel, disposeObject, setText, setClass } from './sceneUtil'
 import { specBodyGroup } from './specBodies'
 
@@ -14,6 +14,13 @@ export const AGV_SIZE = {
   BODY: { L: 4.4, H: 0.35, W: 2.1 },
 }
 const BASE_Y = 0.05 // 바닥 ~ 본체 아래면 (바퀴 자리)
+// 차선 간격(m): 진행 방향 오른쪽으로 이만큼 비켜 그린다. 마주 오는 두 대 사이가 LANE_GAP만큼 비게
+// (통로 폭 4m라 차체 AGV는 바닥 선을 조금 넘는다. 비스듬히 내려다보면 폭에 딱 맞추면 겹쳐 보여서 띄움)
+export const LANE_GAP = 0.6
+export const LANE_OFFSET = {
+  PART: (AGV_SIZE.PART.W + LANE_GAP) / 2,
+  BODY: (AGV_SIZE.BODY.W + LANE_GAP) / 2,
+}
 const BODY_JIG = 0.18 // 차체 AGV 위 받침 블록 높이
 export const BODY_ON_AGV_Y = BASE_Y + 0.35 + BODY_JIG
 const DARK = '#2B2B29'
@@ -186,7 +193,9 @@ export function createAgvView(agv, onSelect) {
     cargoKey: null,
     lost: false,
     track: null,
-    // 지금 그리는 위치 (레이아웃 좌표, 보간됨)
+    lane: 0, // 차선 비율 (0 = 노드 위, 1 = 진행 방향 오른쪽)
+    laneAt: null, // 마지막 차선 계산 시각(ms)
+    // 지금 그리는 위치 (레이아웃 좌표, 보간됨 + 차선)
     x: 0,
     y: 0,
     theta: 0,
@@ -205,8 +214,15 @@ export function updateAgvView(v, agv, ctx) {
   else if (lost && !v.lost) v.track = hold(v.track, ctx.now)
   else if (!lost) v.track = nextTrack(v.track, agv, ctx.now)
   const p = poseAt(v.track, ctx.now)
-  v.x = p.x
-  v.y = p.y
+  // 차선: 달리는 중(driving, 또는 보간 중 위치가 바뀜)이면 오른쪽으로 비켜 서고, 서면 노드 위로 돌아온다
+  const sliding =
+    !p.settled && Math.hypot(v.track.to.x - v.track.from.x, v.track.to.y - v.track.from.y) > 0.01
+  const target = lost ? v.lane : agv.driving || sliding ? 1 : 0
+  v.lane = stepLane(v.lane, target, v.laneAt == null ? 0 : (ctx.now - v.laneAt) / 1000)
+  v.laneAt = ctx.now
+  const off = laneShift(p.theta, v.lane * LANE_OFFSET[v.kind])
+  v.x = p.x + off.dx
+  v.y = p.y + off.dy
   v.theta = p.theta
   const w = ctx.toWorld(v.x, v.y)
   v.group.position.set(w.x, 0, w.z)

@@ -692,6 +692,15 @@ export function unitsOfZone(layout, zoneId) {
     .sort((a, b) => a.slot - b.slot)
 }
 
+// 배터리 주의 기준(%): AGV 행 battery_low_pct → 운영 기준 '충전 진입 기준' → 기본값.
+// AGV 카드·AGV 목록·3D 표지가 모두 이 값을 쓴다
+export const BATTERY_LOW_DEFAULT = 20
+export function agvBatteryLow(layout, agvId) {
+  const f = (layout?.AGV_FLEET || []).find((a) => a.id === agvId)
+  const v = f?.batteryLow ?? layout?.SETTINGS?.batteryLow
+  return Number.isFinite(v) ? v : BATTERY_LOW_DEFAULT
+}
+
 // 구역 가운데 (레이아웃 좌표)
 export function zoneCenter(layout, zoneId) {
   const e = layout?.zoneById?.[zoneId]

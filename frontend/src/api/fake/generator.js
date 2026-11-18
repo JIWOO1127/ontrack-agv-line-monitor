@@ -170,6 +170,24 @@ export function createGenerator(sheets, opts = {}) {
   const alerts = new Map()
   const pastAlerts = [] // 관제 목록에서 지운 해제 경보, 최근 것이 앞
   const counters = { vehicle: 0, task: 0, alert: 0, kit: 0 }
+  const kitKey = (zoneId, kitCode) => `${zoneId}|${kitCode ?? ''}`
+  const kitStocks = new Map(
+    rowsOf(sheets, 'inventory_policy')
+      .filter((r) => r.zone_id)
+      .map((r) => [
+        kitKey(r.zone_id, r.kit_code),
+        {
+          zoneId: String(r.zone_id),
+          kitCode: r.kit_code ?? null,
+          qty: Number(r.init_stock) || 0,
+          maxQty: Number(r.max_stock) || 0,
+          reorderPoint: Number(r.reorder_point) || 0,
+          supplyQty: Number(r.supply_qty) || 1,
+          inboundQty: 0,
+          updatedAt: now,
+        },
+      ]),
+  )
   const planStats = new Map() // planId → {registered, done}
 
   const kitCodeOf = (cell) =>
@@ -247,6 +265,7 @@ export function createGenerator(sheets, opts = {}) {
     theta: round3(a.theta),
     batteryPct: Math.round(a.battery * 10) / 10,
     driving: a.driving,
+    charging: a.mission?.stage === 'CHARGING',
     mode: 'AUTOMATIC',
     loads: a.loads.map((l) => ({ ...l })),
     taskId: a.mission?.taskId ?? null,
@@ -266,6 +285,15 @@ export function createGenerator(sheets, opts = {}) {
     updatedAt: e.updatedAt,
   })
   const pubZone = (z) => ({ ...z })
+  const pubKit = (k) => ({
+    zoneId: k.zoneId,
+    kitCode: k.kitCode,
+    qty: k.qty,
+    maxQty: k.maxQty,
+    reorderPoint: k.reorderPoint,
+    inboundQty: k.inboundQty,
+    updatedAt: k.updatedAt,
+  })
   const pubVehicle = (v) => ({
     bodyNo: v.bodyNo,
     spec: v.spec,
@@ -443,6 +471,7 @@ export function createGenerator(sheets, opts = {}) {
   function startWork(v, ms) {
     const step = v.steps[v.idx]
     step.attempts.at(-1).startedAt = now
+    if (step._kind === 'CELL' && step.attempts.length === 1) useKit(step.stepId, v.spec)
     v.phase = 'WORK'
     v.until = now + ms
     emitVehicle(v)
@@ -722,6 +751,7 @@ export function createGenerator(sheets, opts = {}) {
       a.mission = null
       setTaskStatus(t, 'COMPLETED')
       if (t.type === 'BODY_TRANSFER') onBodyUnloaded(t.bodyNo)
+      if (t.type === 'KIT_SUPPLY') deliverKit(t)
     } else if (m.stage === 'CHARGING') {
       a.battery = Math.min(100, a.battery + (chargePerS * dt) / 1000)
       if (a.battery >= a.fullPct) {
@@ -883,10 +913,42 @@ export function createGenerator(sheets, opts = {}) {
       (t) => t.type === 'KIT_SUPPLY' && t.status === 'PLANNED',
     ).length
     if (waiting >= 2) return
-    const dock = pickOne(kitDocks)
+    // 재고(오는 중 포함)가 가장 모자란 셀·키트로. 한 번 더 채우면 넘치는 것은 뺀다. 다 차 있으면 이번엔 쉰다
+    const fill = (k) => (k.qty + k.inboundQty) / Math.max(1, k.maxQty)
+    const k = [...kitStocks.values()]
+      .filter((x) => x.qty + x.inboundQty + x.supplyQty <= x.maxQty)
+      .filter((x) => kitDocks.some((d) => d.zoneId === x.zoneId))
+      .sort((a, b) => fill(a) - fill(b))[0]
+    if (kitStocks.size && !k) return
+    const dock = k ? kitDocks.find((d) => d.zoneId === k.zoneId) : pickOne(kitDocks)
     const t = newTask('KIT_SUPPLY', kitSource.id, dock.id)
     counters.kit++
-    t.kitId = `${kitCodeOf(dock.zoneId)}-${pad(counters.kit, 4)}`
+    t.kitId = `${k?.kitCode ?? kitCodeOf(dock.zoneId)}-${pad(counters.kit, 4)}`
+    t.kitKey = k ? kitKey(k.zoneId, k.kitCode) : null
+    if (k) {
+      k.inboundQty += k.supplyQty
+      k.updatedAt = now
+      emit('kitStock', pubKit(k))
+    }
+  }
+
+  /* ───────── 셀 키트 재고 (재고 기준 시트: 셀·키트별 처음·최대·재주문점·1회 공급량) ─────────
+   * 셀 작업을 시작하면 그 차 사양의 키트를 1개 쓰고, 그 셀·키트 공급이 끝나면 1회 공급량만큼 채운다 */
+  function useKit(zoneId, spec) {
+    const code = rowsOf(sheets, 'kits').find((r) => r.spec_code === spec)?.kit_code
+    const k = kitStocks.get(kitKey(zoneId, code))
+    if (!k) return
+    k.qty = Math.max(0, k.qty - 1)
+    k.updatedAt = now
+    emit('kitStock', pubKit(k))
+  }
+  function deliverKit(t) {
+    const k = kitStocks.get(t.kitKey)
+    if (!k) return
+    k.qty = Math.min(k.maxQty, k.qty + k.supplyQty)
+    k.inboundQty = Math.max(0, k.inboundQty - k.supplyQty)
+    k.updatedAt = now
+    emit('kitStock', pubKit(k))
   }
 
   /* ───────── 정지 권고 시나리오 (30~60초마다) ───────── */
@@ -1145,6 +1207,7 @@ export function createGenerator(sheets, opts = {}) {
         vehicles: [...vehicles.values()].map(pubVehicle),
         tasks: [...tasks.values()].map(pubTask),
         alerts: [...alerts.values()].map(pubAlert),
+        kitStocks: [...kitStocks.values()].map(pubKit),
       }
     },
     /** 이력 화면용 경보 전부: 지금 목록 + 지운 해제 경보. 마지막으로 바뀐 것이 앞. */

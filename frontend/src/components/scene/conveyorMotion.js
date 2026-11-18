@@ -1,7 +1,7 @@
 // 3D 컨베이어 움직임 (T3-59). three 없이 계산만 하는 순수 모듈.
 // - 검사 라인처럼 구역을 지나는 컨베이어 설비(기준정보 OTHER_DEVICES, 종류 '컨베이어', 예: Q-CV1)가 있으면 그 설비 상태를 따른다.
 //   RUN이면 흐르고, 그 밖(STOP·DOWN·통신 끊김·모름)은 멈춘다. values.output_hz가 오면 60Hz 기준 비율로 속도.
-// - 그런 설비가 없는 구역(메인 라인)은 라인 상태를 따른다. RUN·IDLE(차 없이 도는 중)은 흐르고, STOP·BLOCKED·모름은 멈춘다.
+// - 그런 설비가 없는 구역(메인 라인)은 라인 상태를 따른다. RUN만 흐르고, IDLE(차 없음)·STOP·BLOCKED·모름은 멈춘다.
 // - 실제 인버터처럼 바로 서지 않고 RAMP_SEC 동안 가감속한다.
 // - 흐르는 동안 컨베이어 윗면이 진한 회색(COLORS.conveyorRun, 가동 = 채움), 멈추면 흰색. 색도 속도를 따라 서서히 바뀐다.
 // - 구역 위 흐름 화살표도 같이 흐른다. 흐를 때 흰색·진하게, 멈추면 연하게.
@@ -16,7 +16,7 @@ export const ARROW_LEN = 1.2 // 흐름 화살표 길이 (m)
 export const ARROW_OPACITY = [0.3, 1] // 멈춤 · 흐름
 const RATED_HZ = 60
 const MAX_FACTOR = 1.5
-const LINE_MOVING = new Set(['RUN', 'IDLE'])
+const LINE_MOVING = new Set(['RUN'])
 
 // 컨베이어 구역 → 그 구역을 움직이는 컨베이어 설비 ID 목록
 export function conveyorDrivers(S) {

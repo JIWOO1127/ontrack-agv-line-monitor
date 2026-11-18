@@ -132,6 +132,39 @@ describe('가짜 발생기', () => {
     for (const { item } of kit) expect(item.agvId).toMatch(/^AGV-P/)
   })
 
+  it('셀 키트 재고: 재고 기준으로 시작, 셀 작업마다 줄고 공급이 끝나면 찬다', () => {
+    const gen = createGenerator(sheets, { now: T0, random: seededRandom(5), config: QUIET })
+    const first = gen.snapshot().kitStocks
+    expect(first.map((k) => `${k.zoneId}|${k.kitCode}`).sort()).toEqual([
+      'S1|KIT-S1',
+      'S2|KIT-S2',
+      'S3|KIT-S3',
+      'S4|KIT-S1',
+      'S4|KIT-S2',
+      'S4|KIT-S3',
+    ])
+    for (const k of first) expect(k.qty).toBeLessThanOrEqual(k.maxQty)
+    const msgs = run(gen, T0, T0 + 900_000, 500).filter((m) => m.kind === 'kitStock')
+    expect(msgs.length).toBeGreaterThan(0)
+    for (const { item } of msgs) {
+      expect(item.qty).toBeGreaterThanOrEqual(0)
+      expect(item.qty).toBeLessThanOrEqual(item.maxQty)
+      expect(item.inboundQty).toBeGreaterThanOrEqual(0)
+    }
+    // 셀·키트별로 줄어든 적(셀 작업)과 늘어난 적(공급 완료)이 모두 있다
+    const last = new Map()
+    let ups = 0
+    let downs = 0
+    for (const { item } of msgs) {
+      const key = `${item.zoneId}|${item.kitCode}`
+      if (last.has(key) && item.qty > last.get(key)) ups++
+      if (last.has(key) && item.qty < last.get(key)) downs++
+      last.set(key, item.qty)
+    }
+    expect(downs).toBeGreaterThan(0)
+    expect(ups).toBeGreaterThan(0)
+  })
+
   it('정지 권고 2종이 뜨고(주의 → 정지 권고, 정지 → 재가동) 해제된다', () => {
     const gen = createGenerator(sheets, { now: T0, random: seededRandom(9), config: QUIET })
     const msgs = run(gen, T0, T0 + 300_000, 200).filter((m) => m.kind === 'alert')

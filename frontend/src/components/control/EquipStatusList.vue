@@ -1,18 +1,23 @@
 <script setup>
 // 왼쪽 서랍 "설비" 탭 (목업 FE-EQP-01): 메인 라인 / 셀 / 검사·출고로 나눠 구역별 설비 상태와 지금 있는 차량.
-// 구역 이름을 누르면 구역 카드, 설비를 누르면 설비 카드. 계산은 summary.equipmentGroups. 키트 재고는 이번 주 제외.
+// 구역 이름을 누르면 구역 카드, 설비를 누르면 설비 카드. 계산은 summary.equipmentGroups.
+// 셀 묶음 맨 위에 셀 키트 재고(KitStockList, 계산은 domain/kitStock.js).
 import { computed } from 'vue'
 import { EQUIP_STATE_LABEL, hms, label, stateClass } from './format'
 import { equipmentGroups } from './summary'
+import { cellKitRows } from '@/domain/kitStock'
+import KitStockList from './KitStockList.vue'
 
 const props = defineProps({
   equipments: { type: [Array, Object], default: () => [] },
   vehicles: { type: [Array, Object], default: () => [] },
+  kitStocks: { type: Object, default: () => ({}) },
   layout: { type: Object, default: null },
 })
 const emit = defineEmits(['select'])
 
 const groups = computed(() => equipmentGroups(props.equipments, props.vehicles, props.layout))
+const kits = computed(() => cellKitRows(props.layout, props.kitStocks))
 const unitText = (u) => {
   if (u.state === 'UNKNOWN' && u.comm === 'LOST') return '통신 끊김'
   if (u.state === 'UNKNOWN' && u.comm === 'NONE') return '—'
@@ -26,6 +31,12 @@ const unitText = (u) => {
     <div class="ov-sec-title">
       <span>{{ g.label }}</span>
     </div>
+    <template v-if="g.key === 'CELL' && kits.length">
+      <div class="ov-sec-title kit-title">
+        <span>셀 키트 재고</span>
+      </div>
+      <KitStockList :rows="kits" @select="(k, id) => emit('select', k, id)" />
+    </template>
     <button
       v-for="d in g.devices || []"
       :key="d.id"

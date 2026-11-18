@@ -34,6 +34,7 @@ const props = defineProps({
   planError: { type: String, default: '' },
   agvs: { type: [Array, Object], default: () => [] },
   equipments: { type: [Array, Object], default: () => [] },
+  kitStocks: { type: Object, default: () => ({}) }, // 셀 키트 재고 { zoneId: KitStock }
   layout: { type: Object, default: null },
 })
 const emit = defineEmits(['select'])
@@ -167,6 +168,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
       v-else-if="tab === 'equipments'"
       :equipments="equipments"
       :vehicles="vehicles"
+      :kit-stocks="kitStocks"
       :layout="layout"
       @select="(k, id) => emit('select', k, id)"
     />

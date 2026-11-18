@@ -1,12 +1,16 @@
 <script setup>
-// 선택 카드 자리: plant.selected({ kind, id }) 하나만 보인다. AGV | 설비 | 구역 | 차량
+// 선택 카드 자리: plant.selected({ kind, id }) 하나만 보인다. AGV | 설비 | 구역 | 차량 | 충전소
 // 찾는 대상이 아직 없으면(수신 전·보관 기간 지남) 빈 카드에 안내를 보인다.
 import { computed } from 'vue'
 import { toList } from '../control/summary'
 import AgvCard from './AgvCard.vue'
+import ChargerCard from './ChargerCard.vue'
 import EquipmentCard from './EquipmentCard.vue'
 import VehicleCard from './VehicleCard.vue'
 import { entryWait } from '@/domain/entryWait'
+import { agvBatteryLow } from '@/domain/master/adapter'
+import { chargerInfo } from '@/domain/chargers'
+import { cellKitRows } from '@/domain/kitStock'
 import ZoneCard from './ZoneCard.vue'
 import OvIcon from '../control/OvIcon.vue'
 import '../control/overlay.css'
@@ -23,6 +27,7 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   canHistory: { type: Boolean, default: false }, // 이력 화면이 있으면 차량 카드에 '이력에서 보기'
   layout: { type: Object, default: null }, // buildLayout 결과 (차량 카드의 셀 이름)
+  kitStocks: { type: Object, default: () => ({}) }, // 셀 키트 재고 (구역 카드)
 })
 const emit = defineEmits(['close', 'select', 'camera', 'history'])
 
@@ -52,10 +57,24 @@ const zoneEquip = computed(() =>
         .sort((a, b) => (a.equipId < b.equipId ? -1 : 1))
     : [],
 )
-const KIND_LABEL = { agv: 'AGV', equipment: '설비', vehicle: '차량', zone: '구역' }
+const charger = computed(() =>
+  kind.value === 'charger' ? chargerInfo(props.layout, id.value, props.agvs, props.tasks) : null,
+)
+const zoneKits = computed(() =>
+  kind.value === 'zone'
+    ? cellKitRows(props.layout, props.kitStocks).filter((r) => r.zoneId === id.value)
+    : [],
+)
+const KIND_LABEL = {
+  agv: 'AGV',
+  equipment: '설비',
+  vehicle: '차량',
+  zone: '구역',
+  charger: '충전소',
+}
 const missing = computed(() => {
   if (!kind.value || kind.value === 'zone') return false
-  return !(agv.value || equipment.value || vehicle.value)
+  return !(agv.value || equipment.value || vehicle.value || charger.value)
 })
 const relay = (k, v) => emit('select', k, v)
 </script>
@@ -66,6 +85,7 @@ const relay = (k, v) => emit('select', k, v)
     :key="`a-${id}`"
     :agv="agv"
     :task="agvTask"
+    :battery-low="agvBatteryLow(layout, id)"
     @close="emit('close')"
     @select="relay"
     @camera="emit('camera', $event)"
@@ -98,6 +118,15 @@ const relay = (k, v) => emit('select', k, v)
     :zone-id="String(id)"
     :zone="zones?.[id] || null"
     :equipments="zoneEquip"
+    :kits="zoneKits"
+    @close="emit('close')"
+    @select="relay"
+    @camera="emit('camera', $event)"
+  />
+  <ChargerCard
+    v-else-if="charger"
+    :key="`c-${id}`"
+    :info="charger"
     @close="emit('close')"
     @select="relay"
     @camera="emit('camera', $event)"

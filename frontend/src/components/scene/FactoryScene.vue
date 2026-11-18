@@ -3,7 +3,7 @@
 // 배치는 store.layout(기준정보)에서, AGV·설비·차량·경보는 store의 실시간 값에서 그린다.
 // 정적 공장 = buildFactory.js, AGV = agvMesh.js(+ interpolate.js 보간), 라인 위 차체 = bodies.js,
 // 구역 상태 태그·설비 색·선택 테두리 = zoneStatus.js, 선택 AGV 경로·경보 위치 = overlays.js.
-// 스토어에 쓰는 것은 선택뿐: AGV → select('agv'), 차체 → select('vehicle'), 설비 → select('equipment'), 구역 태그 → select('zone'), 빈 바닥 → clearSelection.
+// 스토어에 쓰는 것은 선택뿐: AGV → select('agv'), 차체 → select('vehicle'), 설비 → select('equipment'), 구역 태그 → select('zone'), 충전 구역 → select('charger'), 빈 바닥 → clearSelection.
 
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import * as THREE from 'three'
@@ -26,6 +26,8 @@ import { createAgvView, updateAgvView, disposeAgvView } from './agvMesh'
 import { createOverlays } from './overlays'
 import { createBodies } from './bodies'
 import { createZoneStatus } from './zoneStatus'
+import { createKitStacks } from './kitStacks'
+import { cellKitRows } from '@/domain/kitStock'
 import { disposeObject, setClass, setText } from './sceneUtil'
 import {
   advanceConveyors,
@@ -58,6 +60,7 @@ const views = new Map() // agvId → AGV 3D 객체
 let agvRoot
 let hitMeshes = []
 let zoneHits = []
+let chargerHits = []
 // 컨베이어 움직임 (T3-59): 구역별 슬랫, 그 구역을 움직이는 설비, 목표·지금 속도
 let conveyors = []
 let conveyorSigns = []
@@ -74,6 +77,8 @@ let near = null
 let statesDirty = true
 let states = new Map()
 let marksDirty = true
+let kitStacks = null // 셀 키트 재고 상자·표지
+let kitDirty = true
 let marks = []
 let routeCache = { key: '', at: 0, route: null }
 
@@ -196,7 +201,7 @@ function followOffset(dist = FOLLOW_DIST) {
 function selectedWorld(sel) {
   if (!sel) return null
   if (sel.kind === 'agv' || sel.kind === 'vehicle') return followWorld(sel)
-  let zoneId = sel.kind === 'zone' ? sel.id : null
+  let zoneId = sel.kind === 'zone' || sel.kind === 'charger' ? sel.id : null
   if (sel.kind === 'equipment') {
     zoneId =
       store.equipments?.[sel.id]?.zoneId ||
@@ -294,7 +299,8 @@ function disposeStatic() {
   overlays?.dispose()
   bodies?.dispose()
   zoneStatus?.dispose()
-  overlays = bodies = zoneStatus = null
+  kitStacks?.dispose()
+  overlays = bodies = zoneStatus = kitStacks = null
   if (staticRoot) {
     scene.remove(staticRoot)
     disposeObject(staticRoot)
@@ -302,6 +308,7 @@ function disposeStatic() {
   }
   clearAgvViews()
   zoneHits = []
+  chargerHits = []
   conveyors = []
   conveyorSigns = []
   conveyorHits = []
@@ -314,6 +321,7 @@ function buildStatic(layout) {
   staticRoot.name = 'static'
   const factory = buildFactory(S)
   zoneHits = factory.userData.zoneHits || []
+  chargerHits = factory.userData.chargerHits || []
   conveyors = factory.userData.conveyors || []
   conveyorSigns = factory.userData.conveyorSigns || []
   conveyorHits = factory.userData.conveyorHits || []
@@ -329,6 +337,8 @@ function buildStatic(layout) {
     store.select('zone', zoneId),
   )
   overlays = createOverlays(staticRoot, S)
+  kitStacks = createKitStacks(staticRoot, S, (zoneId) => store.select('zone', zoneId))
+  kitDirty = true
   computeFitPoints()
   statesDirty = marksDirty = true
   routeCache = { key: '', at: 0, route: null }
@@ -413,6 +423,8 @@ function pick() {
   // 컨베이어 윗면: 구역 대표 설비보다 먼저 (검사 라인이면 Q-CV1 카드)
   const convHit = raycaster.intersectObjects(conveyorHits, false)[0]
   if (convHit) return conveyorPick(drivers, convHit.object.userData.conveyorZoneId)
+  const chargerHit = raycaster.intersectObjects(chargerHits, false)[0]
+  if (chargerHit) return { kind: 'charger', id: chargerHit.object.userData.chargerZoneId }
   const zoneHit = raycaster.intersectObjects(zoneHits, false)[0]
   if (zoneHit) {
     const zoneId = zoneHit.object.userData.zoneId
@@ -479,6 +491,10 @@ function frame(t) {
   }
   advanceConveyors(conveyors, rampSpeeds(convSpeeds, convTargets, dt), dt)
   zoneStatus.update(states, sel)
+  if (kitDirty) {
+    kitStacks.update(cellKitRows(S.layout, store.kitStocks))
+    kitDirty = false
+  }
   if (marksDirty) {
     marks = alertMarks(S, store.alerts)
     marksDirty = false
@@ -613,6 +629,13 @@ watch(
   { deep: true },
 )
 watch(
+  () => store.kitStocks,
+  () => {
+    kitDirty = true
+  },
+  { deep: true },
+)
+watch(
   () => store.alerts,
   () => {
     marksDirty = true
@@ -714,15 +737,6 @@ onBeforeUnmount(() => {
 }
 .fs-near .fs-eq-sub {
   display: block;
-}
-/* 위치·내용이 공개되지 않아 가정한 구역 */
-.fs-eq-assumed {
-  margin-left: 4px;
-  padding: 0 3px;
-  font-size: 10px;
-  color: var(--text-3);
-  border: 1px dashed var(--line-strong);
-  border-radius: 2px;
 }
 
 /* AGV 태그: ID(고정폭) + 상태. 왼쪽 띠 = AGV 종류 색 */
@@ -874,6 +888,50 @@ onBeforeUnmount(() => {
 }
 .fs-st-state {
   font-weight: 600;
+}
+/* 셀 키트 재고 표지 (kitStacks.js): 키트별 칩 = 색 점 + 수량/최대 */
+.fs-kit {
+  display: flex;
+  gap: 4px;
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 15px;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+.fs-kit:hover {
+  border-color: var(--text-2);
+}
+.fs-kit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-2);
+}
+.fs-kit-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+}
+.fs-kit-chip b {
+  font-weight: 500;
+}
+.fs-kit-chip.is-warning b {
+  color: var(--warning);
+  font-weight: 700;
+}
+.fs-kit-chip.is-critical b {
+  color: var(--critical);
+  font-weight: 700;
+}
+.fs-kit-chip.is-unknown b {
+  color: var(--text-3);
 }
 .fs-st-row {
   display: flex;

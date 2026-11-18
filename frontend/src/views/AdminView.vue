@@ -42,7 +42,7 @@ async function loadVersions() {
     versions.value = []
     versionsError.value =
       e?.status === 404 || e?.status === 405
-        ? '서버에 버전 목록이 아직 없습니다 (T3-24 진행 중).'
+        ? '서버에 버전 목록이 아직 없습니다.'
         : `버전 목록을 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
   }
 }
