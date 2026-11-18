@@ -11,6 +11,8 @@ import com.sfaas3.team3.fms.mqtt.FmsMqttHandler;
 import com.sfaas3.team3.fms.mqtt.VdaOrderBuilder;
 import com.sfaas3.team3.fms.route.domain.RouteFinder;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import com.sfaas3.team3.fms.traffic.adapter.TrafficMapLoader;
+import com.sfaas3.team3.fms.traffic.domain.ReservationTrafficManager;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,6 +43,18 @@ public final class FmsRuntime {
         }
     }
 
+    /**
+     * 점유(T3-42) 설정. 기본은 꺼짐. 켜면 기준정보 nodes·edges 로 {@link TrafficMapLoader}가 배치를 만든다.
+     *
+     * @param lookaheadSteps 한 AGV 가 지금 위치보다 몇 걸음(간선) 앞까지 허가받는가(1 이상)
+     * @param reportAfter    이만큼 기다린 AGV 부터 task 를 BLOCKED 로 알린다(0 이상)
+     */
+    public record TrafficConfig(boolean enabled, int lookaheadSteps, Duration reportAfter) {
+        public static TrafficConfig off() {
+            return new TrafficConfig(false, 1, Duration.ZERO);
+        }
+    }
+
     private final Config cfg;
     private final MasterData masterData;
     private final PahoMessageBus bus;
@@ -49,8 +63,14 @@ public final class FmsRuntime {
     private volatile long ticks;
     private volatile long tickFailures;
     private boolean started;
+    private final boolean trafficEnabled;
 
     public FmsRuntime(Config cfg, Clock clock) throws org.eclipse.paho.client.mqttv3.MqttException {
+        this(cfg, clock, TrafficConfig.off());
+    }
+
+    public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic)
+            throws org.eclipse.paho.client.mqttv3.MqttException {
         this.cfg = cfg;
         this.masterData = MasterDataLoader.load(cfg.masterDataDir());
         TaskBoard board = new TaskBoard(clock, masterData.settings().bufferStation(),
@@ -64,6 +84,15 @@ public final class FmsRuntime {
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
         this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
                 FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false), masterData::kitPolicy);
+        this.trafficEnabled = traffic.enabled();
+        if (traffic.enabled()) {
+            handler.setTraffic(new ReservationTrafficManager(TrafficMapLoader.load(cfg.masterDataDir()), clock,
+                    traffic.reportAfter(), traffic.lookaheadSteps()));
+        }
+    }
+
+    public boolean trafficEnabled() {
+        return trafficEnabled;
     }
 
     public synchronized void start() {
