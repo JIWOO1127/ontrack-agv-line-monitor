@@ -4,8 +4,13 @@ import com.sfaas3.team3.fms.mqtt.MessageBus;
 import com.sfaas3.team3.fms.mqtt.TopicMatcher;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.IMqttToken;
@@ -38,6 +43,12 @@ import org.slf4j.LoggerFactory;
 public class PahoMessageBus implements MessageBus, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(PahoMessageBus.class);
     public static final int QOS = 1;
+    /** Paho 기본값은 10이라, 계획 하나가 task 를 한꺼번에 발행하면(17건 이상) 11번째부터 거절된다. */
+    public static final int DEFAULT_MAX_INFLIGHT = 1000;
+    /** 보내는 중인 메시지가 한도에 닿았을 때 다시 시도하는 간격. */
+    static final long RETRY_DELAY_MS = 100;
+    /** 대기열 기본 상한. 넘치면 가장 오래된 메시지를 버리고 새 것을 넣는다(브로커가 오래 막힌 경우). */
+    public static final int DEFAULT_MAX_BACKLOG = 10_000;
 
     /**
      * @param lwtTopic     null 이면 LWT/online 발행 없음
@@ -79,6 +90,17 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
     private final List<Sub> subs = new CopyOnWriteArrayList<>();
     private final AtomicInteger handlerErrors = new AtomicInteger();
     private final AtomicInteger publishFailures = new AtomicInteger();
+    private final AtomicInteger publishRetries = new AtomicInteger();
+    private final AtomicInteger droppedPublishes = new AtomicInteger();
+    private int maxInflight = DEFAULT_MAX_INFLIGHT;
+    private int maxBacklog = DEFAULT_MAX_BACKLOG;
+
+    /** 한도에 막혀 못 보낸 메시지. 순서를 지키려고 앞이 남아 있으면 뒤도 여기에 쌓는다. */
+    private record Pending(String topic, String payload, boolean retained) {}
+
+    private final Deque<Pending> backlog = new ArrayDeque<>(); // backlog 자체를 잠금으로 쓴다
+    private ScheduledExecutorService retrier; // 처음 필요할 때 만든다
+    private boolean retryScheduled;
 
     public PahoMessageBus(Config cfg) throws MqttException {
         this.cfg = cfg;
@@ -107,6 +129,26 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
         });
     }
 
+    /** 못 나간 메시지를 쌓아 둘 최대 개수(기본 {@link #DEFAULT_MAX_BACKLOG}). 넘치면 가장 오래된 것부터 버린다. */
+    public PahoMessageBus maxBacklog(int n) {
+        if (n < 1) {
+            throw new IllegalArgumentException("maxBacklog must be >= 1: " + n);
+        }
+        synchronized (backlog) {
+            this.maxBacklog = n;
+        }
+        return this;
+    }
+
+    /** connect() 전에 부른다. 동시에 응답을 기다릴 수 있는 발행 수(기본 {@link #DEFAULT_MAX_INFLIGHT}). */
+    public PahoMessageBus maxInflight(int n) {
+        if (n < 1) {
+            throw new IllegalArgumentException("maxInflight must be >= 1: " + n);
+        }
+        this.maxInflight = n;
+        return this;
+    }
+
     /** 브로커에 연결하고(영속 세션) 등록된 구독을 건다. 실패하면 예외. */
     public void connect() throws MqttException {
         MqttConnectOptions o = new MqttConnectOptions();
@@ -114,6 +156,7 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
         o.setAutomaticReconnect(true);
         o.setKeepAliveInterval(cfg.keepAliveSeconds());
         o.setConnectionTimeout(cfg.timeoutSeconds());
+        o.setMaxInflight(maxInflight);
         o.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
         if (cfg.username() != null) {
             o.setUserName(cfg.username());
@@ -166,23 +209,106 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
     }
 
     private void send(String topic, String payload, boolean retained) {
+        Pending p = new Pending(topic, payload, retained);
+        synchronized (backlog) {
+            if (!backlog.isEmpty()) { // 앞선 메시지가 아직 못 나갔으면 순서를 지키려고 뒤에 선다
+                enqueue(p);
+                return;
+            }
+            if (!trySend(p)) {
+                enqueue(p);
+            }
+        }
+    }
+
+    /** backlog 잠금을 잡은 채 부른다. */
+    private void enqueue(Pending p) {
+        while (backlog.size() >= maxBacklog) { // 가장 오래된 것을 버리고 새 것을 넣는다
+            Pending old = backlog.pollFirst();
+            droppedPublishes.incrementAndGet();
+            LOG.warn("MQTT publish dropped (oldest) on {}: backlog full ({})", old.topic(), maxBacklog);
+        }
+        backlog.addLast(p);
+        scheduleRetry();
+    }
+
+    private void scheduleRetry() {
+        if (retryScheduled) {
+            return;
+        }
+        if (retrier == null) {
+            retrier = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "fms-mqtt-publish-retry");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        retryScheduled = true;
         try {
-            MqttMessage m = new MqttMessage(payload.getBytes(StandardCharsets.UTF_8));
+            retrier.schedule(this::drainBacklog, RETRY_DELAY_MS, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException e) { // close() 뒤
+            retryScheduled = false;
+        }
+    }
+
+    /** 전송이 끝나 자리가 나면 기다리는 메시지가 있을 때만 바로 비운다(콜백 스레드를 막지 않으려고 별도 스레드에서). */
+    private void kickBacklog() {
+        synchronized (backlog) {
+            if (backlog.isEmpty() || retrier == null) {
+                return;
+            }
+            try {
+                retrier.execute(this::drainBacklog);
+            } catch (java.util.concurrent.RejectedExecutionException e) { // close() 뒤
+                // 버린다
+            }
+        }
+    }
+
+    private void drainBacklog() {
+        synchronized (backlog) {
+            retryScheduled = false;
+            while (!backlog.isEmpty()) {
+                if (!trySend(backlog.peekFirst())) {
+                    scheduleRetry();
+                    return;
+                }
+                backlog.pollFirst();
+            }
+        }
+    }
+
+    /**
+     * @return false 면 보내는 중인 메시지가 한도에 닿아 거절된 것이라 나중에 다시 보내야 한다.
+     *         true 면 보냈거나(응답은 비동기), 다시 해도 소용없는 실패로 세어 버린 것이다.
+     */
+    private boolean trySend(Pending p) {
+        try {
+            MqttMessage m = new MqttMessage(p.payload().getBytes(StandardCharsets.UTF_8));
             m.setQos(QOS);
-            m.setRetained(retained);
-            client.publish(topic, m, null, new org.eclipse.paho.client.mqttv3.IMqttActionListener() {
+            m.setRetained(p.retained());
+            client.publish(p.topic(), m, null, new org.eclipse.paho.client.mqttv3.IMqttActionListener() {
                 @Override
-                public void onSuccess(IMqttToken asyncActionToken) { }
+                public void onSuccess(IMqttToken asyncActionToken) {
+                    kickBacklog(); // 자리가 났으니 기다리던 것을 바로 보낸다
+                }
 
                 @Override
                 public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
                     publishFailures.incrementAndGet();
-                    LOG.warn("MQTT publish failed on {}: {}", topic, String.valueOf(exception));
+                    LOG.warn("MQTT publish failed on {}: {}", p.topic(), String.valueOf(exception));
+                    kickBacklog();
                 }
             });
+            return true;
         } catch (MqttException e) {
+            if (e.getReasonCode() == MqttException.REASON_CODE_MAX_INFLIGHT) {
+                publishRetries.incrementAndGet();
+                return false;
+            }
             publishFailures.incrementAndGet();
-            LOG.warn("MQTT publish error on {}: {}", topic, e.getMessage());
+            LOG.warn("MQTT publish error on {}: {}", p.topic(), e.getMessage());
+            return true;
         }
     }
 
@@ -211,6 +337,23 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
         return publishFailures.get();
     }
 
+    /** 한도에 막혀 뒤로 미뤘다가 다시 시도한 횟수(실패가 아니다). */
+    public int publishRetries() {
+        return publishRetries.get();
+    }
+
+    /** 대기열이 가득 차서 가장 오래된 것부터 버린 메시지 수. */
+    public int droppedPublishes() {
+        return droppedPublishes.get();
+    }
+
+    /** 아직 못 나간 메시지 수. */
+    public int pendingPublishes() {
+        synchronized (backlog) {
+            return backlog.size();
+        }
+    }
+
     /** 세션은 유지한 채 정상 종료(DISCONNECT 전송). 정상 종료이므로 LWT 는 발행되지 않아 offline 을 직접 보낸다. */
     public void disconnect() throws MqttException {
         if (cfg.lwtTopic() != null && client.isConnected()) {
@@ -233,6 +376,9 @@ public class PahoMessageBus implements MessageBus, AutoCloseable {
 
     @Override
     public void close() throws MqttException {
+        if (retrier != null) {
+            retrier.shutdownNow();
+        }
         disconnect();
         client.close();
     }
