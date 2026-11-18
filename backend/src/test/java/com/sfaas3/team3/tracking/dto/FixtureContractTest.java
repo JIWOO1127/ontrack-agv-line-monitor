@@ -55,9 +55,19 @@ class FixtureContractTest {
         JsonNode readBack = STRICT.valueToTree(message);
 
         for (Map.Entry<String, JsonNode> field : fixture.properties()) {
-            assertThat(readBack.get(field.getKey()))
+            JsonNode expected = field.getValue();
+            JsonNode actual = readBack.get(field.getKey());
+            if (expected.isIntegralNumber()) {
+                // 같은 값이어도 record 타입(Integer/Long)에 따라 IntNode·LongNode로 달라 노드끼리는 같지 않다. 값으로 비교한다.
+                assertThat(actual).as("필드 %s", field.getKey()).isNotNull();
+                assertThat(actual.isIntegralNumber()).as("필드 %s는 정수", field.getKey()).isTrue();
+                assertThat(actual.bigIntegerValue()).as("필드 %s", field.getKey())
+                        .isEqualTo(expected.bigIntegerValue());
+                continue;
+            }
+            assertThat(actual)
                     .as("필드 %s", field.getKey())
-                    .isEqualTo(field.getValue());
+                    .isEqualTo(expected);
         }
     }
 
