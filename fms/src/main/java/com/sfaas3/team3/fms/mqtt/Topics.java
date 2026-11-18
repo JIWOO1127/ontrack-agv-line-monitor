@@ -10,6 +10,7 @@ public final class Topics {
     public static final String PLAN_RELEASED = "ontrack/v1/plan/released";
     public static final String VEHICLE_EVENT = "ontrack/v1/vehicle/event";           
     public static final String EQUIP_STATUS_FILTER = "ontrack/v1/equip/+/status";    
+    public static final String EQUIP_EVENT_FILTER = "ontrack/v1/equip/+/event";
     public static final String LINE_BF_STATUS = "ontrack/v1/line/BF/status";         
     public static final String AGV_STATE_FILTER = "uagv/v2/ontrack/+/state";
     public static final String AGV_CONNECTION_FILTER = "uagv/v2/ontrack/+/connection";
@@ -20,6 +21,10 @@ public final class Topics {
 
     public static String equipStatus(String equipId) {
         return "ontrack/v1/equip/" + equipId + "/status";
+    }
+
+    public static String equipEvent(String equipId) {
+        return "ontrack/v1/equip/" + equipId + "/event";
     }
 
     public static String lineStatus(String zoneId) {

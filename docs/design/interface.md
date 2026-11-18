@@ -149,6 +149,13 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 {"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","plan_seq":3,"spec":"CARGO","leg":1,"from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48,"block_cause":null,"revision":2}
 ```
 
+- **`KIT_SUPPLY`(키트 공급, T3-45).** 셀의 키트 재고가 `inventory_policy`의 `reorder_point` 이하가 되면 FMS가 만든다. 정본은 이 절이다(생산 시뮬레이터 쪽 수신 규칙은 `docs/design/kit-supply.md`).
+  - 추가 필드 두 개. `kit_code`(키트 코드, 예 `KIT-S2`)와 `qty`(공급 수량, 정수)는 **`KIT_SUPPLY`일 때만** 들어 있다. `BODY_TRANSFER`에는 필드 자체가 없다(`null`이 아니라 없음). `qty`는 기준정보 `inventory_policy`의 `supply_qty`이고, FMS는 `max_stock`으로 자르지 않는다.
+  - `plan_id`, `plan_seq`, `unit`, `leg`, `body_no`(와 `vehicle_no`)는 `null`이다. 백엔드가 `plan_seq`·`leg`의 0을 거부하므로 0이 아니라 `null`로 보낸다.
+  - `task_id`는 `SUP-{구역}-{kit_code}-{재고 부족을 일으킨 이벤트 시각(epoch 밀리초)}`이다. 예: `SUP-S2-KIT-S2-1794994200000`. 같은 이벤트가 다시 처리돼도 같은 id다.
+  - `from_station`은 `ST-KT`(키팅대), `to_station`은 `ST-{구역}-S`(`ST-S1-S`~`ST-S4-S`, 키트 하역)이다. 배정되는 AGV는 부품 AGV(`AGV-P01`·`AGV-P02`)뿐이다.
+  - 생산 시뮬레이터는 `status`가 `COMPLETED`인 `KIT_SUPPLY`를 받으면 `to_station`의 구역에 `kit_code`를 `qty`만큼 채우고 `KIT_SUPPLIED` 이벤트를 낸다. 같은 `task_id`의 `COMPLETED`는 한 번만 반영한다.
+  - `[확인 필요]` `spec`은 코드상 값이 없어 `null`로 나가지만 테스트가 단정하지 않는다. FMS 재시작 뒤 같은 재고 부족 이벤트가 다시 오면 같은 `task_id`로 `COMPLETED`가 한 번 더 나갈 수 있다(시뮬레이터의 `task_id` 기준 중복 제거에 기댄다).
 - `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
 - **`revision`은 필수다.** FMS는 task의 상태나 내용(예: `eta_s`)이 바뀌면 revision을 올린다. 발행 사이에 여러 번 바뀌면 수신한 번호가 건너뛸 수 있다("1씩"으로 가정하지 말고 크기만 비교한다). OnTrack은 양의 64비트 정수로 받고, 같은 `task_id`에서 마지막으로 반영한 값보다 큰 경우에만 반영한다(늦게 온 옛 상태로 되돌아가지 않게). 필드가 없으면 거부한다. #55 기준 첫 `PLANNED` 발행의 revision은 2다. #60이 반영되면 FMS의 시작 시각(밀리초)을 기준으로 시작하므로 첫 발행은 시작 시각 + 1이 된다(T3-27).
 - OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).

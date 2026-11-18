@@ -15,6 +15,7 @@ import com.sfaas3.team3.fms.route.domain.RouteException;
 import com.sfaas3.team3.fms.route.domain.RouteFinder;
 import com.sfaas3.team3.fms.task.domain.Task;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
+import com.sfaas3.team3.fms.task.domain.TaskType;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,9 @@ import java.util.function.Function;
  *
  * <p>가까움 = AGV 의 현재 노드(lastNodeId)에서 task 출발지 노드까지 최단 경로 길이(그 AGV 의 통로망 안에서).
  * 동률이면 AGV ID 사전순. 쉬는 AGV 가 없거나 경로가 없으면 task 는 대기(실패 아님)로 남는다.
+ *
+ * <p>키트 공급(KIT_SUPPLY)은 쉬는 부품 AGV(PARTS)에게, 차체 운반(BODY_TRANSFER)은 쉬는 차체 AGV 에게만 준다.
+ * 키트 task 는 출발지(키팅대)와 도착지(셀 남쪽 도킹)가 정해져 있어 셀 선택을 하지 않는다.
  *
  * <p>가정: 차체 AGV(BODY)는 leg 1·2 모두 맡을 수 있다(계획의 R-B01~04 / R-B05~08 구분은 기준정보 확인 전까지 반영하지 않음).
  */
@@ -81,6 +85,8 @@ public final class Dispatcher {
 
         for (Task t : board.readyTasks()) {
             try {
+                // 키트 공급은 부품 AGV 만, 차체 운반은 차체 AGV 만 맡는다(섞지 않는다)
+                AgvType wantedAgv = t.type() == TaskType.KIT_SUPPLY ? AgvType.PARTS : AgvType.BODY;
                 String source = t.source();
                 if (source == null) {
                     waiting.add(new Waiting(t.taskId(), NO_SOURCE));
@@ -123,7 +129,7 @@ public final class Dispatcher {
                 boolean sawIdle = false;
                 boolean sawUnknownNode = false;
                 for (AgvProfile profile : md.agvs().values()) {
-                    if (profile.type() != AgvType.BODY || busy.contains(profile.agvId())) {
+                    if (profile.type() != wantedAgv || busy.contains(profile.agvId())) {
                         continue;
                     }
                     Optional<AgvSnapshot> snap = fleet.snapshot(profile.agvId());

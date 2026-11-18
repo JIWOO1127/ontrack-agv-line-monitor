@@ -88,12 +88,16 @@ public final class TestWorld {
                 .addBidirectional("J3", "N_Q1", 7, "BODY")
                 .addBidirectional("PX", "PY", 2, "PARTS")     // 부품 통로망(차체 AGV 는 못 감)
                 .addBidirectional("N_BF", "PX", 1, "PARTS")
+                .addBidirectional("PY", "PZ", 2, "PARTS")       // 키트 공급: 키팅대(PX) → 셀 남쪽 도킹(PY, PZ)
                 .addNode("ISLAND")                              // 이어진 길이 없는 노드
                 .build();
-        Map<String, Station> stations = Map.of(
-                "BF", new Station("BF", "N_BF"), "S1", new Station("S1", "N_S1"),
-                "S2", new Station("S2", "N_S2"), "S4", new Station("S4", "N_S4"),
-                "Q1", new Station("Q1", "N_Q1"));
+        Map<String, Station> stations = Map.ofEntries(
+                Map.entry("BF", new Station("BF", "N_BF")), Map.entry("S1", new Station("S1", "N_S1")),
+                Map.entry("S2", new Station("S2", "N_S2")), Map.entry("S4", new Station("S4", "N_S4")),
+                Map.entry("Q1", new Station("Q1", "N_Q1")),
+                Map.entry("ST-KT", new Station("ST-KT", "PX")),
+                Map.entry("ST-S2-S", new Station("ST-S2-S", "PY")),
+                Map.entry("ST-S1-S", new Station("ST-S1-S", "PZ")));
         Map<String, AgvProfile> agvs = new java.util.LinkedHashMap<>();
         agvs.put("AGV-B01", new AgvProfile("AGV-B01", AgvType.BODY, "BODY"));
         agvs.put("AGV-B02", new AgvProfile("AGV-B02", AgvType.BODY, "BODY"));

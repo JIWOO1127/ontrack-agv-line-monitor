@@ -14,11 +14,14 @@ import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.AgvReport;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ConnectionState;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.Link;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.LinkChange;
+import com.sfaas3.team3.fms.kit.domain.KitInventory;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.KitPolicy;
 import com.sfaas3.team3.fms.task.domain.AgvProgress;
 import com.sfaas3.team3.fms.task.domain.Plan;
 import com.sfaas3.team3.fms.task.domain.Task;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
 import com.sfaas3.team3.fms.task.domain.TaskStatus;
+import com.sfaas3.team3.fms.mqtt.EquipEventParser.KitEvent;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.EquipStatus;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.LineStatus;
 import com.sfaas3.team3.fms.mqtt.VehicleEventParser.BodyRegistered;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -46,6 +50,8 @@ import java.util.function.Function;
  */
 public final class FmsMqttHandler {
     public static final String AGV_LOST = "AGV_LOST";
+    /** 키팅대(키트 공급의 출발지). 기준정보 스테이션 ID. */
+    static final String KITTING_STATION = "ST-KT";
 
     private final MessageBus bus;
     private final TaskBoard board;
@@ -57,6 +63,8 @@ public final class FmsMqttHandler {
     private static final int SEEN_LIMIT = 10_000;
     private final Set<String> seenMsgIds = new LinkedHashSet<>();
     private final Map<String, EquipStatus> equips = new HashMap<>();
+    private final KitInventory kitInventory = new KitInventory();
+    private final BiFunction<String, String, Optional<KitPolicy>> kitPolicy;
     private LineStatus bfStatus;
     /** task 별 남은 시간 계산 도구(배정 때 만들고, 끝나면 지운다). */
     private final Map<String, RemainingTime> remainingByTask = new HashMap<>();
@@ -91,12 +99,28 @@ public final class FmsMqttHandler {
 
     public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
             VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus) {
-        this(bus, board, fleet, dispatcher, orders, messages, cellStatus, DEFAULT_ACTION_TIMEOUT);
+        this(bus, board, fleet, dispatcher, orders, messages, cellStatus, DEFAULT_ACTION_TIMEOUT, null);
     }
 
     public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
             VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus,
             Duration actionTimeout) {
+        this(bus, board, fleet, dispatcher, orders, messages, cellStatus, actionTimeout, null);
+    }
+
+    /**
+     * @param kitPolicy 셀·키트별 재고 기준(재주문점·공급 수량). null 이면 키트 공급 task 를 만들지 않는다
+     */
+    public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
+            VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus,
+            BiFunction<String, String, Optional<KitPolicy>> kitPolicy) {
+        this(bus, board, fleet, dispatcher, orders, messages, cellStatus, DEFAULT_ACTION_TIMEOUT, kitPolicy);
+    }
+
+    public FmsMqttHandler(MessageBus bus, TaskBoard board, FleetRegistry fleet, Dispatcher dispatcher,
+            VdaOrderBuilder orders, FmsMessages messages, Function<String, CellStatus> cellStatus,
+            Duration actionTimeout, BiFunction<String, String, Optional<KitPolicy>> kitPolicy) {
+        this.kitPolicy = kitPolicy;
         this.actions = new InstantActionTracker(actionTimeout);
         this.bus = bus;
         this.board = board;
@@ -111,6 +135,7 @@ public final class FmsMqttHandler {
         bus.subscribe(Topics.PLAN_RELEASED, (t, p) -> onPlan(p));
         bus.subscribe(Topics.VEHICLE_EVENT, (t, p) -> onVehicleEvent(p));
         bus.subscribe(Topics.EQUIP_STATUS_FILTER, (t, p) -> onEquipStatus(p));
+        bus.subscribe(Topics.EQUIP_EVENT_FILTER, (t, p) -> onEquipEvent(p));
         bus.subscribe(Topics.LINE_BF_STATUS, (t, p) -> onLineStatus(p));
         bus.subscribe(Topics.AGV_STATE_FILTER, this::onAgvState);
         bus.subscribe(Topics.AGV_CONNECTION_FILTER, this::onAgvConnection);
@@ -228,6 +253,47 @@ public final class FmsMqttHandler {
         }
         equips.put(st.equipId(), st);
         afterChange(); // 셀이 풀리거나 고장 나면 대기 중인 task 를 다시 본다
+    }
+
+    /** `equip/{id}/event`: 키트 이벤트만 쓴다(재고는 이벤트의 stock 그대로). 다른 이벤트는 무시한다. */
+    public synchronized void onEquipEvent(String payload) {
+        KitEvent ev;
+        try {
+            ev = EquipEventParser.parse(payload).orElse(null);
+        } catch (RuntimeException e) {
+            malformed++;
+            return;
+        }
+        if (ev == null || isDuplicate(ev.msgId())) {
+            return;
+        }
+        String zone = zoneOf(ev.equipId());
+        boolean changed = kitInventory.update(zone, ev.kitCode(), ev.stock(), ev.ts());
+        if (changed && ev.type() == KitEvent.Type.CONSUMED) {
+            requestKitSupplyIfLow(zone, ev);
+        }
+    }
+
+    /** 사용 뒤 재고가 재주문점 이하이면 키트 공급 task 를 만든다(같은 셀·키트에 진행 중인 것이 있으면 만들지 않는다). */
+    private void requestKitSupplyIfLow(String zone, KitEvent ev) {
+        if (kitPolicy == null) {
+            return;
+        }
+        Optional<KitPolicy> policy = kitPolicy.apply(zone, ev.kitCode());
+        if (policy.isEmpty()) {
+            ignored++; // 재고 기준에 없는 셀·키트
+            return;
+        }
+        if (ev.stock() <= policy.get().reorderPoint()) {
+            board.requestKitSupply(zone, ev.kitCode(), policy.get().supplyQty(), ev.ts(), KITTING_STATION,
+                    "ST-" + zone + "-S");
+            afterChange();
+        }
+    }
+
+    /** 키트 이벤트로 알게 된 셀·키트별 재고. */
+    public synchronized KitInventory kitInventory() {
+        return kitInventory;
     }
 
     public synchronized void onLineStatus(String payload) {

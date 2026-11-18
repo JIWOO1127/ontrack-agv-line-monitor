@@ -103,8 +103,9 @@ public final class TaskBoard {
     public List<Task> readyTasks() {
         Comparator<Task> cmp = Comparator.comparingInt((Task t) -> -t.priority())
                 .thenComparing(Task::plannedStart, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(Task::planId).thenComparingInt(Task::planSeq)
-                .thenComparingInt(Task::unit).thenComparingInt(Task::leg);
+                .thenComparing(Task::planId, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingInt(Task::planSeq)
+                .thenComparingInt(Task::unit).thenComparingInt(Task::leg).thenComparing(Task::taskId);
         return tasks.values().stream().filter(t -> t.status() == TaskStatus.PLANNED && t.ready()).sorted(cmp).toList();
     }
 
@@ -234,6 +235,29 @@ public final class TaskBoard {
                 || !Objects.equals(t.plannedStart(), it.plannedStart());
     }
 
+    // ------------------------------------------------------------------ 키트 공급
+    /**
+     * 재고 부족으로 키트 공급 task 를 만든다. 출발 조건은 이미 충족(ready)이다.
+     *
+     * <p>같은 셀·키트에 끝나지 않은 KIT_SUPPLY 가 있으면 만들지 않는다. task_id 는 이 요청을 일으킨 이벤트의 시각에서
+     * 만들어, 같은 이벤트를 다시 처리해도(재시작 뒤 포함) 같은 id 라서 두 번 만들지 않는다.
+     *
+     * @return 만들었으면 그 task, 이미 진행 중이거나 같은 id 가 있으면 empty
+     */
+    public Optional<Task> requestKitSupply(String zone, String kitCode, int qty, java.time.Instant eventTs,
+            String source, String destination) {
+        boolean open = tasks.values().stream().anyMatch(t -> t.type() == TaskType.KIT_SUPPLY
+                && zone.equals(t.kitZone()) && kitCode.equals(t.kitCode()) && !t.status().isTerminal());
+        String id = "SUP-" + zone + "-" + kitCode + "-" + eventTs.toEpochMilli();
+        if (open || tasks.containsKey(id)) {
+            return Optional.empty();
+        }
+        Task t = new Task(id, zone, kitCode, qty, source, destination, startRevision);
+        tasks.put(id, t);
+        emit(t, "KIT_SUPPLY_REQUESTED", null, "zone=" + zone + " kit=" + kitCode + " qty=" + qty);
+        return Optional.of(t);
+    }
+
     // ------------------------------------------------------------------ 차량 이벤트
     /**
      * BODY_REGISTERED: 차체 번호를 task 에 붙인다. `plan_id` + `plan_seq` 로 찾는 것은 가정(§6.3).
@@ -311,8 +335,10 @@ public final class TaskBoard {
         if (busyAgvs().contains(agvId)) {
             throw new IllegalStateException(agvId + ": 이미 진행 중인 task 가 있다");
         }
-        Task[] pair = units.get(t.unitKey());
-        if (pair.length == 1) {
+        Task[] pair = t.type() == TaskType.KIT_SUPPLY ? null : units.get(t.unitKey());
+        if (pair == null) {
+            // 키트 공급: 출발지(키팅대)·도착지(셀 남쪽 도킹)가 만들 때 정해져 있다
+        } else if (pair.length == 1) {
             // 셀 단계가 없는 사양: 도착(검사)이 이미 정해져 있다
         } else if (t.leg() == 1) {
             if (destination == null) {

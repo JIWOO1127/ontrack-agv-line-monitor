@@ -1,6 +1,7 @@
 package com.sfaas3.team3.fms.masterdata.domain;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -11,9 +12,29 @@ import java.util.Optional;
  * 로더가 생기면 이 모델을 채우도록 한다(계획 단계 1).
  */
 public record MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
-                         Map<String, SpecRule> specs, Settings settings) {
+                         Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies) {
+
+    /** 재고 기준을 모르는 곳(시험 등)에서 쓰는 생성자. */
+    public MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
+                      Map<String, SpecRule> specs, Settings settings) {
+        this(graph, stations, agvs, specs, settings, List.of());
+    }
 
     public enum AgvType { BODY, PARTS }
+
+    /**
+     * 셀·키트별 재고 기준(`inventory_policy`). 같은 구역에 키트가 여러 종류면(S4) 키트마다 따로 센다.
+     *
+     * @param reorderPoint 이 수량 이하이면 공급이 필요하다
+     * @param supplyQty    한 번에 공급하는 수량
+     */
+    public record KitPolicy(String zoneId, String kitCode, int initStock, int maxStock, int reorderPoint,
+                            int supplyQty) {}
+
+    public Optional<KitPolicy> kitPolicy(String zoneId, String kitCode) {
+        return kitPolicies.stream()
+                .filter(p -> p.zoneId().equals(zoneId) && p.kitCode().equals(kitCode)).findFirst();
+    }
 
     /** @param network 이 AGV 가 다니는 통로망(차체/부품). */
     public record AgvProfile(String agvId, AgvType type, String network) {}

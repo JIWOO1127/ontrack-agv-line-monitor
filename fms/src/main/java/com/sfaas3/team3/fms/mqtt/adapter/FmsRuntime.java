@@ -63,7 +63,7 @@ public final class FmsRuntime {
         Dispatcher dispatcher = new Dispatcher(masterData, new RouteFinder(masterData.graph()), new CellSelector());
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
         this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
-                FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false));
+                FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false), masterData::kitPolicy);
     }
 
     public synchronized void start() {

@@ -9,6 +9,7 @@ import java.time.Instant;
  * <p>task_id = VDA 5050 orderId (T3-10 §2). ID 형식은 <b>가정</b>: {@code {planId}-{seq}-{unit}-L{leg}}.
  */
 public final class Task {
+    private final TaskType type;
     private final String taskId;
     private final String planId;
     private final int planSeq;
@@ -26,6 +27,9 @@ public final class Task {
     private TaskStatus suspendedStatus;
     private String blockCause;
     private long revision;
+    private String kitZone;      // KIT_SUPPLY 만: 공급받는 셀 구역(`S2`)
+    private String kitCode;      // KIT_SUPPLY 만
+    private int qty;             // KIT_SUPPLY 만: 공급 수량
 
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
             String source, String destination) {
@@ -38,6 +42,7 @@ public final class Task {
      */
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
             String source, String destination, long startRevision) {
+        this.type = TaskType.BODY_TRANSFER;
         this.revision = startRevision;
         this.planId = planId;
         this.planSeq = planSeq;
@@ -51,10 +56,32 @@ public final class Task {
         this.destination = destination;
     }
 
+    /** 키트 공급 task. 계획·차량·leg 가 없다(planId null, planSeq·unit·leg 0). */
+    Task(String taskId, String zone, String kitCode, int qty, String source, String destination,
+            long startRevision) {
+        this.type = TaskType.KIT_SUPPLY;
+        this.revision = startRevision;
+        this.taskId = taskId;
+        this.planId = null;
+        this.planSeq = 0;
+        this.unit = 0;
+        this.leg = 0;
+        this.kitZone = zone;
+        this.kitCode = kitCode;
+        this.qty = qty;
+        this.source = source;
+        this.destination = destination;
+        this.ready = true; // 재고 부족이 곧 출발 조건
+    }
+
     static String idOf(String planId, int seq, int unit, int leg) {
         return planId + "-" + seq + "-" + unit + "-L" + leg;
     }
 
+    public TaskType type() { return type; }
+    public String kitZone() { return kitZone; }
+    public String kitCode() { return kitCode; }
+    public int qty() { return qty; }
     public String taskId() { return taskId; }
     public String planId() { return planId; }
     public int planSeq() { return planSeq; }

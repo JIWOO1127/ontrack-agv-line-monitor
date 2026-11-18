@@ -7,6 +7,7 @@ import com.sfaas3.team3.fms.dispatch.domain.RemainingTime;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.Station;
 import com.sfaas3.team3.fms.task.domain.Task;
+import com.sfaas3.team3.fms.task.domain.TaskType;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -81,14 +82,23 @@ public final class FmsMessages {
         o.put("msg_id", UUID.randomUUID().toString());
         o.put("ts", TS_KST.format(clock.instant()));
         o.put("task_id", t.taskId());
-        o.put("type", "BODY_TRANSFER");
+        o.put("type", t.type().name());
         o.put("body_no", t.vehicleNo());
         o.put("from_station", station(t.source()));
         o.put("to_station", station(t.destination()));
+        boolean kit = t.type() == TaskType.KIT_SUPPLY;
         o.put("plan_id", t.planId());
-        o.put("plan_seq", t.planSeq());
-        o.put("unit", t.unit());
-        o.put("leg", t.leg());
+        if (kit) { // 키트 공급은 계획·구간이 없다. 백엔드는 0 을 거부하므로 null 로 보낸다
+            o.putNull("plan_seq");
+            o.putNull("unit");
+            o.putNull("leg");
+            o.put("kit_code", t.kitCode());
+            o.put("qty", t.qty());
+        } else {
+            o.put("plan_seq", t.planSeq());
+            o.put("unit", t.unit());
+            o.put("leg", t.leg());
+        }
         o.put("spec", t.spec());
         o.put("vehicle_no", t.vehicleNo());
         o.put("status", t.status().name());

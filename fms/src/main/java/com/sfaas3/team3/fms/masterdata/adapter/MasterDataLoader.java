@@ -5,6 +5,7 @@ import com.sfaas3.team3.fms.masterdata.domain.Graph;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvProfile;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvType;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.KitPolicy;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.Settings;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.SpecRule;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.Station;
@@ -13,7 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
@@ -98,8 +101,14 @@ public final class MasterDataLoader {
                 default -> { }
             }
         }
+        List<KitPolicy> kits = new ArrayList<>();
+        for (JsonNode k : rows(dir, "inventory_policy")) {
+            kits.add(new KitPolicy(JsonSupport.text(k, "zone_id"), JsonSupport.text(k, "kit_code"),
+                    JsonSupport.integer(k, "init_stock"), JsonSupport.integer(k, "max_stock"),
+                    JsonSupport.integer(k, "reorder_point"), JsonSupport.integer(k, "supply_qty")));
+        }
         return new MasterData(graph, st, ag, sp,
-                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded));
+                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded), List.copyOf(kits));
     }
 
     /** "없음" 은 셀이 없다는 뜻(CHASSIS). */
