@@ -194,7 +194,7 @@ class MessageValidator {
                 require("kit_code", m.kitCode());
                 require("stock", m.stock());
                 known("kit_code", m.kitCode(), masterData.kitCodes());
-                atLeast("stock", m.stock(), 0);
+                // stock은 음수도 받는다(11/18 결정): 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 시뮬레이터가 음수를 보낸다
             }
             case "KIT_SUPPLIED" -> {
                 require("kit_code", m.kitCode());
@@ -202,7 +202,7 @@ class MessageValidator {
                 require("stock", m.stock());
                 known("kit_code", m.kitCode(), masterData.kitCodes());
                 atLeast("qty", m.qty(), 1);
-                atLeast("stock", m.stock(), 0);
+                // stock은 음수도 받는다: 결품이 깊으면 보충한 뒤에도 아직 음수일 수 있다
             }
             default -> throw reject(RejectReason.INVALID_VALUE, "event_type=" + m.eventType());
         }

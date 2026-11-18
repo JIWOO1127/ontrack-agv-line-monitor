@@ -105,7 +105,7 @@
 | `body_no` | `JUDGMENT`·`KIT_CONSUMED`의 차체 |
 | `result` / `ng_code` | `JUDGMENT`의 `OK`/`NG`와 NG 코드(NG01~NG07, OK면 `null`) |
 | `alarm_code` | `FAULT`의 고장 코드. `RECOVER`는 늘 `null` |
-| `kit_code` / `qty` / `stock` | 키트 코드 / 이번 보충 수량(`KIT_SUPPLIED`만) / 사용·보충한 뒤 남은 수량 |
+| `kit_code` / `qty` / `stock` | 키트 코드 / 이번 보충 수량(`KIT_SUPPLIED`만) / 사용·보충한 뒤 남은 수량(음수 가능) |
 
 설비 이벤트는 기록만 한다. **설비 `state`는 상태 메시지(`status`)로만 바뀐다**(`FAULT` 이벤트가 와도 `state`는 그대로).
 

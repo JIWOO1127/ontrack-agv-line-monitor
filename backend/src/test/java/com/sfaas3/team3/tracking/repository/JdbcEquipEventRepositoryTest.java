@@ -112,6 +112,15 @@ class JdbcEquipEventRepositoryTest {
     }
 
     @Test
+    void 음수_stock도_저장하고_복구한다() { // 11/18 결정: V6에 stock >= 0 CHECK를 두지 않는다
+        repository.saveEquipEvent(kitConsumed("neg-1", EQUIP, -3, T0));
+
+        List<EquipEventEntry> loaded = repository.loadRecentEquipEvents(20);
+
+        assertThat(loaded).extracting(EquipEventEntry::stock).containsExactly(-3);
+    }
+
+    @Test
     void 서버를_다시_켜면_설비_이벤트를_복구하고_알림은_보내지_않으며_같은_msg_id는_중복으로_막는다() {
         MutableClock clock = new MutableClock(T0);
         Messages msg = new Messages(clock);

@@ -26,15 +26,16 @@ CREATE TABLE equip_event_message (
     alarm_code  varchar(20),                   -- FAULT. RECOVER는 늘 NULL(값이 와도 M8이 버린다)
     kit_code    varchar(20),                   -- KIT_CONSUMED, KIT_SUPPLIED (기준정보 키트 시트)
     qty         integer,                       -- KIT_SUPPLIED: 이번에 보충한 수량
-    stock       integer,                       -- KIT_*: 사용·보충한 뒤 그 셀에 남은 수량
+    stock       integer,                       -- KIT_*: 사용·보충한 뒤 그 셀에 남은 수량. 음수 가능(아래 참고)
     ts          timestamptz NOT NULL,          -- 메시지의 ts (설비 DAS 시계). 목록·복구 순서
     received_at timestamptz NOT NULL,          -- 서버가 받은 시각
     CONSTRAINT uq_equip_event_message_msg_id UNIQUE (msg_id),
     CONSTRAINT ck_equip_event_message_type CHECK (
         event_type IN ('JUDGMENT', 'FAULT', 'RECOVER', 'KIT_CONSUMED', 'KIT_SUPPLIED')),
     CONSTRAINT ck_equip_event_message_result CHECK (result IS NULL OR result IN ('OK', 'NG')),
-    CONSTRAINT ck_equip_event_message_qty CHECK (qty IS NULL OR qty >= 1),
-    CONSTRAINT ck_equip_event_message_stock CHECK (stock IS NULL OR stock >= 0)
+    CONSTRAINT ck_equip_event_message_qty CHECK (qty IS NULL OR qty >= 1)
+    -- stock에는 CHECK를 두지 않는다(11/18 서지우 승인): 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라
+    -- 시뮬레이터가 음수 stock을 보낸다. V6가 main에 반영되기 전이라 이 파일에서 고쳤다.
 );
 
 -- 재시작 복구: 설비마다 ts가 늦은 20개
