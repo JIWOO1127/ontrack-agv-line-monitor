@@ -252,7 +252,7 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 | `agv_id` | 지금 맡은 AGV(`fms/task`의 값). 배정 전이면 `null` |
 | `eta_s` | 남은 작업 시간(초, FMS 계산). 지금 FMS는 **배정 때 한 번 계산하고 진행 중에는 갱신하지 않는다**. 끝나면 `0` 또는 `null` |
 | `block_cause` | `BLOCKED`일 때 이유(FMS가 보낸 글자 그대로). 아니면 `null` |
-| `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게) |
+| `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게). 64비트 정수라 13자리 값도 받는다(T3-27) |
 | `assignment` | 마지막 배정(`fms/assignment`). 받은 적 없으면 `null`. `reason`은 `NEAREST` 가장 가까움, `REASSIGN_CELL_FAULT` 셀 고장 재배정, `REASSIGN_AGV_LOST` AGV 통신 끊김 재배정, `MANUAL` 수동. `prev_agv_id`는 재배정 전 AGV(지금 FMS는 늘 `null`), `assigned_at`은 배정 메시지의 시각. assignment가 task보다 먼저 와도 버리지 않고, task가 오면 붙여서 보낸다 |
 | `updated_at` | 이 task에 반영한 마지막 메시지(`fms/task` 또는 `fms/assignment`)의 시각(FMS 시계) |
 
