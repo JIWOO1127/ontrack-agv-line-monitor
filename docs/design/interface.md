@@ -5,6 +5,7 @@
 - 변경: 11/16 T3-8 — 예시를 기준정보에 맞춤(사양 코드), BF·OUT 단계와 재작업 순서, VDA 5050 머리 필드와 중복 판단 (`docs/sdd/T3-8-walking-skeleton/decision.md` D-019~D-021)
 - 변경: 11/16 T3-8 4단계 — 설비·구역·AGV 목록은 기준정보 전부, 못 받은 것은 상태 `null`. 응답 모양은 `docs/api/tracking.md`
 - 변경: 11/16 T3-19 M9 1차 — `/api/recommendations`에 기본 경보(설비 고장·통신 끊김·라인 막힘·인버터 트립)도 함께 나온다(`type`으로 구분), 확인 중복은 409. 응답 모양은 `docs/api/alerts.md`. 같은 날 `margin_state` 추가(§4 "무한대 두 가지"), AGV 작업 중 판단을 `nodeStates`로(§3.9)
+- 변경: 11/18 FMS–AGV `orderUpdateId` 규칙 추가(§3.9): 신규·재전송·취소 후 재개·재배정(통신 끊긴 AGV 예외 포함)·state 구분. 시뮬레이터(`simulators/agv`) 실제 동작 기준
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
 - 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
 
@@ -151,7 +152,9 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 - `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
 - **`revision`은 필수다.** FMS는 task의 상태나 내용(예: `eta_s`)이 바뀌면 revision을 올린다. 발행 사이에 여러 번 바뀌면 수신한 번호가 건너뛸 수 있다("1씩"으로 가정하지 말고 크기만 비교한다). OnTrack은 양의 64비트 정수로 받고, 같은 `task_id`에서 마지막으로 반영한 값보다 큰 경우에만 반영한다(늦게 온 옛 상태로 되돌아가지 않게). 필드가 없으면 거부한다. #55 기준 첫 `PLANNED` 발행의 revision은 2다. #60이 반영되면 FMS의 시작 시각(밀리초)을 기준으로 시작하므로 첫 발행은 시작 시각 + 1이 된다(T3-27).
 - OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).
-- 공통 코드 시트의 첫 상태는 `REQUESTED`(요청됨)이고 이 절은 `PLANNED`다. OnTrack은 둘 다 받는다(어느 것으로 맞출지 확인 필요).
+- 첫 상태의 정본은 `PLANNED`(예정, 11/15 결정)다. FMS는 `REQUESTED`를 보내지 않는다. 공통 코드 시트에 `REQUESTED`(요청됨)도 남아 있어서 OnTrack은 옛 값으로 받아 주지만, 새로 쓰지 않는다(시트 정리는 기준정보 담당과 확인 필요).
+- `eta_s`는 계산할 수 없으면(예: 막힘) `null`이다. OnTrack의 정지 권고 여유 계산은 지금 `fms/task`의 `eta_s`를 쓰지 않고 쉬는 AGV 위치와 구간 거리표로 계산하므로 `null`이 와도 영향이 없다. 나중에 `eta_s`를 쓰게 바꾸면 `null`은 "모름"으로 보고 그 AGV를 후보에서 뺀다(11/18 서지우 답변).
+- FMS가 보내는 `fms/task`에는 위 표의 필드 외에 `unit`, `ready`, `vehicle_no`, `source`, `destination`, `priority`, `planned_start`도 들어 있다. 필드 추가라 v1은 유지하고, OnTrack은 읽지 않는다(`[확인 필요]` 표에 정식으로 올릴지).
 - `fms/assignment`는 FMS가 `fms/task`보다 먼저 보낼 수 있다. OnTrack은 먼저 온 배정을 버리지 않는다.
 
 ### 3.8 배정 `fms/assignment`
@@ -170,6 +173,20 @@ VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
 - order의 `orderId`는 `task_id`와 같게 둔다.
 - state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`, `nodeStates`, `edgeStates`.
 - **OnTrack은 `nodeStates`로 작업 중을 판단한다.** `nodeStates`·`edgeStates`가 남아 있거나, `driving`이 `true`이거나, `loads`가 있으면 작업 중이다. `orderId`로는 판단하지 않는다(VDA 5050은 주문을 끝내거나 취소해도 `orderId`를 남긴다). 그래서 AGV·FMS는 주문을 끝내면 `nodeStates`·`edgeStates`를 빈 배열로 보내야 한다. 두 필드는 VDA 5050 필수 필드이므로 빼지 않는다. 빠지면 OnTrack은 그 AGV를 "작업 여부 모름"으로 보고 쉬는 AGV로 세지 않는다(T3-8 decision D-064).
+- **order 갱신 규칙 (`orderId`·`orderUpdateId`·`sequenceId`).** AGV 시뮬레이터가 구현한 범위만 계약으로 한다. VDA 5050의 진행 중 경로 이어붙이기(stitching)와 `horizon` 갱신은 쓰지 않는다. `orderUpdateId`는 필수다. 없거나 0 이상 4294967295 이하의 정수가 아니면 AGV는 `orderUpdateError`로 거절한다. `[확인 필요]`는 코드로 확인되지 않았거나 팀 합의가 필요한 정책이다.
+  1. **신규 작업.** AGV가 처음 받는 `orderId`는 `orderUpdateId`가 UInt32 아무 값이어도 수락한다. FMS는 `0`으로 보낸다. 첫 노드의 `sequenceId`는 `0`이고 노드는 짝수, 간선은 홀수로 이어진다. 첫 노드는 AGV의 현재 `lastNodeId`와 같아야 한다. 적재 중(`loads`가 있음)인 AGV는 다른 `orderId`를 받지 않고(`orderError`), 진행 중이거나 취소 대기 중인 AGV는 어떤 order도 받지 않는다(`orderUpdateError`).
+  2. **동일 작업 재전송.** 같은 AGV에 같은 `orderId`와 같은 `orderUpdateId`가 다시 오면 중복이다. 에러 없이 무시하고 현재 state만 다시 보고한다(진행 중이어도 같다). 재전송마다 값을 올리지 않는다. 더 낮은 `orderUpdateId`는 `orderUpdateError`로 거절하고 현재 주문을 유지한다. 시뮬레이터는 `orderId`와 `orderUpdateId`만 보고 경로 내용은 비교하지 않으므로, FMS는 내용이 다른 order를 같은 값으로 보내지 않는다.
+  3. **취소 후 같은 AGV에서 재개.** `cancelOrder`가 `FINISHED`로 확인된 뒤에만 보낸다(`actionStates`의 `actionId`로 확인). `orderId`는 같게 두고 `orderUpdateId`를 이전 수락 값보다 크게 올린다. 첫 노드는 AGV의 현재 노드이고, 첫 노드 `sequenceId`는 state의 `lastNodeSequenceId`와 같아야 한다. 이후 간선은 +1, 노드는 +2씩 이어가며 0으로 되돌리지 않는다. 적재물은 보존되어 다시 싣지 않는다. 진행 중이거나 취소 대기 중에 더 높은 `orderUpdateId`를 보내면 거절한다. 정상 완료 직후 같은 `orderId`를 같은 규칙으로 이어받는 것도 수락한다(`[확인 필요]` FMS가 이 경로를 쓰는지).
+  4. **다른 AGV로 재배정.** 기존 AGV가 취소 `FINISHED`이고 `loads=[]`, `nodeStates=[]`, `edgeStates=[]`인 것을 확인한 뒤에만 재배정한다. 적재 중이면 자동 재배정하지 않는다. 새 AGV는 그 `orderId`를 처음 받는 것이므로 1번(신규 작업)을 따른다. `sequenceId`는 0부터이고 첫 노드는 새 AGV의 현재 노드이며, 기존 AGV의 마지막 `sequenceId`를 복사하지 않는다. `orderUpdateId`는 기존 시도보다 큰 값으로 한다(`[확인 필요]` 시뮬레이터는 값의 크기를 요구하지 않으므로 FMS 쪽 합의 사항). 새 AGV가 같은 `orderId`를 이전에 수행하고 다른 일로 넘어간 적이 있으면 시뮬레이터가 거절한다(`[확인 필요]` 이때 새 `orderId`를 쓰면 `task_id`와 같게 둔 규칙과 충돌하므로 정책이 필요하다).
+  4-1. **통신이 끊긴 AGV의 재배정(4번의 예외).** 끊긴 AGV(`connectionState`가 `CONNECTIONBROKEN` 또는 `OFFLINE`)는 `cancelOrder`를 받을 수 없고 `FINISHED`도 줄 수 없다. 그래서 4번의 "취소 `FINISHED` 확인"은 이 경우에 한해 아래 조건으로 대신한다. 이 규칙은 **끊긴 AGV는 멈춰 있다**는 가정 위에 있다(`[확인 필요]` 실물·시뮬레이터가 끊긴 동안 계속 주행하는지는 확인되지 않았다. 계속 주행하면 이 규칙을 쓰지 않는다).
+     - **언제.** 끊김 판정(기준정보 운영 기준 `통신 끊김 판정 시간`, 5초) 뒤에 기준정보 운영 기준 `재배정 대기 시간`(10초, 11/18 서지우와 합의)이 더 지나야 재배정한다. 마지막 state 기준으로 합쳐 15초 뒤다. FMS는 이 항목을 읽고, 없으면 기본 10초를 쓴다. 그 전에는 task를 `BLOCKED`로 두고 기다린다. `[확인 필요]` 운영 기준 시트의 `재배정 대기 시간` 행은 서지우가 추가하기로 했다.
+     - **적재 여부.** 끊기기 전 마지막 state에서 `loads`가 비어 있고, 그 order의 픽업 노드가 `nodeStates`에 남아 있으며 `driving`이 `true`(아직 픽업 노드에 도착하기 전)일 때만 자동 재배정한다. 그 밖에는(`loads`가 있었거나, 픽업 노드에 도착했거나 정차 중이거나, 마지막 state를 모르면) 자동 재배정하지 않고 `BLOCKED`로 둔다(적재 중 취소는 자동 재배정하지 않는 4번 규칙과 같다). `[확인 필요]` 마지막 state와 끊김 사이에 AGV가 픽업 노드에 도착해 적재했을 수 있어 틈이 완전히 닫히지는 않는다. 같은 차체를 두 AGV가 맡지 않게 하는 추가 조건(예: 마지막 state 시각과 끊김 시각의 간격 제한)은 합의가 필요하다.
+     - **`[확인 필요]` 아직 정하지 않은 것.** `BLOCKED`일 때 `fms/task`의 `block_cause`에 넣을 값, 돌아온 AGV의 `cancelOrder`가 계속 `FINISHED`가 되지 않을 때의 규칙.
+     - **재배정.** 새 AGV는 4번과 똑같이 한다(`sequenceId` 0부터, `orderUpdateId`는 기존 시도보다 큰 값). 끊긴 AGV의 취소 확인을 기다리지 않는다.
+     - **그 task의 진행 판단.** 재배정 뒤에는 새 AGV의 위치·state로만 판단한다. 끊겼던 AGV의 state는 `serialNumber`가 달라 그 시도의 결과로 보지 않는다(5번).
+     - **끊겼던 AGV가 돌아왔을 때.** FMS는 다른 order를 주기 전에 바로 `cancelOrder`를 보낸다(`actionId`로 `FINISHED` 확인). 그때까지 그 AGV에 새 order를 보내지 않고 배차 후보에서 뺀다. 돌아온 AGV의 `orderId`는 이미 다른 AGV로 넘어간 task의 것이므로, 그 `orderId`로 task 상태를 바꾸지 않는다. 취소가 `FINISHED`이고 `nodeStates`·`edgeStates`가 비고 `loads`가 없으면 다시 쉬는 AGV로 본다. `loads`가 남아 있으면 쉬는 AGV로 세지 않는다(사람이 확인한다).
+  5. **state로 이전 메시지 구분.** AGV는 state에 현재 수락한 `orderId`와 `orderUpdateId`를 담고, 거절된 order의 값은 바뀌지 않는다. FMS는 `serialNumber`, `orderId`, `orderUpdateId`가 모두 현재 시도와 같은 state만 그 시도의 결과로 본다. `orderId`만 비교하지 않는다. 같은 `orderId`에서 `orderUpdateId`가 더 작은 state는 이전 시도의 늦은 메시지이므로 무시한다. 취소 확인은 위 일치에 더해 요청한 `actionId`의 `cancelOrder`가 `FINISHED`이어야 한다. order가 거절되면 `errors`에 `orderUpdateError` 또는 `orderError`가 담긴다. `[확인 필요]` 시뮬레이터는 거절 사유(과거 update, 진행 중, sequence 불일치, 다른 주문으로 전환됨)를 모두 `orderUpdateError`로 보내고 사유는 `errorDescription` 문자열뿐이다. FMS는 이 문자열을 파싱하지 않는다.
+- fixture `docs/design/fixtures/agv-state.json`은 **적재 중 취소가 끝난 상태**의 예시다(`nodeStates`·`edgeStates`가 비어 있고 `loads`가 남아 있음). 정상 완료는 마지막 노드에서 내린 뒤 `loads`도 비어 있다.
 - `version`은 `2.1.0`. `timestamp`는 UTC(`YYYY-MM-DDTHH:mm:ss.ffZ`). 받는 쪽은 `serialNumber` + `headerId` + `timestamp`로 중복을 막는다(`msg_id`가 없으므로). `headerId`만 보면 AGV를 다시 켰을 때 0부터 다시 세므로 새 메시지를 중복으로 버린다(T3-8 decision D-029).
 - `loads[].loadType`은 차체 `BODY`, 키트 `KIT`. `agvPosition.mapId`는 `plant-east`.
 - instantActions는 `stopPause`, `startPause`, `cancelOrder`만 쓴다.
