@@ -409,6 +409,15 @@ public final class TaskBoard {
         return t;
     }
 
+    /**
+     * 남은 시간(eta_s)만 달라져 같은 task 를 다시 내보내야 할 때 부른다. 상태는 그대로 두고 revision 을 올려서
+     * OnTrack 이 "받은 것 이하의 revision 은 반영하지 않는다"는 규칙으로 이 갱신을 버리지 않게 한다.
+     */
+    public void markEtaChanged(String taskId) {
+        Task t = require(taskId);
+        emit(t, "ETA_UPDATED", t.status(), "eta_s changed");
+    }
+
     // ------------------------------------------------------------------ 내부
     private Task require(String taskId) {
         Task t = tasks.get(taskId);

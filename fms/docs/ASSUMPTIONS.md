@@ -20,7 +20,7 @@
 | A-BLOCK | AGV 끊김 → 그 AGV 의 진행 중 task 는 BLOCKED(원래 단계 보존), 복구되면 재개. 재배정(S06)은 11/17~19 범위라 하지 않음 | `FmsMqttHandler.tick` | S06 구현 시 교체 |
 | A-RESTART | FMS 재시작 시 진행 중 task 는 유실된다(작업 보드가 메모리에만 있음). **시연 중 FMS 재시작 금지.** 계획이 retained 로 발행돼 있으면 재구독 때 task 가 다시 만들어질 수 있으나(미검증), AGV 의 진행 중 order 와는 이어지지 않는다 | `TaskBoard`(메모리) | 저장소(DB·Redis) 도입 시 교체 |
 | A-VDA | VDA 5050 **표준 필드명**으로 state/connection 을 읽고 order 를 만든다. version `"2.1.0"`(`VdaOrderBuilder`), manufacturer `"ontrack"`, serialNumber=AGV ID, edgeId `"{from}->{to}"`, **actions 는 비어 있음**(적재/하역 액션 미정) | `VdaParser`, `VdaOrderBuilder` | interface.md 로 교체 |
-| A-MSG | `fms/task`·`fms/assignment` 는 계약 §3.7·3.8 필드를 담는다. `eta_s` 는 배정 시 1회 계산(갱신 없음, PLANNED 는 null, 완료 시 0), `prev_agv_id` 는 재배정 미구현이라 항상 null. QoS1, retain 없음 | `FmsMessages` | interface.md §3.6~3.9 로 교체 |
+| A-MSG | `fms/task`·`fms/assignment` 는 계약 §3.7·3.8 필드를 담는다. `eta_s` 는 배정 시 계산한 뒤 AGV 가 노드를 지날 때 다시 계산(상태가 같아도 5초 이상 달라지면 revision 을 올려 다시 발행, PLANNED 는 null, 완료 시 0), `prev_agv_id` 는 재배정 미구현이라 항상 null. QoS1, retain 없음 | `FmsMessages` | interface.md §3.6~3.9 로 교체 |
 
 ## 2. 남은 일
 | 막힌 것 | 필요한 입력 | 영향 |
