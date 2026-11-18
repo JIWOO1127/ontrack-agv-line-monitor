@@ -34,6 +34,11 @@ public record SheetSpec(String file, String sheetName, List<String> keyColumns, 
         return new SheetSpec(file, sheetName, List.of(a, b), true, false);
     }
 
+    /** 시트 키: 파일 이름에서 .json을 뺀 것 (URL의 {sheet}, API 응답의 sheet). 예: zones */
+    public String key() {
+        return file.endsWith(".json") ? file.substring(0, file.length() - ".json".length()) : file;
+    }
+
     /**
      * 행 식별자. 키 열 중 하나라도 비었거나 문자열·정수가 아니면 null(검사기가 "값이 없다" 오류를 낸다).
      */

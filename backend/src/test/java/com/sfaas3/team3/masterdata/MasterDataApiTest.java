@@ -154,12 +154,13 @@ class MasterDataApiTest {
 
     @Test
     void 기준정보_업로드는_계속_ADMIN만_권한_확인을_통과한다() throws Exception {
-        // 업로드(C04)는 아직 없다. OPERATOR는 보안 필터에서 403, ADMIN은 필터를 통과해 405
-        // (GET 전용 /api/master-data/{sheet}와 경로가 겹친다. RoleContractApiTest와 같은 규칙)
+        // OPERATOR는 보안 필터에서 403, ADMIN은 필터를 통과해 컨트롤러에 닿는다.
+        // T3-24에서 업로드(C04)가 생겨 ADMIN 결과가 405(경로 없음)에서 415(multipart가 아님)로 바뀌었다.
+        // 업로드 자체의 시험은 MasterDataImportApiTest
         assertError(loggedIn(OPERATOR_NO, "user1234").perform(post("/api/master-data/imports")).getResponse(),
                 403, "FORBIDDEN");
         assertError(loggedIn(ADMIN_NO, "admin1234").perform(post("/api/master-data/imports")).getResponse(),
-                405, "METHOD_NOT_ALLOWED");
+                415, "VALIDATION_ERROR");
     }
 
     static void assertError(MockHttpServletResponse res, int status, String code) throws Exception {

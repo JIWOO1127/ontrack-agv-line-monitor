@@ -32,6 +32,14 @@ const stateText = computed(() => {
   if (e.state === 'UNKNOWN' && e.comm === 'NONE') return '받은 적 없음'
   return label(EQUIP_STATE_LABEL, e.state)
 })
+// 현재 값(T3-47): 항목 이름 그대로. null은 그 태그를 못 읽은 것("값 모름")
+const valueRows = computed(() =>
+  Object.entries(props.equipment.values || {}).map(([k, v]) => [
+    k,
+    v == null ? '값 모름' : String(v),
+    v == null,
+  ]),
+)
 // 최근 이벤트: 최신이 위, 20개까지
 const events = computed(() =>
   (props.equipment.recentEvents || [])
@@ -104,6 +112,22 @@ const events = computed(() =>
       </dl>
 
       <div class="ov-sec-title">
+        <span>현재 값</span>
+        <span v-if="equipment.valuesTs" class="ov-faint mono" style="font-weight: 400">{{
+          hms(equipment.valuesTs)
+        }}</span>
+      </div>
+      <div v-if="!valueRows.length" class="ov-empty" data-test="values-empty">
+        수신 대기 (설비 값을 받은 적 없음)
+      </div>
+      <div v-else class="vals">
+        <div v-for="[k, v, unknown] in valueRows" :key="k" class="val" data-test="value">
+          <span class="mono ov-muted">{{ k }}</span>
+          <span class="mono" :class="{ 'ov-faint': unknown }">{{ v }}</span>
+        </div>
+      </div>
+
+      <div class="ov-sec-title">
         <span
           >최근 이벤트 <span class="mono">{{ events.length }}</span></span
         >
@@ -134,6 +158,14 @@ const events = computed(() =>
 </template>
 
 <style scoped>
+.val {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 12px;
+  font-size: var(--fs-sm);
+  border-bottom: 1px solid var(--line);
+}
 .title {
   display: flex;
   flex-direction: column;

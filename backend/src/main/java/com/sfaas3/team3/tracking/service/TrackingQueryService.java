@@ -27,22 +27,25 @@ import java.util.Set;
 public class TrackingQueryService {
 
     private final TrackingService tracking;
-    private final MasterData masterData;
 
     public TrackingQueryService(TrackingService tracking) {
         this.tracking = tracking;
-        this.masterData = tracking.masterData();
+    }
+
+    /** 매번 지금 기준정보를 본다(기준정보 반영 뒤 목록이 바로 바뀐다, T3-24). 한 응답 안에서는 한 번만 꺼내 쓴다 */
+    private MasterData masterData() {
+        return tracking.masterData();
     }
 
     // ---- 설비 ----
 
     /** 기준정보 설비 전부, 설비 ID 순 */
     public List<EquipmentResponse> equipments() {
-        return masterData.equipIds().stream().sorted().map(this::toEquipment).toList();
+        return masterData().equipIds().stream().sorted().map(this::toEquipment).toList();
     }
 
     public EquipmentResponse equipment(String equipId) {
-        if (!masterData.equipIds().contains(equipId)) {
+        if (!masterData().equipIds().contains(equipId)) {
             throw notFound("설비를 찾을 수 없습니다.");
         }
         return toEquipment(equipId);
@@ -61,15 +64,16 @@ public class TrackingQueryService {
 
     /** 기준정보 구역 전부, 라우팅 순서(IN, M1~M5, BF). 라우팅에 없는 구역은 뒤에 ID 순 */
     public List<ZoneResponse> zones() {
+        MasterData md = masterData();
         Set<String> ordered = new LinkedHashSet<>();
-        masterData.steps().stream().map(StepDef::stepId).filter(masterData.zoneIds()::contains).forEach(ordered::add);
-        masterData.zoneIds().stream().sorted().forEach(ordered::add); // 이미 있으면 Set이 무시한다
+        md.steps().stream().map(StepDef::stepId).filter(md.zoneIds()::contains).forEach(ordered::add);
+        md.zoneIds().stream().sorted().forEach(ordered::add); // 이미 있으면 Set이 무시한다
         return ordered.stream().map(this::toZone).toList();
     }
 
     /** 구역 1개. REST에는 없고 /topic/zones 메시지에 쓴다 */
     public ZoneResponse zone(String zoneId) {
-        if (!masterData.zoneIds().contains(zoneId)) {
+        if (!masterData().zoneIds().contains(zoneId)) {
             throw notFound("구역을 찾을 수 없습니다.");
         }
         return toZone(zoneId);
@@ -98,11 +102,11 @@ public class TrackingQueryService {
 
     /** 기준정보 AGV 전부, AGV ID 순 */
     public List<AgvResponse> agvs() {
-        return masterData.agvIds().stream().sorted().map(this::toAgv).toList();
+        return masterData().agvIds().stream().sorted().map(this::toAgv).toList();
     }
 
     public AgvResponse agv(String agvId) {
-        if (!masterData.agvIds().contains(agvId)) {
+        if (!masterData().agvIds().contains(agvId)) {
             throw notFound("AGV를 찾을 수 없습니다.");
         }
         return toAgv(agvId);

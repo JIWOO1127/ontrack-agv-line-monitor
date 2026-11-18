@@ -49,6 +49,13 @@ public class MasterDataAlertProvider {
         this.inverterEquipIds = Set.copyOf(inverterEquipIds);
     }
 
+    /**
+     * 지금 버전 하나에 고정한 읽기. settings()와 master()를 같은 버전에서 읽을 때 쓴다(기준정보 반영 뒤 재적재, T3-24).
+     */
+    public MasterDataAlertProvider snapshot() {
+        return new MasterDataAlertProvider(query.snapshot(), clearHold, inverterEquipIds);
+    }
+
     public AlertSettings settings() {
         Map<String, Object> values = new HashMap<>();
         for (Map<String, Object> row : query.rows("settings")) {

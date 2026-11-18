@@ -45,12 +45,21 @@ describe('AppHeader', () => {
     expect(wrapper.find('[data-test="nav-admin"]').text()).toBe('관리')
   })
 
-  it('실시간 연결 상태를 보여 준다', async () => {
+  it('공장 이름·역할 배지·시각(HH:MM:SS)', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.get('[data-test="site"]').text()).toContain('PV5')
+    expect(wrapper.get('.user .role').text()).toBe(useSessionStore().role)
+    expect(wrapper.get('[data-test="clock"]').text()).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+  })
+
+  it('연결이 열리면 AGV·설비 수신 상태를 따로, 닫히면 연결 상태 하나', async () => {
     const { wrapper } = await setup()
     const plant = usePlantStore()
     plant.realtimeStatus = 'fake'
     await flushPromises()
-    expect(wrapper.find('[data-test="conn"]').text()).toBe('가짜 데이터 수신 중')
+    expect(wrapper.find('[data-test="conn"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="feed-agv"]').text()).toContain('AGV')
+    expect(wrapper.get('[data-test="feed-eq"]').text()).toContain('설비')
     plant.realtimeStatus = 'closed'
     await flushPromises()
     expect(wrapper.find('[data-test="conn"]').classes()).toContain('is-critical')

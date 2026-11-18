@@ -157,6 +157,8 @@ function mapEquipEvent(e) {
   }
 }
 
+const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v)
+
 export function mapEquipment(s) {
   if (!s) return null
   const alarm =
@@ -175,6 +177,9 @@ export function mapEquipment(s) {
     stateSince: toMs(pick(s, 'state_since', 'stateSince')),
     utilization: num(s.utilization),
     recentEvents: events,
+    // T3-47: 마지막 설비 값(equip/{id}/data). 객체만 받고 값이 null이면 그 태그를 못 읽은 것. 받은 적 없으면 null
+    values: isPlainObject(s.values) ? s.values : null,
+    valuesTs: toMs(pick(s, 'values_ts', 'valuesTs')),
     updatedAt:
       toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
       Date.now(),

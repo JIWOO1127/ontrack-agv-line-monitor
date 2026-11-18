@@ -137,12 +137,12 @@ class NodeMessagesTest(unittest.TestCase):
         node.tick(0.1)
         node.on_message(ORDER_TOPIC, cargo_order("T-8"))
         topic = "uagv/v2/ontrack/AGV-B01/instantActions"
-        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionType": "stopPause"}]})))[0]
+        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionId": "pause", "actionType": "startPause"}]})))[0]
         self.assertTrue(s["paused"])
-        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionType": "startPause"}]})))[0]
+        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionId": "resume", "actionType": "stopPause"}]})))[0]
         self.assertFalse(s["paused"])
-        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionType": "cancelOrder"}]})))[0]
-        self.assertEqual("", s["orderId"])
+        s = states_of(node.on_message(topic, json.dumps({"actions": [{"actionId": "cancel", "actionType": "cancelOrder"}]})))[0]
+        self.assertEqual("T-8", s["orderId"])
 
 
 class WorkingSignalTest(unittest.TestCase):

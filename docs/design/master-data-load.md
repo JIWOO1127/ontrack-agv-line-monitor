@@ -1,9 +1,9 @@
 # 기준정보 시작 검사·DB 적재 (M7)
 
-- 상태: **코드 구현 + 스키마는 제안** — `master_data_row` 테이블은 사람 리뷰 후 반영한다 (AGENTS.md §6, §10). 반영 전에는 검사만 켜져 있고 DB 적재는 꺼져 있다.
+- 상태: **코드 구현 + 스키마는 제안** — DB 저장은 T3-24부터 `master_data_version`(버전 스냅샷, `master-data-version-schema.sql`)이다. 표는 사람 리뷰 후 반영한다 (AGENTS.md §6, §10). 반영 전에는 메모리 모드(`MASTER_DATA_LOAD_TO_DB=false`)로 뜬다. 예전 `master_data_row` 적재는 없앴다(10장).
 - 근거: 기능 명세서 v2 C04("없거나 틀리면 시스템을 시작하지 않음")·C05, `docs/design/interface.md`, `tools/master-data/`(변환기·참조 시험), 기준정보 JSON `docs/design/master-data/*.json`
 - 조회(`GET /api/master-data/{sheet}`, M8용 `MasterDataProvider`): 9장
-- 범위 밖(별도 작업): C04 엑셀 업로드, 3D 화면 변경
+- C04 Excel 검증·반영: `docs/api/master-data-admin.md` 3.5 (T3-24). 3D 화면 변경은 범위 밖
 - 코드: `backend/src/main/java/com/sfaas3/team3/masterdata/`
 
 ## 1. 시작할 때 하는 일
@@ -11,12 +11,14 @@
 ```text
 MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모든 ApplicationRunner보다 먼저)
   ├ enabled=false → 폴더를 보지 않고 빈 기준정보 (WARN 로그). 조회 API는 빈 rows, M8은 시작 실패 (9장 Q6)
-  └ MasterDataStartupService.run(dir, loadToDb) → 검사를 통과한 MasterDataSet
+  ├ load-to-db=true → master_data_version이 비었나?
+  │     ├ 비었음 → MasterDataStartupService.run(dir)(아래 1~3) → FILE 버전 1로 INSERT (4장)
+  │     └ 버전 있음 → JSON 폴더를 읽지 않고 DB 최신 버전 (재시작해도 마지막 반영 유지)
+  │   → 조회·반영 저장소: JdbcMasterDataVersionStore
+  └ load-to-db=false → MasterDataStartupService.run(dir) → InMemoryMasterDataVersionStore(버전 1, 재시작하면 JSON)
       1. MasterDataFileReader   필수 파일 16개를 모두 읽고 파일 형식 검사
       2. MasterDataValidator    시트별 키 → 시트 사이 참조·값 검사 (오류를 모두 모음)
       3. 오류가 1건이라도 있으면 → 오류마다 ERROR 로그 1줄 → MasterDataInvalidException → 앱 시작 실패 (DB는 건드리지 않음)
-      4. load-to-db=true 이면 MasterDataLoadService.load() — 별도 빈이라 @Transactional 프록시를 거친다, 한 트랜잭션 (4장)
-  → 조회 저장소: load-to-db=true면 JdbcMasterDataStore(DB), false면 CheckedMasterDataReader(검사한 JSON을 메모리에)
 ```
 
 예전에는 `MasterDataStartupRunner`(ApplicationRunner)였다. 빈 생성 시점으로 옮긴 이유: M8(T3-8의 `TrackingConfig`)은 빈을 만들 때
@@ -90,18 +92,21 @@ MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모�
 
 `N행`은 JSON `rows` 안의 순서(1부터)다. 변환기가 빈 줄을 건너뛰므로 엑셀 행 번호와 다를 수 있다(빈 줄이 없으면 엑셀 행 = N + 1).
 
-## 4. DB 적재
+## 4. DB 적재 (T3-24부터 버전 스냅샷)
 
-**저장 구조 (제안)**: `docs/design/master-data-schema.sql` — 테이블 `master_data_row` 1개. 행마다 `sheet_file`, `sheet_name`, `row_key`, `row_no`, `data jsonb`(행 전체), `loaded_at`. 대리키 `id` + 자연키 `UNIQUE (sheet_file, row_key)`, `UNIQUE (sheet_file, row_no)`.
+**저장 구조 (제안)**: `docs/design/master-data-version-schema.sql` — 테이블 `master_data_version`. 버전 하나 = 16개 시트 스냅샷 한 행(`data jsonb`), `version`(PK), `applied_at`, `applied_by`(users FK), `source`(`FILE`/`IMPORT`/`EDIT`), `file_sha256`. 구현: `JdbcMasterDataVersionStore`.
 
-**적재 정책** (`MasterDataLoadService.load`, `@Transactional` 한 번):
+**시작 정책** (`MasterDataConfig.masterDataReader`, `MASTER_DATA_LOAD_TO_DB=true`):
 
-1. DB의 행을 모두 읽어 JSON과 비교한다.
-2. 같은 키·같은 값·같은 순서 → 그대로 둔다. DB에 없는 키 → 넣을 목록.
-3. 같은 키인데 값이나 순서가 다르거나 DB에만 있는 키가 있으면 → **아무것도 쓰지 않고** `MasterDataConflictException`으로 시작 실패. 덮어쓰기·삭제 정책이 정해지지 않았기 때문이다(D2).
-4. 넣을 행을 시트 순서대로 `INSERT ... ON CONFLICT (sheet_file, row_key) DO NOTHING`으로 넣는다. 중간에 실패하면 이번 실행에서 넣은 행은 모두 롤백되고 시작이 실패한다.
+1. `master_data_version`이 **비었을 때만** JSON 폴더를 검사(3장)해 `FILE` 버전 1로 넣는다(`ON CONFLICT (version) DO NOTHING`이라 서버 두 대가 같이 시작해도 하나).
+2. 버전이 이미 있으면 **JSON 폴더를 읽지 않고** DB 최신 버전을 쓴다. Excel 반영(C04)이 재시작 뒤에도 유지된다. 원본은 DB다(D2 제안).
+3. 표를 읽을 수 없으면(변경안 미반영) 이유를 적고 시작을 멈춘다.
 
-결과: 같은 JSON으로 몇 번 다시 시작해도 행 수·키·`id`가 같다(일회용 DB 시험으로 확인, 7장).
+**반영 정책** (`MasterDataImportService.apply`, `@Transactional` 한 번): 파일 검사 → 현재 버전 ≠ `If-Match`면 409 → 지금 내용과 같으면 새 버전 없음(`changed:false`) → `INSERT ... WHERE max(version) = If-Match ... ON CONFLICT (version) DO NOTHING`(0행이면 409) → 커밋 뒤 `/topic/master-data` 알림. 같은 버전으로 동시에 와도 PRIMARY KEY에서 하나만 남는다.
+
+**조회**: REST·M8·내보내기 모두 최신 버전 하나를 읽는다. 버전 행은 바꾸지 않으므로 마지막 스냅샷을 (version, applied_at)으로 캐시하고, 조회마다 최신 버전 머리만 확인한다. 내보내기는 16개 시트를 한 버전에서 읽는다(`MasterDataReader.snapshot()`).
+
+확인: `MasterDataVersionPostgresIntegrationTest`(일회용 PostgreSQL: 최초 적재, 재시작 유지, 동시 반영, 잘못된 If-Match, 같은 내용, 검증 실패·롤백, 조회·내보내기, 커밋 후 알림), `MasterDataDbModeApiTest`(전체 앱 DB 모드, Testcontainers).
 
 ## 5. 파일 위치와 설정
 
@@ -109,7 +114,7 @@ MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모�
 |---|---|---|---|
 | `ontrack.master-data.enabled` | `MASTER_DATA_ENABLED` | `true` | 끄면 검사·적재를 건너뛰고 WARN 로그만 남긴다. 기준정보가 빈 상태로 뜬다(조회 API는 빈 `rows`, M8은 시작 실패, 9장 Q6) |
 | `ontrack.master-data.dir` | `MASTER_DATA_DIR` | `../docs/design/master-data` | JSON 폴더. **상대 경로는 프로세스 작업 폴더 기준** |
-| `ontrack.master-data.load-to-db` | `MASTER_DATA_LOAD_TO_DB` | `false` | `master_data_row` 테이블 반영 전에는 false |
+| `ontrack.master-data.load-to-db` | `MASTER_DATA_LOAD_TO_DB` | `false` | `master_data_version` 표 반영 전에는 false(메모리, 재시작하면 JSON으로 돌아감) |
 
 | 실행 방법 | 작업 폴더 | 필요한 설정 |
 |---|---|---|
@@ -127,21 +132,21 @@ MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모�
       - ./docs/design/master-data:/app/master-data:ro
 ```
 
-`compose.test.yml`의 `it` 서비스로 이 통합 시험을 돌리려면 `./docs/design:/workspace/docs/design:ro` 마운트와 `--tests` 목록에 `*MasterDataPostgresIntegrationTest`를 더한다(7장의 명령은 파일을 고치지 않고 `-v`로 같은 일을 한다).
+`compose.test.yml`의 `it` 서비스로 이 통합 시험을 돌리려면 `./docs/design:/workspace/docs/design:ro` 마운트와 `--tests` 목록에 `*MasterDataVersionPostgresIntegrationTest`를 더한다(7장의 명령은 파일을 고치지 않고 `-v`로 같은 일을 한다).
 
 ## 6. 반영 전 선행 작업 (사람)
 
 1. **스키마 반영 방법 결정·반영:** ADR-0007은 Flyway를 채택했지만 `build.gradle`에 Flyway 의존성이 없고 `db/migration/` 폴더도 없다(users도 아직 변경안). Flyway를 넣을지, users처럼 SQL을 손으로 적용할지 정한 뒤 `master-data-schema.sql`을 반영한다.
 2. **Docker 마운트:** 5장의 compose 변경안을 반영한다. 반영 전 Docker 실행은 `MASTER_DATA_DIR`·마운트를 직접 주거나 `MASTER_DATA_ENABLED=false`로 띄운다.
-3. **적재 켜기:** 테이블이 있는 환경에서만 `MASTER_DATA_LOAD_TO_DB=true`.
+3. **적재 켜기:** `master_data_version` 표가 있는 환경에서만 `MASTER_DATA_LOAD_TO_DB=true`. 기존 환경 전환은 10장.
 4. **D1~D7 결정**(아래).
 
 ## 7. 결정 필요
 
 | # | 항목 | 지금 동작 | 선택지 |
 |---|---|---|---|
-| D1 | 저장 구조 | 한 테이블 + `jsonb` 행(제안) | 그대로 / 시트별 정규 테이블(GET API·M8 조회 형태가 정해진 뒤) |
-| D2 | **DB 값이 JSON과 다를 때** | 쓰지 않고 시작 실패 | JSON으로 덮어쓰기(삭제 포함) / 시작 실패 유지 / 버전 테이블로 새 판 적재. C04 업로드가 DB를 바꾸면 "원본이 JSON인가 DB인가"도 같이 정한다 |
+| D1 | 저장 구조 | (T3-24 제안) 버전마다 16개 시트 스냅샷 `jsonb` 한 행 | 그대로 / 시트별 정규 테이블. 표 리뷰 때 확정 |
+| D2 | **DB 값이 JSON과 다를 때** | (T3-24 제안) **원본은 DB**. 표가 비었을 때만 JSON을 버전 1로, 그 뒤로는 DB 최신 | 표 리뷰 때 확정. JSON을 다시 원본으로 쓰려면 Excel 업로드로 반영한다 |
 | D3 | 제안 키 7개(2장 **제안**) | 제안 키로 중복 검사 | 확정 / 시트에 ID 열 추가(간선 `edge_id`는 VDA `edgeId`에도 필요) |
 | D4 | Docker에서 파일 공급 | 마운트 변경안 | 마운트 / 빌드 때 이미지에 복사(빌드 범위·`build.gradle` 변경 필요) |
 | D5 | 운영 기준 키 | 한글 `item`으로 찾음 | `key` 열 추가 |
@@ -158,9 +163,9 @@ cd backend && ./gradlew test --tests 'com.sfaas3.team3.masterdata.*'
 docker compose -f compose.test.yml run --rm --no-deps -e T3_IT_DB_URL= \
   -v "$PWD/docs/design:/workspace/docs/design:ro" it sh -c "./gradlew --no-daemon test --tests 'com.sfaas3.team3.masterdata.*'"
 
-# 일회용 PostgreSQL 17(tmpfs) 통합 시험: 첫 적재·재시작·두 번째 시트 실패 롤백·충돌
+# 일회용 PostgreSQL 17(tmpfs) 통합 시험: 버전 1 적재·재시작 유지·동시 반영·롤백 (T3-24)
 docker compose -f compose.test.yml run --rm \
-  -v "$PWD/docs/design:/workspace/docs/design:ro" it sh -c "./gradlew --no-daemon test --rerun --tests '*MasterDataPostgresIntegrationTest'"
+  -v "$PWD/docs/design:/workspace/docs/design:ro" it sh -c "./gradlew --no-daemon test --rerun --tests '*MasterDataVersionPostgresIntegrationTest'"
 ```
 
 ## 9. 조회: REST와 M8 (C05)
@@ -245,3 +250,16 @@ TrackingService trackingService(MasterDataProvider masterDataProvider, /* … */
 | Q8 | 운영 기준 키 | 한글 item `통신 끊김 판정 시간`으로 찾음(7장 D5) | 시트에서 이름을 바꾸면 M8 시작 실패 | 시트 담당 |
 | Q9 | **3D 좌표** | 시트 값 그대로 전달. 해석은 화면 몫 | 목업(`layout.js`)과 시트 좌표가 다르다: M1 시트 `y=16.4, h=10` / 목업 `y=1.4, d=14.3`. 공장 크기(목업 125×62), 구역 높이(`zone_type`별), 구역 안 설비 배치(목업 `slot`)는 시트에 없다. 충전 구역 ID도 시트 `CH-A`·`CH-B`, 목업 `CHA`·`CHB` | T3-12(성재원)·화면 설계서 3.1 |
 | Q10 | 간선 ID | 없음(`from_node`, `to_node`) | VDA 5050 `edgeId`(계약 3.9) | 7장 D3 |
+
+## 10. `master_data_row` → `master_data_version` 전환 (T3-24)
+
+**결정(제안):** DB 모드의 기준정보는 `master_data_version` 하나만 읽고 쓴다. `master_data_row`는 앱이 더 이상 읽지도 쓰지도 않는다. 두 표가 동시에 "최신"이 되는 일을 막으려고 적재 코드(`JdbcMasterDataStore`, `MasterDataLoadService`, `MasterDataStore` 등)와 그 시험을 지웠다.
+
+**근거:** `master_data_row`는 Flyway에 들어간 적이 없는 변경안이다(V1~V5에 없음). 쓰던 환경이 있어도 내용은 JSON 폴더를 그대로 넣은 것이고, 값이 다르면 시작을 멈췄으므로(옛 4장 정책) 마지막으로 성공한 시작의 JSON과 같다. 따라서 그 JSON으로 버전 1을 만들면 같은 데이터다. `master_data_row`에서 옮기는 코드는 만들지 않는다.
+
+**기존 환경 전환 순서 (사람):**
+
+1. 서버를 멈춘다. `master_data_version` 변경안을 반영한다.
+2. 지금 JSON 폴더가 `master_data_row`를 만든 그 JSON인지 확인한다(다르면 원하는 쪽 JSON을 둔다. 버전 1은 이 폴더로 만들어진다).
+3. `MASTER_DATA_LOAD_TO_DB=true`로 시작 → 로그 "기준정보 DB가 비어 있어 시작 JSON을 버전 1(FILE)로 넣었다" 확인.
+4. 확인되면 `master_data_row`를 지운다(`DROP TABLE master_data_row`, 사람이 실행). 남겨 둬도 앱은 읽지 않지만 혼동을 막으려고 지우기를 권한다. `master-data-schema.sql` 변경안은 철회한다.

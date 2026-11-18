@@ -52,7 +52,10 @@ export function withRouteSteps(vehicle, layout) {
 export function withEquipmentZone(equipment, layout) {
   if (!equipment || equipment.zoneId) return equipment
   const unit = (layout?.EQUIPMENT_UNITS || []).find((u) => u.id === equipment.equipId)
-  return unit ? { ...equipment, zoneId: unit.zoneId } : equipment
+  if (unit) return { ...equipment, zoneId: unit.zoneId }
+  // 3D 설비 단위가 아닌 실물 설비(PLC·인버터): 기준정보 구역 그대로 (여러 구역이면 'Q1~Q3')
+  const dev = (layout?.OTHER_DEVICES || []).find((d) => d.id === equipment.equipId)
+  return dev?.zoneId ? { ...equipment, zoneId: dev.zoneId } : equipment
 }
 
 // AGV 위치가 없으면(받은 적 없음) 앞의 값 → 홈 스테이션 → 원점

@@ -65,12 +65,13 @@ public class TrackingService {
      */
     public static final Duration DUPLICATE_TTL = Duration.ofMinutes(10);
 
-    private final MasterData masterData;
+    /**
+     * 지금 쓰는 기준정보와 그것으로 만든 검사기·통신 끊김 시간. 기준정보 반영(T3-24) 때 reloadMasterData가 통째로 바꾼다.
+     * 통신 끊김 시간은 운영 기준 값이라 코드에 숫자를 두지 않는다 (decision D-032)
+     */
+    private volatile Active active;
     private final Clock clock;
-    /** 이 시간 동안 status·state가 안 오면 통신 끊김. 운영 기준 값이라 코드에 숫자를 두지 않는다 (decision D-032) */
-    private final Duration commLostAfter;
     private final MessageParser parser = new MessageParser();
-    private final MessageValidator validator;
     private final DuplicateFilter duplicates;
     private final VehicleTracker vehicles;
     private final EquipmentTracker equipments;
@@ -107,10 +108,8 @@ public class TrackingService {
      */
     public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
                            List<TrackingListener> listeners, CurrentStateStore store, DuplicateFilter duplicates) {
-        this.masterData = masterData;
+        this.active = new Active(masterData);
         this.clock = clock;
-        this.commLostAfter = masterData.commLostAfter();
-        this.validator = new MessageValidator(masterData);
         this.duplicates = duplicates;
         this.vehicles = new VehicleTracker(masterData, store);
         this.equipments = new EquipmentTracker(store);
@@ -130,7 +129,7 @@ public class TrackingService {
     public synchronized HandleResult handle(String topic, String payload) {
         try {
             IncomingMessage message = parser.parse(topic, payload);
-            Instant ts = validator.validate(message);
+            Instant ts = active.validator().validate(message);
             Instant receivedAt = clock.instant();
             clockSkews.put(sourceOf(message), Duration.between(ts, receivedAt)); // 미래 시각 거부 전에 기록
             rejectIfFuture(ts, receivedAt);
@@ -163,7 +162,7 @@ public class TrackingService {
     @Transactional
     public synchronized void checkCommLost() {
         Instant now = clock.instant();
-        Instant silentSince = now.minus(commLostAfter);
+        Instant silentSince = now.minus(active.commLostAfter());
         for (EquipmentEvent event : equipments.checkCommLost(silentSince, now)) {
             repository.saveEquipment(equipments.find(event.equipId()).orElseThrow(), event);
             notifyChange(TrackingChange.Kind.EQUIPMENT, event.equipId());
@@ -326,7 +325,24 @@ public class TrackingService {
 
     /** 검사·판정에 쓰는 기준정보. 조회 API가 기준정보 전체 목록을 만들 때 쓴다 */
     public MasterData masterData() {
-        return masterData;
+        return active.masterData();
+    }
+
+    /**
+     * 기준정보 반영(T3-24) 뒤 새 기준정보로 바꾼다. 메시지 처리(handle)·통신 끊김 판정과 같은 잠금이라 처리 하나는
+     * 옛 것이나 새 것 하나만 본다. 다음 메시지부터 새 기준정보로 검사·반영한다(새 설비·AGV·사양을 받는다).
+     * 현재 상태(차량·설비·AGV·task)는 그대로 둔다: 기준정보에서 빠진 ID의 상태도 지우지 않는다(조회 목록에서만 빠진다).
+     */
+    public synchronized void reloadMasterData(MasterData next) {
+        this.active = new Active(next);
+        vehicles.useMasterData(next);
+    }
+
+    /** 기준정보 하나와 그것으로 만든 것들. 함께 바뀌어야 하므로 한 객체로 묶는다 */
+    private record Active(MasterData masterData, Duration commLostAfter, MessageValidator validator) {
+        Active(MasterData masterData) {
+            this(masterData, masterData.commLostAfter(), new MessageValidator(masterData));
+        }
     }
 
     /** 받은 차량 전부 (순서 없음) */

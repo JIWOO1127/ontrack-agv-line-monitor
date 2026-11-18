@@ -1,6 +1,6 @@
 <script setup>
 // 이력 화면 (/history, 화면 설계서 §4). 텍스트 중심, 행을 누르면 오른쪽에 상세.
-// 탭: 경보·권고 / 차량 / 설비 / AGV 이벤트(준비 중) / 감사 로그(ADMIN, 준비 중). 지금 탭은 주소 ?tab= 에 남긴다.
+// 탭: 경보·권고 / 차량 / 운송 작업 / 설비 / AGV 이벤트(준비 중) / 감사 로그(ADMIN, 준비 중). 지금 탭은 주소 ?tab= 에 남긴다.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
@@ -11,6 +11,7 @@ import { historySummary } from '@/domain/historyExport'
 import AlertHistoryTab from '@/components/history/AlertHistoryTab.vue'
 import VehicleHistoryTab from '@/components/history/VehicleHistoryTab.vue'
 import EquipEventTab from '@/components/history/EquipEventTab.vue'
+import TaskHistoryTab from '@/components/history/TaskHistoryTab.vue'
 import '@/components/plans/plans.css'
 import '@/components/history/history.css'
 
@@ -21,6 +22,7 @@ const router = useRouter()
 const TABS = [
   { id: 'alerts', label: '경보·권고' },
   { id: 'vehicles', label: '차량' },
+  { id: 'tasks', label: '운송 작업' },
   { id: 'equipments', label: '설비' },
   { id: 'agvs', label: 'AGV 이벤트' },
   { id: 'audit', label: '감사 로그', action: 'auditLog' },
@@ -110,6 +112,7 @@ onMounted(async () => {
 
     <AlertHistoryTab v-if="current === 'alerts'" />
     <VehicleHistoryTab v-else-if="current === 'vehicles'" />
+    <TaskHistoryTab v-else-if="current === 'tasks'" />
     <EquipEventTab v-else-if="current === 'equipments'" />
     <section v-else class="pv-card" data-test="not-ready">
       <p class="hs-ready">

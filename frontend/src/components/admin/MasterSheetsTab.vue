@@ -106,7 +106,7 @@ async function doImport() {
       {{ message }}
     </p>
 
-    <MasterPreview :sheets="sheets" />
+    <MasterPreview :sheets="sheets" @applied="(r) => emit('applied', r)" />
 
     <section class="pv-card" aria-label="Excel">
       <header class="pv-card-head">

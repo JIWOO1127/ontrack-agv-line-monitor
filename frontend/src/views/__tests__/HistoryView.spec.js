@@ -10,6 +10,21 @@ const plantApi = vi.hoisted(() => ({
   fetchVehicles: vi.fn(),
   fetchVehicle: vi.fn(),
   fetchEquipments: vi.fn(),
+  fetchTasks: vi.fn(async () => [
+    {
+      taskId: 'T-9',
+      type: 'BODY_TRANSFER',
+      status: 'BLOCKED',
+      blockCause: '목적 셀 고장',
+      bodyNo: 'PV5-261116-0001',
+      fromStation: 'ST-BF-OUT',
+      toStation: 'ST-S2-N',
+      agvId: 'AGV-B01',
+      leg: 1,
+      updatedAt: 1,
+      assignment: { agvId: 'AGV-B01', prevAgvId: 'AGV-B03', reason: 'REASSIGN_AGV_LOST' },
+    },
+  ]),
 }))
 vi.mock('@/api/plant', () => plantApi)
 const master = vi.hoisted(() => ({ fetchMasterSheets: vi.fn() }))
@@ -229,5 +244,17 @@ describe('HistoryView 후속 (T3-49)', () => {
     plantApi.fetchVehicles.mockResolvedValue([])
     const v = await mountAt('/history?tab=vehicles')
     expect(v.w.get('[data-test="csv"]').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('HistoryView 운송 작업 탭 (T3-51)', () => {
+  it('task 목록: 막힘 이유·재배정·요약', async () => {
+    const { w } = await mountAt('/history?tab=tasks')
+    expect(w.get('[data-test="tab-tasks"]').classes()).toContain('is-active')
+    const row = w.get('[data-test="task-row"]')
+    expect(row.text()).toContain('T-9')
+    expect(row.get('[data-test="task-block"]').text()).toBe('목적 셀 고장')
+    expect(row.get('[data-test="task-assign"]').text()).toContain('AGV-B03 → AGV-B01')
+    expect(w.get('[data-test="task-sum"]').text()).toContain('막힘 1')
   })
 })

@@ -2,7 +2,7 @@
 // 왼쪽 서랍 "설비" 탭 (목업 FE-EQP-01): 메인 라인 / 셀 / 검사·출고로 나눠 구역별 설비 상태와 지금 있는 차량.
 // 구역 이름을 누르면 구역 카드, 설비를 누르면 설비 카드. 계산은 summary.equipmentGroups. 키트 재고는 이번 주 제외.
 import { computed } from 'vue'
-import { EQUIP_STATE_LABEL, label, stateClass } from './format'
+import { EQUIP_STATE_LABEL, hms, label, stateClass } from './format'
 import { equipmentGroups } from './summary'
 
 const props = defineProps({
@@ -26,6 +26,21 @@ const unitText = (u) => {
     <div class="ov-sec-title">
       <span>{{ g.label }}</span>
     </div>
+    <button
+      v-for="d in g.devices || []"
+      :key="d.id"
+      type="button"
+      class="unit device"
+      data-test="device-row"
+      @click="emit('select', 'equipment', d.id)"
+    >
+      <span class="mono">{{ d.id }}</span>
+      <span class="ov-muted uname">{{ d.name }}</span>
+      <span class="mono ov-faint rx" title="마지막 수신">{{
+        d.updatedAt != null && d.comm !== 'NONE' ? hms(d.updatedAt) : ''
+      }}</span>
+      <b :class="stateClass(d.state)">{{ unitText(d) }}</b>
+    </button>
     <div v-for="z in g.zones" :key="z.zoneId" class="zone" data-test="equip-zone">
       <button type="button" class="zone-head" @click="emit('select', 'zone', z.zoneId)">
         <b class="mono">{{ z.zoneId }}</b>
@@ -75,6 +90,11 @@ const unitText = (u) => {
   grid-template-columns: 72px 1fr auto;
   min-height: 26px;
   padding: 2px 12px 2px 28px;
+}
+.device {
+  grid-template-columns: 72px 1fr auto auto;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--line);
 }
 .zone-head:hover,
 .unit:hover {

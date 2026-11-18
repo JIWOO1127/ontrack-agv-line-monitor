@@ -1,5 +1,6 @@
 package com.sfaas3.team3.masterdata.service;
 
+import com.sfaas3.team3.masterdata.domain.MasterDataColumns;
 import com.sfaas3.team3.masterdata.domain.MasterDataSheets;
 import com.sfaas3.team3.masterdata.domain.SheetSpec;
 import java.io.ByteArrayOutputStream;
@@ -19,33 +20,6 @@ public class MasterDataExportService {
     private static final String SPREADSHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static final String RELATIONSHIP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
-    /** JSON 객체 순서와 DB jsonb 키 순서에 기대지 않는 원본 기준정보 columns 계약. */
-    private static final Map<String, List<String>> COLUMNS = Map.ofEntries(
-            Map.entry("zones.json", List.of("zone_id", "zone_name", "zone_type", "line_group", "seq",
-                    "cycle_sec", "actor", "stop_cause", "x", "y", "w", "h", "source", "note")),
-            Map.entry("nodes.json", List.of("node_id", "x", "y", "kind", "network", "label", "station_id")),
-            Map.entry("edges.json", List.of("from_node", "to_node", "network", "length_m", "direction", "traffic_zone")),
-            Map.entry("stations.json", List.of("station_id", "station_name", "station_type", "zone_id", "agv_kind",
-                    "equip_id", "capacity", "x", "y", "note", "node_id")),
-            Map.entry("equipment.json", List.of("equip_id", "equip_name", "equip_type", "zone_id", "qty", "task",
-                    "material", "data_source", "signals", "protocol", "endpoint", "das", "basis", "tbd")),
-            Map.entry("tags.json", List.of("equip_id", "item", "address", "dtype", "unit", "mode", "period", "access", "tbd")),
-            Map.entry("agvs.json", List.of("agv_id", "agv_kind", "job", "home_station", "charge_zone", "battery_low_pct",
-                    "battery_full_pct", "speed_empty_mps", "speed_loaded_mps", "max_load_kg", "comm", "note")),
-            Map.entry("specs.json", List.of("spec_code", "spec_name", "ratio", "units_per_hour_at_29", "default_cell",
-                    "overflow_cell", "step_count", "note")),
-            Map.entry("routing.json", List.of("seq", "zone_id", "task_name", "has_start_time", "has_result", "applies_to", "note")),
-            Map.entry("kits.json", List.of("kit_code", "kit_name", "spec_code", "cells", "per_vehicle", "supply_route", "tbd")),
-            Map.entry("inventory_policy.json", List.of("zone_id", "kit_code", "init_stock", "max_stock", "reorder_point",
-                    "supply_qty", "reference")),
-            Map.entry("codes.json", List.of("code_group", "code", "code_name", "level_or_rule", "basis")),
-            Map.entry("settings.json", List.of("item", "value", "unit", "basis", "tbd")),
-            Map.entry("production_plan.json", List.of("plan_id", "seq", "spec", "qty", "planned_start", "priority", "note")),
-            Map.entry("routes.json", List.of("route_id", "from_station", "to_station", "purpose", "agv_kind", "length_m",
-                    "direction", "note")),
-            Map.entry("route_matrix.json", List.of("from_station", "to_station", "network", "length_m",
-                    "time_empty_s (1.2 m/s)", "time_loaded_s (1.0 m/s)", "node_path")));
-
     private final MasterDataQueryService queryService;
 
     public MasterDataExportService(MasterDataQueryService queryService) {
@@ -60,9 +34,10 @@ public class MasterDataExportService {
                 write(zip, "_rels/.rels", packageRelationships());
                 write(zip, "xl/workbook.xml", workbook());
                 write(zip, "xl/_rels/workbook.xml.rels", workbookRelationships());
+                MasterDataQueryService version = queryService.snapshot(); // 16개 시트를 같은 버전에서
                 for (int i = 0; i < MasterDataSheets.ALL.size(); i++) {
                     SheetSpec spec = MasterDataSheets.ALL.get(i);
-                    write(zip, "xl/worksheets/sheet" + (i + 1) + ".xml", worksheet(spec));
+                    write(zip, "xl/worksheets/sheet" + (i + 1) + ".xml", worksheet(spec, version));
                 }
             }
             return bytes.toByteArray();
@@ -71,9 +46,9 @@ public class MasterDataExportService {
         }
     }
 
-    private String worksheet(SheetSpec spec) {
+    private String worksheet(SheetSpec spec, MasterDataQueryService version) {
         List<String> columns = columns(spec);
-        List<Map<String, Object>> rows = queryService.rows(sheetKey(spec));
+        List<Map<String, Object>> rows = version.rows(sheetKey(spec));
         StringBuilder xml = new StringBuilder(4096);
         xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
                 .append("<worksheet xmlns=\"").append(SPREADSHEET_NS).append("\"><sheetData>");
@@ -173,11 +148,7 @@ public class MasterDataExportService {
     }
 
     private static List<String> columns(SheetSpec spec) {
-        List<String> columns = COLUMNS.get(spec.file());
-        if (columns == null) {
-            throw new IllegalStateException("Excel 열 계약이 없는 기준정보 시트: " + spec.file());
-        }
-        return columns;
+        return MasterDataColumns.of(spec);
     }
 
     private static String sheetKey(SheetSpec spec) {

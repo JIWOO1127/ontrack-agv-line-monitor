@@ -77,6 +77,7 @@ public class PahoMessagePublisher implements MessagePublisher, AutoCloseable {
         }
     }
 
+    @Override
     public boolean isConnected() {
         MqttClient c = client;
         return c != null && c.isConnected();

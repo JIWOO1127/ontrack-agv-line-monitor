@@ -36,6 +36,7 @@ class ApiRoutesTest {
 
         assertThat(routes).containsExactlyInAnyOrder(
                 "GET /api/health",
+                "GET /api/audit-logs",
                 "GET /api/auth/csrf",
                 "POST /api/auth/login",
                 "GET /api/auth/me",
@@ -47,6 +48,9 @@ class ApiRoutesTest {
                 "POST /api/users",
                 "PATCH /api/users/{employeeNo}",
                 "GET /api/master-data/export",
+                "GET /api/master-data/snapshot",
+                "POST /api/master-data/imports",
+                "DELETE /api/master-data/{sheet}/rows/{id}",
                 "GET /api/master-data/{sheet}");
     }
 

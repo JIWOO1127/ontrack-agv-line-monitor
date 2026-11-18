@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { COLORS, agvColor, grayOf } from './colors'
 import { startTrack, nextTrack, poseAt, hold } from './interpolate'
 import { makeLabel, disposeObject, setText, setClass } from './sceneUtil'
+import { specBodyGroup } from './specBodies'
 
 // 길이(L, 진행 방향) × 높이(H) × 폭(W), m.  PART = 부품 AGV, BODY = 차체 AGV
 export const AGV_SIZE = {
@@ -90,13 +91,26 @@ function buildCargo(kind, cargo, lost) {
       for (const sz of [-1, 1])
         part(g, 0.3, BODY_JIG, 0.3, sx * S.L * 0.3, deck, sz * S.W * 0.3, rackMat)
     }
-    const geo = vanGeometry(S.L * 0.92, S.W * 0.88)
-    const van = new THREE.Mesh(geo, mat)
-    van.position.y = deck + BODY_JIG
-    van.castShadow = true
-    van.receiveShadow = true
-    van.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edge))
-    g.add(van)
+    if (cargo.spec) {
+      // 검사로 가는 차체: 사양 모양 (T3-60)
+      const glass = new THREE.MeshStandardMaterial({ color: COLORS.bodyEdge, roughness: 0.4 })
+      const body = specBodyGroup(cargo.spec, S.L * 0.92, S.W * 0.88, {
+        body: mat,
+        edge,
+        glass,
+        frame: rackMat,
+      })
+      body.position.y = deck + BODY_JIG
+      g.add(body)
+    } else {
+      const geo = vanGeometry(S.L * 0.92, S.W * 0.88)
+      const van = new THREE.Mesh(geo, mat)
+      van.position.y = deck + BODY_JIG
+      van.castShadow = true
+      van.receiveShadow = true
+      van.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edge))
+      g.add(van)
+    }
     top = deck + BODY_JIG + 1.6
   } else {
     part(g, S.L * 0.7, 0.6, S.W * 0.7, 0, deck, 0, mat, edge)
@@ -206,7 +220,9 @@ export function updateAgvView(v, agv, ctx) {
   }
 
   // 운송물 (종류·색·통신 상태가 바뀔 때만 다시 만든다)
-  const key = ctx.cargo ? `${ctx.cargo.family}|${ctx.cargo.color}|${lost ? 'L' : ''}` : ''
+  const key = ctx.cargo
+    ? `${ctx.cargo.family}|${ctx.cargo.color}|${ctx.cargo.spec || ''}|${lost ? 'L' : ''}`
+    : ''
   if (key !== v.cargoKey) {
     if (v.cargo) {
       v.group.remove(v.cargo.group)
