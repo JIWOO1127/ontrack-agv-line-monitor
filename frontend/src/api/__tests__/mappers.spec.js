@@ -82,6 +82,19 @@ describe('mappers', () => {
     expect(mapEquipment({ equip_id: 'X', state: '이상한값' }).state).toBe('UNKNOWN')
   })
 
+  it('설비 values: 객체는 그대로(null은 값 모름), 받은 적 없으면 null, 시각은 ms', () => {
+    const e = mapEquipment({
+      equip_id: 'Q-CV1',
+      values: { output_hz: 40, run: true, trip: null },
+      values_ts: '2026-11-16T10:15:30.120+09:00',
+    })
+    expect(e.values).toEqual({ output_hz: 40, run: true, trip: null })
+    expect(e.valuesTs).toBe(Date.parse('2026-11-16T01:15:30.120Z'))
+    expect(mapEquipment({ equip_id: 'X', values: null }).values).toBeNull()
+    expect(mapEquipment({ equip_id: 'X' })).toMatchObject({ values: null, valuesTs: null })
+    expect(mapEquipment({ equip_id: 'X', values: [1, 2] }).values).toBeNull() // 객체만 받는다
+  })
+
   it('구역: fixture line-status → 버퍼 점유', () => {
     expect(mapZone(fixture('line-status.json'))).toMatchObject({
       zoneId: 'BF',

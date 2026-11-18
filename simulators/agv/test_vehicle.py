@@ -150,11 +150,13 @@ class VehicleTest(unittest.TestCase):
         self.assertTrue(v.driving)
         self.assertEqual(["T-15"], v.loads)
 
-    def test_cancel_drops_the_order(self):
+    def test_cancel_at_next_node_keeps_order_identity(self):
         self.v.accept_order("T-16", cargo_path())
         run(self.v, 3)
         self.v.cancel()
-        self.assertEqual("", self.v.order_id)
+        self.assertTrue(self.v.cancel_pending)
+        run(self.v, 100)
+        self.assertEqual("T-16", self.v.order_id)
         self.assertEqual(Phase.IDLE, self.v.phase)
 
 

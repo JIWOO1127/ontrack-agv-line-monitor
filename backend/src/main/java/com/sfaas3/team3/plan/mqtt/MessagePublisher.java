@@ -11,4 +11,12 @@ public interface MessagePublisher {
      * @throws PublishException 보내기 전 실패(NOT_SENT) 또는 PUBACK 시간 초과(UNCONFIRMED)
      */
     void publish(String topic, byte[] payload, int qos, boolean retained);
+
+    /**
+     * 지금 브로커에 연결되어 있는가. 기준정보 변경 알림(MasterDataChangedPublisher)이 재연결을 알아채 retained를 다시 보내는 데 쓴다.
+     * 연결 상태를 모르는 구현(시험용 가짜)은 true.
+     */
+    default boolean isConnected() {
+        return true;
+    }
 }

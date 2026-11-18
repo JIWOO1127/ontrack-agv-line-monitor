@@ -2,6 +2,8 @@
 // 키트 도킹 자리, 교통 통제 구역 표시. 위치·크기·흐름·통로는 모두 기준정보 배치(S = createSceneLayout(layout))에서 온다.
 // 색은 쓰지 않는다(흰 모형). 설비 상태 색은 구역마다 따로 둔 재질(zoneMats)을 FactoryScene이 바꾼다.
 // buildFactory(S) → THREE.Group. userData.zoneHits = 구역 클릭 판정 상자(userData.zoneId), userData.zoneMats = { zoneId: 재질 }
+// userData.conveyors = 구역별 슬랫 [{ zoneId, dir, obj, baseX }] (움직임은 conveyorMotion.js가 FactoryScene 루프에서 바꾼다)
+// userData.conveyorHits = 구역별 컨베이어 클릭 판정 상자(userData.conveyorZoneId), userData.conveyorSigns = 설비 상태 표지
 
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -9,6 +11,7 @@ import { COLORS } from './colors'
 import { makeLabel } from './sceneUtil'
 import { AGV_SIZE } from './agvMesh'
 import { BED_W, BED_H, JIG_H, unitLocalX } from './sceneLayout'
+import { ARROW_GAP, ARROW_LEN, ARROW_OPACITY, SLAT_GAP, conveyorDrivers } from './conveyorMotion'
 
 const LINE_Y = 0.012 // 바닥 선 높이 (바닥과 겹쳐 깜빡이지 않게 살짝 띄움)
 const FENCE_H = 1.4 // 셀 펜스 높이
@@ -256,23 +259,113 @@ function buildChargers(S, group, M) {
 
 // ---------- 메인·검사 라인: 연속 컨베이어 + 흐름 화살표 ----------
 
+// 컨베이어 받침 + 윗면 슬랫(가로줄). 슬랫은 구역마다 따로 만들어 구역 단위로 흐르고 멈출 수 있게 한다
 function buildLineBeds(S, group, M) {
+  const conveyors = []
+  const hits = []
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false })
   for (const run of S.runs) {
     const first = run.items[0]
     const last = run.items[run.items.length - 1]
     const x0 = Math.min(first.x, last.x)
     const x1 = Math.max(first.x + first.w, last.x + last.w)
     const len = x1 - x0
-    const c = S.toWorld((x0 + x1) / 2, run.cy)
+    const cx = (x0 + x1) / 2
+    const c = S.toWorld(cx, run.cy)
     const bed = box(group, M, len, BED_H, BED_W, c.x, 0, c.z)
-    // 슬랫 컨베이어 느낌: 윗면 가로줄
-    const p = []
-    for (let x = -len / 2 + 1; x < len / 2; x += 1)
-      p.push(x, BED_H / 2 + 0.005, -BED_W / 2, x, BED_H / 2 + 0.005, BED_W / 2)
-    const slats = new THREE.BufferGeometry()
-    slats.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
-    bed.add(new THREE.LineSegments(slats, M.edge))
+    const dir = last.x >= first.x ? 1 : -1 // 흐름 순서대로 (서 → 동이면 +1)
+    for (const e of run.items) {
+      // 구역 서쪽 끝부터 간격마다. 0 ≤ 이동 < 간격이라 슬랫이 구역 밖으로 나가지 않는다
+      const n = Math.floor(e.w / SLAT_GAP)
+      if (n < 1) continue
+      const y = BED_H / 2 + 0.008 // 윗면 판보다 살짝 위
+      const p = []
+      for (let k = 0; k < n; k++) p.push(k * SLAT_GAP, y, -BED_W / 2, k * SLAT_GAP, y, BED_W / 2)
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
+      const slats = new THREE.LineSegments(geo, M.edge)
+      slats.name = `slats-${e.id}`
+      const baseX = e.x - cx
+      slats.position.x = baseX
+      bed.add(slats)
+      // 구역 윗면 판: 흐르면 옅은 회색, 멈추면 흰색 (재질을 구역마다 따로)
+      const topMat = M.white.clone()
+      const top = new THREE.Mesh(new THREE.BoxGeometry(e.w, 0.004, BED_W), topMat)
+      top.name = `belt-${e.id}`
+      top.position.set(baseX + e.w / 2, BED_H / 2 + 0.002, 0)
+      top.receiveShadow = true
+      bed.add(top)
+      const from = new THREE.Color(COLORS.equipment)
+      const to = new THREE.Color(COLORS.conveyorRun)
+      const conv = { zoneId: e.id, dir, obj: slats, baseX, top: { mat: topMat, from, to } }
+      // 흐름 화살표: ARROW_GAP마다, 흐르면 흰색·진하게 멈추면 연하게 (재질을 구역마다 따로)
+      const na = Math.floor((e.w - ARROW_LEN) / ARROW_GAP)
+      if (na >= 1) {
+        const local = (x, y) => ({ x, z: y })
+        const arr = []
+        for (let k = 0; k < na; k++)
+          arrow(
+            local,
+            arr,
+            { x: k * ARROW_GAP + ARROW_LEN / 2, y: 0 },
+            { x: dir, y: 0 },
+            ARROW_LEN,
+            BED_H / 2 + 0.012,
+          )
+        const arrowMat = new THREE.MeshBasicMaterial({
+          color: COLORS.edge,
+          transparent: true,
+          opacity: ARROW_OPACITY[0],
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
+        const arrows = flatMesh(arr, arrowMat)
+        arrows.name = `arrows-${e.id}`
+        arrows.receiveShadow = false
+        arrows.position.x = baseX
+        bed.add(arrows)
+        conv.arrows = {
+          obj: arrows,
+          baseX,
+          mat: arrowMat,
+          from: new THREE.Color(COLORS.edge),
+          to: new THREE.Color(COLORS.flowArrowRun),
+        }
+      }
+      conveyors.push(conv)
+      // 클릭 판정: 컨베이어 윗면 위 (누르면 그 컨베이어를 움직이는 설비 카드, 없으면 구역 카드)
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(e.w, 1.2, BED_W), hitMat)
+      hit.position.set(baseX + e.w / 2, BED_H / 2 + 0.6, 0)
+      hit.userData.conveyorZoneId = e.id
+      bed.add(hit)
+      hits.push(hit)
+    }
   }
+  return { conveyors, hits }
+}
+
+// 컨베이어 설비(Q-CV1 등) 상태 표지: 그 설비가 움직이는 구역들의 가운데, 컨베이어 북쪽 위에 띄운다.
+// 글자·색은 FactoryScene이 driverText로 바꾼다. → [{ id, obj, el }]
+function buildConveyorSigns(S, group) {
+  const zonesOf = new Map()
+  for (const [zid, ids] of conveyorDrivers(S))
+    for (const id of ids) zonesOf.set(id, [...(zonesOf.get(id) || []), zid])
+  const signs = []
+  for (const [id, zids] of zonesOf) {
+    const es = zids.map((z) => S.zoneById[z]).filter(Boolean)
+    const run = S.RUN_OF.get(es[0]?.id)
+    if (!run) continue
+    const x0 = Math.min(...es.map((e) => e.x))
+    const x1 = Math.max(...es.map((e) => e.x + e.w))
+    const p = S.toWorld((x0 + x1) / 2, run.cy - BED_W / 2)
+    const { obj, el } = makeLabel('fs-cv', 0.5, 1)
+    el.dataset.equip = id
+    obj.position.set(p.x, BED_H + 1.6, p.z)
+    group.add(obj)
+    signs.push({ id, obj, el })
+  }
+  return signs
 }
 
 // 사각형 e를 u 방향으로 빠져나가는 점 (레이아웃 좌표)
@@ -300,7 +393,7 @@ function flowArrows(S, paint, mark, flow) {
     const mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 }
     const sameRun = S.RUN_OF.get(a.id) && S.RUN_OF.get(a.id) === S.RUN_OF.get(b.id)
     if (sameRun) {
-      arrow(S.toWorld, mark, mid, u, 1.4, BED_H + 0.01)
+      // 같은 컨베이어 위는 구역별로 흐르는 화살표(buildLineBeds)가 대신한다 (T3-59)
     } else {
       const gap = Math.hypot(pb.x - pa.x, pb.y - pa.y)
       if (gap > 0.6) arrow(S.toWorld, paint, mid, u, Math.min(1.4, gap * 0.7), LINE_Y)
@@ -642,7 +735,7 @@ export function buildFactory(S) {
   if (mark.length) group.add(flatMesh(mark, M.mark))
 
   buildChargers(S, group, M)
-  buildLineBeds(S, group, M)
+  const { conveyors, hits: conveyorHits } = buildLineBeds(S, group, M)
 
   const hitMat = new THREE.MeshBasicMaterial({ visible: false })
   const zoneHits = []
@@ -676,5 +769,8 @@ export function buildFactory(S) {
   for (const z of S.TRAFFIC_ZONES) group.add(trafficLabel(S, z))
   group.userData.zoneHits = zoneHits
   group.userData.zoneMats = zoneMats
+  group.userData.conveyors = conveyors
+  group.userData.conveyorHits = conveyorHits
+  group.userData.conveyorSigns = buildConveyorSigns(S, group)
   return group
 }

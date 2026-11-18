@@ -6,7 +6,7 @@
 // createZoneStatus(root, S, zoneMats, onSelect) → { update(states, selected), dispose() }
 
 import * as THREE from 'three'
-import { COLORS, STATE_LABEL, equipColor } from './colors'
+import { COLORS, STATE_LABEL, toneColor } from './colors'
 import { makeLabel, setText, setClass } from './sceneUtil'
 import { unitLocalX } from './sceneLayout'
 
@@ -132,7 +132,7 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
   const matColor = {}
   function updateColors(states) {
     for (const [zoneId, mat] of Object.entries(zoneMats || {})) {
-      const color = equipColor(states.get(zoneId)?.state)
+      const color = toneColor(states.get(zoneId)?.tone)
       if (matColor[zoneId] === color) continue
       mat.color.set(color)
       matColor[zoneId] = color

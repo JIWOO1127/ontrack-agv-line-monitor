@@ -539,3 +539,25 @@ describe('차량 셀 · AGV 운전 모드 (T3-37)', () => {
     expect(m.classes()).toContain('is-warning')
   })
 })
+
+describe('EquipmentCard 현재 값 (T3-47 values)', () => {
+  const base = { equipId: 'Q-CV1', zoneId: 'Q1~Q3', state: 'RUN', source: 'REAL', recentEvents: [] }
+  it('values가 있으면 항목과 값, 값 모름(null)은 "값 모름"', () => {
+    const w = mount(EquipmentCard, {
+      props: {
+        equipment: { ...base, values: { output_hz: 40, run: true, trip: null }, valuesTs: T0 },
+      },
+    })
+    const rows = w.findAll('[data-test="value"]').map((r) => r.text())
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toContain('output_hz')
+    expect(rows[0]).toContain('40')
+    expect(rows[1]).toContain('true')
+    expect(rows[2]).toContain('값 모름')
+  })
+  it('values가 없으면 안내만, 항목은 없다', () => {
+    const w = mount(EquipmentCard, { props: { equipment: { ...base, values: null } } })
+    expect(w.findAll('[data-test="value"]')).toHaveLength(0)
+    expect(w.get('[data-test="values-empty"]').text()).toContain('수신 대기')
+  })
+})

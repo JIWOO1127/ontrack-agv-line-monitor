@@ -62,6 +62,11 @@ describe('plantItems: 서버 값을 기준정보로 채우기', () => {
     expect(withEquipmentZone({ equipId: unit.id, zoneId: null }, null).zoneId).toBeNull()
   })
 
+  it('설비: 3D 단위가 아닌 실물 설비(Q-CV1)도 기준정보 구역(Q1~Q3)을 채운다', () => {
+    expect(withEquipmentZone({ equipId: 'Q-CV1', zoneId: null }, layout).zoneId).toBe('Q1~Q3')
+    expect(withEquipmentZone({ equipId: 'S1-PLC1', zoneId: null }, layout).zoneId).toBe('S1')
+  })
+
   it('AGV: 위치 없으면 앞의 값, 그다음 홈 스테이션', () => {
     const fleet = layout.AGV_FLEET.find((a) => a.homeNode)
     const home = layout.nodeById[fleet.homeNode]

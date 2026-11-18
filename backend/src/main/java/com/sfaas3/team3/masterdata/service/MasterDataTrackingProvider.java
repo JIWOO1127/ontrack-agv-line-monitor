@@ -51,8 +51,16 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
         this.query = query;
     }
 
+    /**
+     * 지금 버전 하나에서 읽는다(시트마다 따로 읽다가 그 사이 반영이 끼면 두 버전이 섞인다). 시작할 때와 기준정보 반영 뒤
+     * (TrackingMasterDataReloader) 부른다.
+     */
     @Override
     public MasterData load() {
+        return new MasterDataTrackingProvider(query.snapshot()).read();
+    }
+
+    private MasterData read() {
         List<Map<String, Object>> routing = query.rows("routing");
         List<Map<String, Object>> equipment = query.rows("equipment");
         if (routing.isEmpty() || equipment.isEmpty()) {

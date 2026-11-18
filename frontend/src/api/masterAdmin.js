@@ -8,6 +8,7 @@ import { apiMode } from './mode'
 import { ApiError, itemsOf, request, requestBlob } from './http'
 import { mapMasterApplied, mapMasterVersion } from './mappers'
 import { fetchMasterSheets, setFakeMasterOverride, OPTIONAL_SHEETS } from './masterData'
+import { resetFakeGenerator } from './fake/runtime'
 import { fakeCurrentUser } from './auth'
 import { EDITABLE_SHEETS, checkRow, keyOf } from '@/domain/master/adminFields'
 import { validateMaster } from '@/domain/master/validate'
@@ -101,6 +102,8 @@ function applyFake(store, next, source, summary) {
   store.sheets = next
   store.versions.unshift(v)
   setFakeMasterOverride(next)
+  // 가짜 데이터 발생기도 새 기준정보로 다시 만든다 (관제 화면에 다시 들어가면 새 배치·AGV로 움직임)
+  resetFakeGenerator(null)
   return v
 }
 
@@ -203,6 +206,27 @@ async function fakeImport(file) {
 }
 
 /* ───────── 공개 함수 ───────── */
+
+/** JSON으로 고른 기준정보 적용 (T3-50, 목업 FE-MST-05). 가짜 모드 시연 전용.
+ *  서버에는 JSON 반영 API가 없다(반영은 Excel 올리기) → 서버 모드면 NOT_AVAILABLE.
+ *  sheets = 지금 기준정보에 올린 시트를 덮은 전체, keys = 올린 시트 키 */
+export function canApplyJson() {
+  return !isServer()
+}
+export async function applyMasterJson(sheets, keys = []) {
+  if (isServer())
+    throw new ApiError({
+      status: 0,
+      code: 'NOT_AVAILABLE',
+      message: '서버 모드에서는 JSON으로 반영할 수 없습니다. Excel 올리기를 쓰세요.',
+    })
+  const store = await fakeStore()
+  const names = keys.map((k) => sheetLabel(k)).join(', ') || '없음'
+  // 화면이 넘긴 값은 Vue 반응형 프록시일 수 있어 structuredClone이 안 된다 → JSON으로 복사 (기준정보는 JSON 값뿐)
+  const copy = JSON.parse(JSON.stringify(sheets))
+  const v = applyFake(store, copy, 'FILE', `JSON 적용: ${names}`)
+  return { version: v.version, appliedAt: v.appliedAt, row: null }
+}
 const ifMatchHeader = (version) => (version == null ? undefined : { 'If-Match': String(version) })
 const rowUrl = (sheet, id) =>
   `/api/master-data/${encodeURIComponent(sheet)}/rows` +

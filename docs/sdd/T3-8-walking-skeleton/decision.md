@@ -1078,3 +1078,12 @@
 - 출처: 서지우 승인 → Claude 구현
 - 영향도: significant (DB)
 - 충돌: 없음
+
+## D-074 키트 재고 `stock`은 음수도 받는다 (T3-47, T3-64)
+- 결정: `KIT_CONSUMED`·`KIT_SUPPLIED`의 `stock`에 하한을 두지 않는다. 검사(MessageValidator)의 `stock >= 0`을 빼고, V6의 `ck_equip_event_message_stock`을 지웠다. `qty >= 1`(보충 수량)은 그대로다
+- 이유: 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 생산 시뮬레이터가 결품이 이어지면 음수 stock을 보낸다(최승재 11/18 요청). 막으면 재고 기록이 끊겨 화면·경보가 틀린다. 0 미만을 결품으로 어떻게 보여 줄지는 프론트와 정한다
+- 방법: V6가 아직 main에 반영 전이라 새 마이그레이션(V8 변경안, #72) 대신 V6 파일을 고쳤다(11/18 서지우 승인). #61 브랜치로 로컬 DB를 띄운 적이 있으면 Flyway 체크섬이 달라 DB를 다시 만들어야 한다
+- 근거: `EquipEventTrackingTest` 음수 받기 2개(사용 -1, 보충 뒤 -2), `JdbcEquipEventRepositoryTest` 음수 저장·복구 1개. 기존 '음수 거절' 기대 2곳은 계약 변경이라 바꿨다(약하게 한 것 아님). 임시 PostgreSQL 16에서 V1~V6 적용 뒤 stock -3 저장, qty 0 거절 확인. CI backend(`./gradlew test`) 통과
+- 출처: 최승재 요청 → 서지우 승인 → Claude 구현
+- 영향도: significant (DB)
+- 충돌: #72(T3-64)의 V8 변경안이 필요 없어짐

@@ -202,13 +202,19 @@ class EquipEventTrackingTest {
     }
 
     @Test
-    void 키트_사용은_body_no_kit_code_stock이_있어야_하고_stock은_음수도_받는다() {
+    void 키트_사용은_body_no_kit_code_stock이_있어야_한다() {
         assertRejected(msg.equipEvent(EQUIP, "kit-consumed").without("body_no"), RejectReason.MISSING_FIELD);
         assertRejected(msg.equipEvent(EQUIP, "kit-consumed").without("kit_code"), RejectReason.MISSING_FIELD);
         assertRejected(msg.equipEvent(EQUIP, "kit-consumed").without("stock"), RejectReason.MISSING_FIELD);
-        // 결품 허용 정책이면 시뮬레이터 잔량이 음수가 된다 (T3-64, OpenAPI v0.1.1 KitStock.qty)
-        assertThat(send(msg.equipEvent(EQUIP, "kit-consumed").with("stock", -1))).isEqualTo(Status.ACCEPTED);
         assertThat(send(msg.equipEvent(EQUIP, "kit-consumed").with("stock", 0))).isEqualTo(Status.ACCEPTED);
+    }
+
+    // 11/18 결정: 시험 정책이 "재고 0이어도 공정을 멈추지 않음"이라 시뮬레이터가 음수 stock을 보낸다. 막지 않고 그대로 받는다.
+    // (전에는 stock >= 0만 받았다. 계약 변경에 맞춰 이 테스트의 기대를 바꿨다)
+    @Test
+    void 키트_사용의_음수_stock도_받아서_그대로_기록한다() {
+        assertThat(send(msg.equipEvent(EQUIP, "kit-consumed").with("stock", -1))).isEqualTo(Status.ACCEPTED);
+        assertThat(service.equipEvents(EQUIP)).last().extracting(EquipEventEntry::stock).isEqualTo(-1);
     }
 
     @Test
@@ -218,12 +224,17 @@ class EquipEventTrackingTest {
     }
 
     @Test
-    void 키트_보충은_kit_code_qty_stock이_있어야_하고_qty는_1_이상_stock은_음수도_받는다() {
+    void 키트_보충은_kit_code_qty_stock이_있어야_하고_qty는_1_이상() {
         assertRejected(msg.equipEvent(EQUIP, "kit-supplied").without("kit_code"), RejectReason.MISSING_FIELD);
         assertRejected(msg.equipEvent(EQUIP, "kit-supplied").without("qty"), RejectReason.MISSING_FIELD);
         assertRejected(msg.equipEvent(EQUIP, "kit-supplied").without("stock"), RejectReason.MISSING_FIELD);
         assertRejected(msg.equipEvent(EQUIP, "kit-supplied").with("qty", 0), RejectReason.INVALID_VALUE);
-        assertThat(send(msg.equipEvent(EQUIP, "kit-supplied").with("stock", -1))).isEqualTo(Status.ACCEPTED);
+    }
+
+    @Test
+    void 키트_보충_뒤에도_음수_stock이면_그대로_받는다() { // 결품이 깊으면 보충해도 아직 음수일 수 있다
+        assertThat(send(msg.equipEvent(EQUIP, "kit-supplied").with("stock", -2))).isEqualTo(Status.ACCEPTED);
+        assertThat(service.equipEvents(EQUIP)).last().extracting(EquipEventEntry::stock).isEqualTo(-2);
     }
 
     // ---- 복구 ----

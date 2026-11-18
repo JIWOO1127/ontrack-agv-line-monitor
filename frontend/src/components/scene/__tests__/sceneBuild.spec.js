@@ -79,7 +79,8 @@ describe('3D 장면 만들기 (jsdom)', () => {
     const mats = factory.userData.zoneMats
     expect(mats.S2.color.getHex()).toBe(new THREE.Color(equipColor('DOWN')).getHex())
     expect(mats.S1.color.getHex()).toBe(new THREE.Color(equipColor('RUN')).getHex())
-    expect(mats.Q2.color.getHex()).toBe(new THREE.Color(equipColor('STOP')).getHex())
+    // 검사 컨베이어 계획 정지는 색을 칠하지 않는다 (T3-59)
+    expect(mats.Q2.color.getHex()).toBe(new THREE.Color(equipColor('RUN')).getHex())
 
     const vehicles = {
       A: { bodyNo: 'A', status: 'IN_PROGRESS', currentZone: 'M2' },

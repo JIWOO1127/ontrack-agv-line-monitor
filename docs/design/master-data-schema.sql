@@ -1,6 +1,9 @@
+-- [철회 제안, T3-24] 이 변경안(master_data_row)은 master-data-version-schema.sql(master_data_version)로 대신한다.
+-- 앱은 이 표를 더 이상 읽거나 쓰지 않는다. 전환 순서: docs/design/master-data-load.md 10장. 아래는 기록용으로 남긴다.
+
 -- 기준정보 적재 테이블 변경안 (M7, C04·C05) — 사람 리뷰 후 반영 (AGENTS.md §6, §10)
 -- Flyway 후보: 리뷰한 사람이 backend/src/main/resources/db/migration/V?__create_master_data_row.sql 로 옮긴다(이 주석 블록만 뺀다).
--- 설명·적재 정책·결정 필요 항목: docs/design/master-data-load.md. 일회용 DB 검증: MasterDataPostgresIntegrationTest.
+-- 설명·적재 정책·결정 필요 항목: docs/design/master-data-load.md. 일회용 DB 검증: (T3-24에서 지움, 버전 표는 MasterDataVersionPostgresIntegrationTest).
 -- 여러 번 실행해도 결과가 같다(IF NOT EXISTS). 테이블 이름에 schema를 붙이지 않는다(search_path를 따름).
 
 -- 시트 16개를 한 테이블에 행 단위로 둔다. 행 내용은 JSON 파일의 행(rows[i]) 그대로 jsonb에 넣는다.

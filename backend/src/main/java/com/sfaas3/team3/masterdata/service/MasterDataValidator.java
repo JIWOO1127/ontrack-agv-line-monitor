@@ -3,6 +3,7 @@ package com.sfaas3.team3.masterdata.service;
 import com.sfaas3.team3.masterdata.domain.MasterDataError;
 import com.sfaas3.team3.masterdata.domain.MasterDataSet;
 import com.sfaas3.team3.masterdata.domain.MasterDataSheets;
+import com.sfaas3.team3.masterdata.domain.RowNumbers;
 import com.sfaas3.team3.masterdata.domain.SheetData;
 import com.sfaas3.team3.masterdata.domain.SheetSpec;
 import com.sfaas3.team3.masterdata.repository.MasterDataFileReader;
@@ -69,19 +70,29 @@ public class MasterDataValidator {
 
     public MasterDataCheck check(Path dir) {
         MasterDataFileReader.ReadResult read = reader.read(dir);
-        List<MasterDataError> errors = new ArrayList<>(read.errors());
-        MasterDataSet data = read.data();
+        return check(read.data(), read.errors(), RowNumbers.SEQUENTIAL);
+    }
+
+    /**
+     * 이미 읽은 기준정보를 검사한다. Excel 업로드(MasterDataImportService)가 JSON 폴더와 같은 규칙을 쓰려고 부른다.
+     *
+     * @param data       읽은 시트들. 읽지 못한 시트는 빠져 있다(그러면 시트 사이 검사는 하지 않는다)
+     * @param readErrors 읽으면서 나온 오류. 그대로 결과 앞에 둔다
+     * @param rowNumbers 이 검사기가 만드는 오류에 적을 행 번호(Excel이면 실제 행 번호)
+     */
+    public MasterDataCheck check(MasterDataSet data, List<MasterDataError> readErrors, RowNumbers rowNumbers) {
+        List<MasterDataError> errors = new ArrayList<>(readErrors);
         boolean canCrossCheck = data.files().size() == MasterDataSheets.ALL.size();
         for (SheetSpec spec : MasterDataSheets.ALL) {
             if (data.has(spec.file())) {
                 SheetData sheet = data.sheet(spec.file());
                 checkSheetName(spec, sheet, errors);
                 canCrossCheck &= checkColumns(sheet, errors);
-                checkKeys(spec, sheet, errors);
+                checkKeys(spec, sheet, errors, rowNumbers);
             }
         }
         if (canCrossCheck) {
-            new CrossCheck(data, errors).run();
+            new CrossCheck(data, errors, rowNumbers).run();
         }
         return new MasterDataCheck(data, errors);
     }
@@ -103,24 +114,25 @@ public class MasterDataValidator {
     }
 
     /** 키가 비었거나 겹치는 행. 겹치면 뒤에 나온 행에 앞 행 번호를 적는다. */
-    private static void checkKeys(SheetSpec spec, SheetData sheet, List<MasterDataError> errors) {
+    private static void checkKeys(SheetSpec spec, SheetData sheet, List<MasterDataError> errors, RowNumbers rowNumbers) {
         Map<String, Integer> firstRow = new HashMap<>();
         List<Map<String, Object>> rows = sheet.rows();
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> row = rows.get(i);
+            int rowNo = rowNumbers.of(sheet.file(), i + 1);
             String key = spec.keyOf(row);
             if (key == null) {
                 for (String col : spec.keyColumns()) {
                     if (blankKeyPart(row.get(col))) {
-                        errors.add(new MasterDataError(sheet.file(), sheet.sheet(), i + 1, null, col,
+                        errors.add(new MasterDataError(sheet.file(), sheet.sheet(), rowNo, null, col,
                                 "키 값이 없다(빈칸이거나 문자열·정수가 아님)"));
                     }
                 }
                 continue;
             }
-            Integer prev = firstRow.putIfAbsent(key, i + 1);
+            Integer prev = firstRow.putIfAbsent(key, rowNo);
             if (prev != null) {
-                errors.add(new MasterDataError(sheet.file(), sheet.sheet(), i + 1, key, String.join("+", spec.keyColumns()),
+                errors.add(new MasterDataError(sheet.file(), sheet.sheet(), rowNo, key, String.join("+", spec.keyColumns()),
                         "키가 겹친다(" + prev + "행과 같음)" + (spec.unorderedPair() ? ". 양방향이라 순서는 보지 않는다" : "")));
             }
         }
@@ -138,6 +150,7 @@ public class MasterDataValidator {
 
         private final MasterDataSet data;
         private final List<MasterDataError> errors;
+        private final RowNumbers rowNumbers;
         private final Map<String, Map<String, Object>> zones;
         private final Map<String, Map<String, Object>> stations;
         private final Map<String, Map<String, Object>> nodes;
@@ -145,9 +158,10 @@ public class MasterDataValidator {
         private final Map<String, Map<String, Object>> specs;
         private final Map<String, Map<String, Object>> kits;
 
-        CrossCheck(MasterDataSet data, List<MasterDataError> errors) {
+        CrossCheck(MasterDataSet data, List<MasterDataError> errors, RowNumbers rowNumbers) {
             this.data = data;
             this.errors = errors;
+            this.rowNumbers = rowNumbers;
             this.zones = index("zones.json", "zone_id");
             this.stations = index("stations.json", "station_id");
             this.nodes = index("nodes.json", "node_id");
@@ -303,8 +317,8 @@ public class MasterDataValidator {
         private void routing() {
             forEachRow("routing.json", (row, at) -> {
                 Object seq = row.get("seq");
-                if (!(seq instanceof Integer n) || n != at.rowNo) {
-                    at.error("seq", "1부터 빈틈없이 늘어야 한다(" + at.rowNo + " 기대, 값 " + seq + ")");
+                if (!(seq instanceof Integer n) || n != at.index) {
+                    at.error("seq", "1부터 빈틈없이 늘어야 한다(" + at.index + " 기대, 값 " + seq + ")");
                 }
                 Object zone = row.get("zone_id");
                 if (!zones.containsKey(String.valueOf(zone)) && !known("routing.zone_id", String.valueOf(zone))) {
@@ -395,12 +409,16 @@ public class MasterDataValidator {
         /** 행 위치(파일·시트·행 번호·키). 오류를 이 위치로 남긴다. */
         private final class At {
             final SheetData sheet;
+            /** rows 안의 순서(1부터). 라우팅 seq 검사가 쓴다 */
+            final int index;
+            /** 오류에 적을 행 번호(RowNumbers) */
             final int rowNo;
             final String key;
 
-            At(SheetData sheet, int rowNo, String key) {
+            At(SheetData sheet, int index, String key) {
                 this.sheet = sheet;
-                this.rowNo = rowNo;
+                this.index = index;
+                this.rowNo = rowNumbers.of(sheet.file(), index);
                 this.key = key;
             }
 

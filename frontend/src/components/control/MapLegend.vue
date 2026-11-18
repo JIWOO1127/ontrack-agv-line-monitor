@@ -22,6 +22,7 @@ const cargos = computed(() => [
 ])
 const states = [
   { label: '정상 (가동·대기)', color: equipColor('RUN'), line: true },
+  { label: '컨베이어 가동 (채움·흐름)', color: COLORS.conveyorRun, line: true },
   { label: '결품·막힘·정지', color: equipColor('STOP') },
   { label: '고장', color: equipColor('DOWN') },
   { label: '통신 끊김·모름', color: equipColor('UNKNOWN') },
