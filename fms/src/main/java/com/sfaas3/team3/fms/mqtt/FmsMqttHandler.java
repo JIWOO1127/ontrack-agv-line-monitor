@@ -21,6 +21,10 @@ import com.sfaas3.team3.fms.task.domain.Plan;
 import com.sfaas3.team3.fms.task.domain.Task;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
 import com.sfaas3.team3.fms.task.domain.TaskStatus;
+import com.sfaas3.team3.fms.traffic.domain.TrafficManager;
+import com.sfaas3.team3.fms.traffic.domain.TrafficManager.Grant;
+import com.sfaas3.team3.fms.traffic.domain.TrafficManager.WaitReason;
+import com.sfaas3.team3.fms.traffic.domain.TrafficManager.Waiting;
 import com.sfaas3.team3.fms.mqtt.EquipEventParser.KitEvent;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.EquipStatus;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.LineStatus;
@@ -30,6 +34,7 @@ import com.sfaas3.team3.fms.mqtt.VehicleEventParser.VehicleEvent;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +92,23 @@ public final class FmsMqttHandler {
     }
 
     private final Map<String, StaleOrder> staleAgvs = new HashMap<>();
+
+    // ---- 점유(T3-42): 기본은 꺼짐(NONE). 켜면 order 는 base/horizon + HARD 액션으로 나간다 ----
+    /** 점유 때문에 기다리는 task 의 block_cause(§3.7 제안 값). 값이 바뀌면 {@link #trafficCause}만 고친다. */
+    public static final String INTERSECTION_OCCUPIED = "INTERSECTION_OCCUPIED";
+    public static final String EDGE_OCCUPIED = "EDGE_OCCUPIED";
+    public static final String ROUTE_BLOCKED = "ROUTE_BLOCKED";
+    public static final String DEADLOCK_SUSPECTED = "DEADLOCK_SUSPECTED";
+
+    private TrafficManager traffic = TrafficManager.NONE;
+
+    /** AGV 별로 마지막에 보낸 order: 어느 task 의 어떤 경로·액션을 몇 개 노드까지 확정했는가. */
+    private record SentOrder(String taskId, List<String> path, List<VdaOrderBuilder.NodeAction> actions,
+            int releasedCount) {}
+
+    private final Map<String, SentOrder> sentOrders = new HashMap<>();
+    /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
+    private final Map<String, String> trafficBlocked = new HashMap<>();
     private int duplicates = 0;
     private int malformed = 0;
     private int ignored = 0;
@@ -143,6 +165,11 @@ public final class FmsMqttHandler {
         this.orders = orders;
         this.messages = messages;
         this.cellStatus = cellStatus;
+    }
+
+    /** 점유 관리자를 붙인다(기본은 {@link TrafficManager#NONE} = 아무것도 막지 않음, order 도 지금과 같다). */
+    public synchronized void setTraffic(TrafficManager traffic) {
+        this.traffic = traffic == null ? TrafficManager.NONE : traffic;
     }
 
     public void start() {
@@ -204,6 +231,7 @@ public final class FmsMqttHandler {
             ignored++;
             return;
         }
+        trafficOnReport(agvId, report);
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
         releaseIfCleared(agvId, report);
@@ -386,6 +414,7 @@ public final class FmsMqttHandler {
         applyLinkChanges();
         markReassignable();
         applyCommandResults(actions.expire(clock()));
+        trafficTick();
         afterChange();
     }
 
@@ -538,14 +567,15 @@ public final class FmsMqttHandler {
             if (a.reason() == Dispatcher.AssignmentReason.REASSIGN_AGV_LOST && a.task().prevAgvId() != null) {
                 staleAgvs.putIfAbsent(a.task().prevAgvId(), new StaleOrder(a.task().taskId()));
                 fleet.quarantine(a.task().prevAgvId()); // 돌아와도 취소가 끝날 때까지 후보가 아니다
+                trafficRelease(a.task().prevAgvId(), a.task().taskId());
             }
-            bus.publish(Topics.agvOrder(a.agvId()),
-                    orders.build(a.agvId(), a.task().taskId(), a.nodePath(), a.task().orderUpdateId()));
+            publishOrder(a);
             RemainingTime rt = messages.remaining(a);
             remainingByTask.put(a.task().taskId(), rt);
             lastEta.put(a.task().taskId(), rt.atAssignment());
             bus.publish(Topics.FMS_ASSIGNMENT, messages.assignment(a));
         }
+        syncTrafficWaits();
         publishChanges();
     }
 
@@ -553,6 +583,10 @@ public final class FmsMqttHandler {
         for (Task t : board.drainChanged()) {
             boolean done = t.status() == TaskStatus.COMPLETED || t.status() == TaskStatus.FAILED
                     || t.status() == TaskStatus.CANCELLED;
+            if (done || (t.status() == TaskStatus.BLOCKED && t.blockCause() != null
+                    && t.blockCause().startsWith(ORDER_CANCELLED))) {
+                trafficRelease(t.agvId(), t.taskId());
+            }
             Integer eta;
             if (done) {
                 boolean known = remainingByTask.remove(t.taskId()) != null;
@@ -588,5 +622,117 @@ public final class FmsMqttHandler {
                 publishChanges();
             }
         });
+    }
+
+    // ------------------------------------------------------------------ 점유(T3-42)
+    private void trafficOnReport(String agvId, AgvReport report) {
+        if (traffic != TrafficManager.NONE && report.lastNodeId() != null) {
+            applyGrants(traffic.onReport(agvId, report.lastNodeId()));
+        }
+    }
+
+    private void trafficTick() {
+        if (traffic != TrafficManager.NONE) {
+            applyGrants(traffic.tick());
+        }
+    }
+
+    /**
+     * 배정한 order 를 내보낸다. 점유를 안 켰으면 지금까지와 같은 order(전 구간 확정, 액션 없음). 켰으면 허가된 앞부분만
+     * 확정하고 나머지는 horizon 으로, HARD pick/drop 액션을 함께 담는다. 허가가 0 이면 보내지 않고 task 를 막는다.
+     */
+    private void publishOrder(Assignment a) {
+        Task t = a.task();
+        if (traffic == TrafficManager.NONE) {
+            bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId()));
+            return;
+        }
+        Grant g = traffic.request(a.agvId(), t.taskId(), a.nodePath());
+        if (g.grantedCount() < 1) {
+            board.block(a.agvId(), ROUTE_BLOCKED); // 위치를 믿을 수 없다: order 를 보내지 않는다(사람이 확인)
+            return;
+        }
+        List<VdaOrderBuilder.NodeAction> acts = OrderActions.forTask(t.type(), t.taskId(), t.vehicleNo(),
+                a.nodePath().size(), a.pickupIndex());
+        bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(),
+                g.grantedCount(), acts));
+        sentOrders.put(a.agvId(), new SentOrder(t.taskId(), List.copyOf(a.nodePath()), acts, g.grantedCount()));
+    }
+
+    /** 더 확정해도 되는 AGV 에 앵커부터의 suffix 갱신 order 를 보낸다(같은 orderId, 더 높은 orderUpdateId). */
+    private void applyGrants(List<Grant> grants) {
+        for (Grant gr : grants) {
+            SentOrder s = sentOrders.get(gr.agvId());
+            if (s == null || !s.taskId().equals(gr.orderKey()) || gr.grantedCount() <= s.releasedCount()
+                    || board.task(s.taskId()).isEmpty()) {
+                continue;
+            }
+            long updateId = board.nextOrderUpdateId(s.taskId());
+            bus.publish(Topics.agvOrder(gr.agvId()), orders.update(gr.agvId(), s.taskId(), s.path(), updateId,
+                    s.releasedCount() - 1, gr.grantedCount(), s.actions()));
+            sentOrders.put(gr.agvId(), new SentOrder(s.taskId(), s.path(), s.actions(), gr.grantedCount()));
+        }
+    }
+
+    /**
+     * task 가 끝났거나 취소되어 AGV 의 앞길 점유를 놓는다(서 있는 노드의 점유는 남는다). 그 AGV 가 이미 다른 task 의
+     * order 를 받았으면(같은 라운드에 새로 배정) 새 점유를 지우지 않도록 task 가 같을 때만 놓는다.
+     */
+    private void trafficRelease(String agvId, String taskId) {
+        if (traffic == TrafficManager.NONE || agvId == null) {
+            return;
+        }
+        SentOrder s = sentOrders.get(agvId);
+        if (s == null || !s.taskId().equals(taskId)) {
+            return;
+        }
+        sentOrders.remove(agvId);
+        applyGrants(traffic.release(agvId));
+    }
+
+    /** 임계 시간 이상 기다리는 AGV 의 task 는 BLOCKED + block_cause 로 알리고, 풀리면 원래 단계로 되돌린다. */
+    private void syncTrafficWaits() {
+        if (traffic == TrafficManager.NONE) {
+            return;
+        }
+        Map<String, Waiting> now = new LinkedHashMap<>();
+        for (Waiting w : traffic.reportableWaiting()) {
+            now.put(w.agvId(), w);
+        }
+        for (Waiting w : now.values()) {
+            String cause = trafficCause(w.reason());
+            String had = trafficBlocked.get(w.agvId());
+            if (cause.equals(had)) {
+                continue;
+            }
+            if (had != null) {
+                board.resume(w.agvId(), had);
+                trafficBlocked.remove(w.agvId());
+            }
+            boolean running = board.activeTaskOf(w.agvId())
+                    .filter(x -> TaskStatus.RUNNING.contains(x.status()) && x.taskId().equals(w.orderKey())).isPresent();
+            if (running) {
+                board.block(w.agvId(), cause);
+                trafficBlocked.put(w.agvId(), cause);
+            }
+        }
+        Iterator<Map.Entry<String, String>> it = trafficBlocked.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> e = it.next();
+            if (!now.containsKey(e.getKey())) {
+                board.resume(e.getKey(), e.getValue());
+                it.remove();
+            }
+        }
+    }
+
+    /** 점유 대기 이유 → fms/task 의 block_cause(§3.7 제안 값, 팀 피드백으로 바뀔 수 있어 한 곳에 둔다). */
+    static String trafficCause(WaitReason reason) {
+        return switch (reason) {
+            case ZONE_HELD, NODE_HELD -> INTERSECTION_OCCUPIED;
+            case CORRIDOR_OPPOSITE -> EDGE_OCCUPIED;
+            case UNKNOWN_ROUTE, POSITION_MISMATCH -> ROUTE_BLOCKED;
+            case DEADLOCK_SUSPECTED -> DEADLOCK_SUSPECTED;
+        };
     }
 }

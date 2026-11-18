@@ -511,6 +511,13 @@ public final class TaskBoard {
      * 남은 시간(eta_s)만 달라져 같은 task 를 다시 내보내야 할 때 부른다. 상태는 그대로 두고 revision 을 올려서
      * OnTrack 이 "받은 것 이하의 revision 은 반영하지 않는다"는 규칙으로 이 갱신을 버리지 않게 한다.
      */
+    /** order 를 갱신해 보낼 때마다 올리는 task 의 orderUpdateId(재배정과 같은 하나의 단조 증가 값, T3-42). */
+    public int nextOrderUpdateId(String taskId) {
+        Task t = require(taskId);
+        t.bumpOrderUpdate();
+        return t.orderUpdateId();
+    }
+
     public void markEtaChanged(String taskId) {
         Task t = require(taskId);
         emit(t, "ETA_UPDATED", t.status(), "eta_s changed");
