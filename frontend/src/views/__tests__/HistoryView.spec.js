@@ -31,6 +31,12 @@ const master = vi.hoisted(() => ({ fetchMasterSheets: vi.fn() }))
 vi.mock('@/api/masterData', () => master)
 const perms = vi.hoisted(() => ({ set: new Set() }))
 vi.mock('@/stores/session', () => ({ useSessionStore: () => ({ can: (a) => perms.set.has(a) }) }))
+// 내려받기는 파일 대신 이름·내용만 본다
+const dl = vi.hoisted(() => ({ downloadText: vi.fn() }))
+vi.mock('@/components/plans/planTemplate', async (orig) => ({
+  ...(await orig()),
+  downloadText: dl.downloadText,
+}))
 
 import HistoryView from '../HistoryView.vue'
 
@@ -244,6 +250,44 @@ describe('HistoryView 후속 (T3-49)', () => {
     plantApi.fetchVehicles.mockResolvedValue([])
     const v = await mountAt('/history?tab=vehicles')
     expect(v.w.get('[data-test="csv"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('차량: 공정별 CSV와 상세의 이력카드 내려받기 (T3-68)', async () => {
+    dl.downloadText.mockClear()
+    const steps = [
+      {
+        seq: 1,
+        stepId: 'IN',
+        label: 'IN',
+        hasResult: false,
+        attempts: [{ round: 1, arrivedAt: T, startedAt: null, endedAt: T + 5000 }],
+      },
+      {
+        seq: 2,
+        stepId: 'M1',
+        label: 'M1',
+        hasResult: false,
+        attempts: [{ round: 1, arrivedAt: T + 6000, startedAt: T + 6000, endedAt: T + 130000 }],
+      },
+    ]
+    plantApi.fetchVehicles.mockResolvedValue([vehicle({ steps })])
+    plantApi.fetchVehicle.mockImplementation(async (no) => vehicle({ bodyNo: no, steps }))
+    const { w } = await mountAt('/history?tab=vehicles')
+    expect(w.find('[data-test="card-csv"]').exists()).toBe(false)
+
+    await w.get('[data-test="csv-steps"]').trigger('click')
+    const [stepName, stepText] = dl.downloadText.mock.calls[0]
+    expect(stepName).toMatch(/^이력_차량공정_/)
+    expect(stepText).toContain('PV5-261116-0001,카고,PLAN-261116-01,1,진행 중,2,')
+
+    await w.findAll('[data-test="vehicle-row"]')[0].trigger('click')
+    await flushPromises()
+    await w.get('[data-test="card-csv"]').trigger('click')
+    const [cardName, cardText] = dl.downloadText.mock.calls[1]
+    expect(cardName).toMatch(/^차량이력카드_PV5-261116-0001_/)
+    expect(cardText).toContain('차량 이력카드')
+    expect(cardText).toContain('차체 번호,PV5-261116-0001')
+    expect(cardText).toMatch(/M1,.*,124,/)
   })
 })
 
