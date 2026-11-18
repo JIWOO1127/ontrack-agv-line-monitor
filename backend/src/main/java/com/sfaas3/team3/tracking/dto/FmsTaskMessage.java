@@ -22,6 +22,8 @@ public record FmsTaskMessage(
         Integer leg,
         String fromStation,
         String toStation,
+        String kitCode,
+        Integer qty,
         String agvId,
         Integer etaS,
         String blockCause,

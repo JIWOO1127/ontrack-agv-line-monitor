@@ -1,0 +1,20 @@
+{
+  "msg_id": "8d7a3c1e-62f9-4b40-93bb-4c0bc96de274",
+  "ts": "2026-11-18T18:50:00.000+09:00",
+  "task_id": "SUP-S2-KIT-S2-1794994200000",
+  "type": "KIT_SUPPLY",
+  "status": "ASSIGNED",
+  "body_no": null,
+  "plan_id": null,
+  "plan_seq": null,
+  "spec": null,
+  "leg": null,
+  "from_station": "ST-KT",
+  "to_station": "ST-S2-S",
+  "kit_code": "KIT-S2",
+  "qty": 4,
+  "agv_id": "AGV-P01",
+  "eta_s": 48,
+  "block_cause": null,
+  "revision": 2
+}

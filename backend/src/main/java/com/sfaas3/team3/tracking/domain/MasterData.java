@@ -17,6 +17,7 @@ import java.util.Set;
  * @param commLostAfter 통신 끊김 판정 시간 (운영 기준 시트 "통신 끊김 판정 시간")
  * @param equipZones    설비 시트 equip_id → zone_id. 키트 이벤트를 셀에 매핑한다 (T3-64)
  * @param kitPolicies   재고 기준 시트 행(시트 순서). 받을 셀·키트 조합과 init·max·재주문점 (T3-64)
+ * @param stationZones  스테이션 시트 station_id → zone_id. 공급 작업의 도착 셀을 찾는다 (T3-71)
  */
 public record MasterData(
         Set<String> equipIds,
@@ -27,12 +28,22 @@ public record MasterData(
         List<StepDef> steps,
         Duration commLostAfter,
         Map<String, String> equipZones,
-        List<KitPolicy> kitPolicies) {
+        List<KitPolicy> kitPolicies,
+        Map<String, String> stationZones) {
 
     /** 키트 재고를 쓰지 않는 기준정보 (설비 → 구역·재고 기준 없음). 키트 이벤트는 모두 거부된다 */
     public MasterData(Set<String> equipIds, Set<String> zoneIds, Set<String> agvIds, Set<String> specCodes,
                       Set<String> kitCodes, List<StepDef> steps, Duration commLostAfter) {
-        this(equipIds, zoneIds, agvIds, specCodes, kitCodes, steps, commLostAfter, Map.of(), List.of());
+        this(equipIds, zoneIds, agvIds, specCodes, kitCodes, steps, commLostAfter,
+                Map.of(), List.of(), Map.of());
+    }
+
+    /** T3-71 이전 호출부 호환. 스테이션 매핑이 필요 없는 기준정보는 빈 값으로 둔다. */
+    public MasterData(Set<String> equipIds, Set<String> zoneIds, Set<String> agvIds, Set<String> specCodes,
+                      Set<String> kitCodes, List<StepDef> steps, Duration commLostAfter,
+                      Map<String, String> equipZones, List<KitPolicy> kitPolicies) {
+        this(equipIds, zoneIds, agvIds, specCodes, kitCodes, steps, commLostAfter,
+                equipZones, kitPolicies, Map.of());
     }
 
     public MasterData {
@@ -48,11 +59,17 @@ public record MasterData(
                 .toList();
         equipZones = Map.copyOf(equipZones);
         kitPolicies = List.copyOf(kitPolicies);
+        stationZones = Map.copyOf(stationZones);
     }
 
     /** 설비가 놓인 구역 (설비 시트 zone_id) */
     public Optional<String> zoneOf(String equipId) {
         return Optional.ofNullable(equipZones.get(equipId));
+    }
+
+    /** 스테이션이 놓인 구역 (스테이션 시트 zone_id) */
+    public Optional<String> stationZoneOf(String stationId) {
+        return stationId == null ? Optional.empty() : Optional.ofNullable(stationZones.get(stationId));
     }
 
     /** 재고 기준 시트의 그 셀·키트 행. 없으면 그 조합의 키트 이벤트는 받지 않는다 */
