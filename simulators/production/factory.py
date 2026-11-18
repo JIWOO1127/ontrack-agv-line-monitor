@@ -18,6 +18,7 @@ MAIN = ["IN", "M1", "M2", "M3", "M4", "M5"]
 QUALITY = ["Q1", "Q2", "Q3"]
 NG_CODE = {"cell": "NG01", "Q1": "NG05", "Q2": "NG06", "Q3": "NG07"}  # 기준정보 공통 코드 시트
 PHYSICAL_EQUIPMENT = frozenset({"S1-PLC1", "Q-CV1"})  # 실물 DAS만 출력한다. 가상 생성/고장 주입 금지.
+PHYSICAL_ZONES = {'S1-PLC1': ('S1',), 'Q-CV1': tuple(QUALITY)}
 NO_START = {"IN", "BF", "OUT"}  # 라우팅 시트: 시작 시각이 없는 공정(IN 은 BODY_REGISTERED 로 대신)
 
 
@@ -53,6 +54,7 @@ class Factory:
         self.counter = {}       # yymmdd -> 마지막 번호
         self.stock = dict(master.initial_stock)
         self.enforce_stock = enforce_stock  # 켜면 재고가 없는 셀은 시작하지 못하고 기다린다(결품)
+        self.external_stops = set()  # 실제 시간/수신 유효성 판단은 node가 수행한다.
         # 공통 기준정보는 유지하되 실물 PLC/인버터는 코어의 가상 설비에서 제거한다.
         # 초기/주기 상태, 사건, snapshot, 고장 예약 모두 이 목록을 사용한다.
         self.equipment_by_zone = {
@@ -171,9 +173,21 @@ class Factory:
         return any(self._zone_of.get(e) in MAIN for e in self.faults)
 
     def _halted(self, zone):
-        # 가상 설비 자신의 시험 고장만 반영한다. 실물 PLC/인버터 입력은 받지 않는다.
-        return (zone in MAIN and self._main_halted()) or any(
+        return any(zone in PHYSICAL_ZONES[source] for source in self.external_stops) or (zone in MAIN and self._main_halted()) or any(
             self._zone_of.get(e) == zone for e in self.faults)
+
+    def set_external_stop(self, source, stopped):
+        """확정된 실물 입력의 해당 공정만 동결. 배차 판단·실물 출력 없음."""
+        if source not in PHYSICAL_ZONES or type(stopped) is not bool:
+            raise ValueError('지원하는 실물 source와 boolean 정지 값이 필요하다')
+        if (source in self.external_stops) == stopped:
+            return
+        if stopped:
+            self.external_stops.add(source)
+        else:
+            self.external_stops.discard(source)
+        for zone in PHYSICAL_ZONES[source]:
+            self._equip_status(zone)
 
     def _refresh_fault_status(self, zone):
         # 메인 공통 정지의 영향을 받는 다른 구역도 함께 갱신한다.

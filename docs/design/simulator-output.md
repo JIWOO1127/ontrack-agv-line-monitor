@@ -6,7 +6,7 @@
 ## 1. 담당 경계
 
 - 생산: plan/released·fms/task 픽업/배송 결과를 받고 가상 설비 동작/상태를 OPC UA로 제공. 배차·목적지·재배정 판단은 FMS 담당.
-- 실물 PLC/인버터 상태는 DAS가 수집해 FMS/OnTrack에 전달. 생산 시뮬레이터로 되먹임해 공정을 정지시키지 않는다.
+- 실물 PLC/인버터 상태는 DAS가 수집해 FMS/OnTrack에 전달. 11/18 PM 확정에 따라 생산 시뮬레이터도 두 실물 status를 구독해 S1 또는 Q1~Q3의 작업 시간만 동결·복구한다. 배차·목적지·재배정은 FMS 담당이다. [실물 입력 계약](physical-production-input.md)을 따른다.
 - AGV: 개별 MQTT 클라이언트로 FMS order/instantActions를 실행하고 해당 AGV의 state/connection만 출력. OPC UA/설비 DAS를 거치지 않는다.
 - S1-EQ1/EQ2 가상 Snapshot은 유지한다. 실물 PLC 상태와의 최종 필드 합치기는 DAS 책임이다. S1-PLC1/Q-CV1/충전기 가짜 OPC UA 상태 노드는 만들지 않는다.
 

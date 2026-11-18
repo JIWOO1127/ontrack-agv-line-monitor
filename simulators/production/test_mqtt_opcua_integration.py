@@ -119,13 +119,27 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                         "msg_id":"inv-fault", "ts":datetime.now(timezone.utc).isoformat(),
                         "equip_id":"Q-CV1", "state":"FAULT"})
                     for _ in range(100):
+                        state = await read_equipment(client, idx, "S1-EQ1")
+                        if state['state'] == 'STOP': break
+                        await asyncio.sleep(.05)
+                    else:
+                        self.fail('실물 PLC STOP이 가상 S1에 반영되지 않았다')
+                    left = factory.bodies[body].left
+                    await asyncio.sleep(.3)
+                    self.assertEqual(left, factory.bodies[body].left)
+                    state = await read_equipment(client, idx, 'Q1-EQ1')
+                    self.assertEqual('STOP', state['state'])
+                    await publish('ontrack/v1/equip/S1-PLC1/status', {
+                        'msg_id':'plc-run', 'ts':datetime.now(timezone.utc).isoformat(),
+                        'equip_id':'S1-PLC1', 'state':'RUN'})
+                    for _ in range(100):
                         final = await read_events(client, idx)
                         if any(e["body"].get("step_id") == "S1" and e["body"].get("phase") == "END"
                                for e in final["events"]):
                             break
                         await asyncio.sleep(0.05)
                     else:
-                        self.fail("실물 STOP/FAULT와 독립적으로 가상 S1 공정이 완료되어야 한다")
+                        self.fail("실물 RUN 복구 후 남은 시간으로 S1이 완료되어야 한다")
                     state = await read_equipment(client, idx, "S1-EQ1")
                     supplied = [e['body'] for e in final['events'] if e['body'].get('event_type') == 'KIT_SUPPLIED']
                     self.assertEqual(1, len(supplied))
@@ -134,7 +148,8 @@ class MqttOpcUaIntegrationTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(7, factory.stock['S2','KIT-S2'])
                     self.assertEqual(body, state["current_body_no"])
                     self.assertEqual("IDLE", state["state"])
-                    self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC}, set(transport.subscriptions))
+                    self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC, 'ontrack/v1/equip/S1-PLC1/status',
+                                      'ontrack/v1/equip/Q-CV1/status'}, set(transport.subscriptions))
                 stop.set()
                 await asyncio.wait_for(runner_task, 5)
                 runner_task = None

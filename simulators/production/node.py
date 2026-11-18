@@ -9,11 +9,13 @@ import json
 from datetime import datetime, timezone
 
 from production.contract import KST, to_message
-from production.factory import Factory
+from production.factory import Factory, PHYSICAL_ZONES
 
 PLAN_TOPIC = "ontrack/v1/plan/released"
 FMS_TASK_TOPIC = "ontrack/v1/fms/task"
 RESEND_SEC = 1.0
+PHYSICAL_TOPICS = {f'ontrack/v1/equip/{source}/status': source for source in PHYSICAL_ZONES}
+PHYSICAL_STALE_SEC = 5.0
 
 
 class ProductionNode:
@@ -23,13 +25,15 @@ class ProductionNode:
         self.since_resend = 0.0
         self.seen_task_status = set()
         self.ignored = []  # 처리하지 못한 메시지(이유) — 시험·점검용
+        self.wall_elapsed = 0.0
+        self.physical_status = {}
 
     @property
     def subscriptions(self):
-        return [PLAN_TOPIC, FMS_TASK_TOPIC]
+        return [PLAN_TOPIC, FMS_TASK_TOPIC, *PHYSICAL_TOPICS]
 
     def on_message(self, topic, payload):
-        # 실물 설비 상태와 운송 정책은 DAS/FMS 책임이다. 계약 입력 외 메시지는 무시한다.
+        # 두 실물 원천은 공정 동결 입력만 사용한다. 배차·재배정은 FMS 책임이다.
         if topic not in self.subscriptions:
             return
         try:
@@ -44,6 +48,30 @@ class ProductionNode:
             self._on_plan(data)
         elif topic == FMS_TASK_TOPIC:
             self._on_task(data)
+        elif topic in PHYSICAL_TOPICS:
+            self._on_physical(topic, data)
+
+    def _on_physical(self, topic, data):
+        source = PHYSICAL_TOPICS[topic]
+        try:
+            if data.get('equip_id') != source:
+                raise ValueError('topic/equip_id 불일치')
+            if not isinstance(data.get('msg_id'), str) or not data['msg_id'].strip():
+                raise ValueError('msg_id 문자열이 필요하다')
+            if not isinstance(data.get('ts'), str) or datetime.fromisoformat(data['ts']).tzinfo is None:
+                raise ValueError('timezone을 포함한 ts가 필요하다')
+            allowed = {'RUN','IDLE','STOP','FAULT'} if source == 'S1-PLC1' else {'RUN','STOP','FAULT'}
+            if not isinstance(data.get('state'), str) or data['state'] not in allowed:
+                raise ValueError('지원하지 않는 실물 state')
+            self.physical_status[source] = (data['state'], self.wall_elapsed)
+            self._apply_physical_stops()
+        except (ValueError, TypeError) as exc:
+            self.ignored.append((topic, f'실물 입력 거부: {exc}'))
+
+    def _apply_physical_stops(self):
+        for source, (state, received_at) in self.physical_status.items():
+            stopped = state in {'STOP','FAULT'} or self.wall_elapsed-received_at >= PHYSICAL_STALE_SEC-1e-9
+            self.f.set_external_stop(source, stopped)
 
     def _on_plan(self, data):
         try:
@@ -111,8 +139,20 @@ class ProductionNode:
         self.seen_task_status.add(key)
 
     def advance(self, dt_sim, dt_wall):
-        """단일 owner에서 가상 코어 tick·사건 drain. 실물 상태 판단·운송 정책을 수행하지 않는다."""
-        self.f.tick(dt_sim)
+        """실물 수신 timeout은 wall 경과, 작업 시간은 sim 경과. 모두 단일 owner에서 처리."""
+        if dt_wall <= 0:
+            self._apply_physical_stops()
+            self.f.tick(dt_sim)
+        else:
+            end = self.wall_elapsed + dt_wall
+            while self.wall_elapsed < end-1e-9:
+                deadlines = [at+PHYSICAL_STALE_SEC for _, at in self.physical_status.values()
+                             if at+PHYSICAL_STALE_SEC > self.wall_elapsed+1e-9]
+                boundary = min([end, *deadlines])
+                self._apply_physical_stops()
+                self.f.tick(dt_sim*(boundary-self.wall_elapsed)/dt_wall)
+                self.wall_elapsed = boundary
+            self._apply_physical_stops()
         events = self.f.drain()
         self.since_resend += dt_wall
         if self.since_resend >= RESEND_SEC - 1e-9:

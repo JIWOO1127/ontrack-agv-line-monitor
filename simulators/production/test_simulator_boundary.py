@@ -1,4 +1,4 @@
-"""Stage3-2: 가상 설비는 실물 상태 판단·배차를 하지 않는다."""
+"""11/18 확정: 두 실물 원천의 공정 동결만 수신하고 배차·재배정은 하지 않는다."""
 import json
 import unittest
 
@@ -24,20 +24,20 @@ def at_process(spec, station):
 
 
 class SimulatorBoundaryTest(unittest.TestCase):
-    def test_subscribes_only_to_plan_and_fms_results(self):
+    def test_subscribes_to_plan_fms_and_two_physical_inputs(self):
         node = ProductionNode(Factory(M, START))
-        self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC}, set(node.subscriptions))
+        self.assertEqual({PLAN_TOPIC, FMS_TASK_TOPIC, PLC, INV}, set(node.subscriptions))
 
-    def test_physical_states_cannot_change_s1_or_inspection_output(self):
+    def test_malformed_physical_states_cannot_change_s1_or_inspection_output(self):
         for spec, station in (("PASSENGER", "ST-S1-N"), ("CHASSIS", "ST-Q1-IN")):
             for state in ("RUN", "IDLE", "STOP", "FAULT"):
                 with self.subTest(spec=spec, state=state):
                     baseline = at_process(spec, station)
                     observed = at_process(spec, station)
-                    for topic, equip in ((PLC, "S1-PLC1"), (INV, "Q-CV1")):
+                    for topic, equip in ((PLC, "wrong-plc"), (INV, "wrong-inverter")):
                         observed.on_message(topic, json.dumps({"msg_id": "physical", "equip_id": equip,
                                             "state": state, "ts": START.isoformat()}))
-                    # 미수신/잘못된 외부 입력도 가상 공정에 개입하지 않는다.
+                    # 올바른 실물 입력과 달리 잘못된 입력은 공정에 개입하지 않는다.
                     observed.on_message(PLC, "[]")
                     observed.on_message(INV, "not-json")
                     self.assertEqual(baseline.advance(400, 400), observed.advance(400, 400))
