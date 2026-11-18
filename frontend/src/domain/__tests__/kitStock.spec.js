@@ -9,6 +9,7 @@ const L = buildLayout(loadGithubSheets())
 describe('셀 키트 재고', () => {
   it('단계: 0 결품, 재주문점 이하 보충, 값 없음', () => {
     expect(kitLevel(0, 3)).toBe('empty')
+    expect(kitLevel(-2, 3)).toBe('empty') // 시뮬레이터는 결품을 음수로 보낼 수 있다
     expect(kitLevel(3, 3)).toBe('low')
     expect(kitLevel(4, 3)).toBe('ok')
     expect(kitLevel(null, 3)).toBe('unknown')
@@ -34,6 +35,7 @@ describe('셀 키트 재고', () => {
     const rows = cellKitRows(L, { 'S2|KIT-S2': s2 })
     const row = rows.find((r) => r.zoneId === 'S2')
     expect(row.kitName).toBeTruthy()
+    expect(row).toMatchObject({ qty: 2, maxQty: 8, level: 'low', inboundQty: 5 })
     // S4는 셀 하나에 키트 세 종류 → 세 줄, 같은 키트라도 S4 재고는 따로
     expect(rows.filter((r) => r.zoneId === 'S4').map((r) => r.kitCode)).toEqual([
       'KIT-S1',
@@ -41,6 +43,17 @@ describe('셀 키트 재고', () => {
       'KIT-S3',
     ])
     expect(rows.find((r) => r.zoneId === 'S4' && r.kitCode === 'KIT-S2').qty).toBeNull()
-    expect(row).toMatchObject({ qty: 2, maxQty: 8, level: 'low', inboundQty: 5 })
+  })
+  it('음수 재고: 값은 그대로, 단계는 결품', () => {
+    const neg = mapKitStock({
+      zone_id: 'S2',
+      kit_code: 'KIT-S2',
+      qty: -2,
+      max_qty: 8,
+      reorder_point: 3,
+    })
+    expect(neg.qty).toBe(-2)
+    const row = cellKitRows(L, { 'S2|KIT-S2': neg }).find((r) => r.zoneId === 'S2')
+    expect(row).toMatchObject({ qty: -2, level: 'empty' })
   })
 })

@@ -191,8 +191,9 @@ export function mapEquipment(s) {
   }
 }
 
-/* ───────── 셀 키트 재고 (제안, 서버 미구현 → 온트랙/BE요청_셀키트재고.md) ─────────
- * 서버(제안): zone_id, kit_code, qty, max_qty, reorder_point, inbound_qty, updated_at */
+/* ───────── 셀 키트 재고 (서버 T3-64: GET /api/kit-stocks · /topic/kit-stocks) ─────────
+ * zone_id, kit_code(둘이 키), qty, max_qty, reorder_point, inbound_qty, updated_at
+ * qty = 시뮬레이터 equip/event KIT_CONSUMED·KIT_SUPPLIED의 stock 그대로 (interface.md). 시뮬레이터는 음수도 보낼 수 있다 */
 export function mapKitStock(s) {
   if (!s || typeof s !== 'object') return null
   const zoneId = pick(s, 'zone_id', 'zoneId')

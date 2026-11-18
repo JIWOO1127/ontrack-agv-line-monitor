@@ -1,5 +1,5 @@
 // 충전소 카드 계산 (순수 함수). 기준정보(충전 구역·충전 스테이션·충전기) + 실시간 AGV·작업.
-// 충전 중 판단: 서버 AGV 값에 charging이 오면 그것(지금 백엔드는 안 보냄 → BE 요청서),
+// 충전 중 판단: 서버 AGV 값에 charging이 오면 그것(AgvResponse.charging, 서버 T3-64),
 // 없으면 충전 자리(노드)에 서서 달리지 않는 AGV를 충전 중으로 본다. 가짜 모드는 오류 코드 CHARGING도 본다.
 import { agvBatteryLow } from './master/adapter'
 
@@ -86,6 +86,8 @@ export function chargerInfo(layout, zoneId, agvs, tasks) {
       .map((d) => ({ id: d.id, name: d.name, qty: d.qty, dataSource: d.dataSource })),
     slots,
     coming,
+    // 충전 중을 서버 신호로 아는지 (자리에 있는 AGV가 charging 참·거짓을 보냄). 아니면 위치로 판단
+    chargingKnown: all.some((a) => typeof a.charging === 'boolean'),
     batteryLow: Number.isFinite(S.batteryLow) ? S.batteryLow : null,
     batteryFull: Number.isFinite(S.batteryFull) ? S.batteryFull : null,
     chargeRate: Number.isFinite(S.batChargePerSec) ? S.batChargePerSec : null,

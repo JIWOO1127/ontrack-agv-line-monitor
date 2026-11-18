@@ -39,7 +39,7 @@ export async function fetchZones() {
   return isServer() ? serverList('/api/zones', mapZone) : fakeList('zones')
 }
 
-// 셀 키트 재고 (제안 API GET /api/kit-stocks, 서버 미구현). 서버에 없으면 404 → 화면은 '서버 데이터 없음'
+// 셀 키트 재고 GET /api/kit-stocks (서버 T3-64). 서버에 아직 없으면 404 → 화면은 '서버 데이터 없음'
 export async function fetchKitStocks() {
   return isServer() ? serverList('/api/kit-stocks', mapKitStock) : fakeList('kitStocks')
 }

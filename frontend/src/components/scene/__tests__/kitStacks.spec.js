@@ -27,7 +27,7 @@ describe('3D 셀 키트 재고', () => {
     const maxX1 = Math.max(...k1.map((s) => s.x))
     expect(Math.min(...k2.map((s) => s.x))).toBeGreaterThan(maxX1)
     expect(Math.min(...k3.map((s) => s.x))).toBeGreaterThan(Math.max(...k2.map((s) => s.x)))
-    expect(kitBoxSlots(pad, [0, null])).toEqual([[], []])
+    expect(kitBoxSlots(pad, [0, null, -3])).toEqual([[], [], []])
   })
   it('셀마다 도킹 자리가 있고, 재고만큼 상자·표지를 만든다', () => {
     for (const c of L.CELL_IDS) expect(kitPadOf(S, c)).not.toBeNull()

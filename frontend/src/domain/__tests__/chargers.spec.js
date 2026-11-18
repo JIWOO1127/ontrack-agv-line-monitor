@@ -57,6 +57,8 @@ describe('충전소 카드 계산', () => {
     const at = { x: n1.x, y: n1.y, driving: false, batteryPct: 50 }
     const off = chargerInfo(L, 'CH-A', { a: { agvId: 'a', ...at, charging: false } }, {})
     expect(off.slots[0].agv.charging).toBe(false)
+    expect(off.chargingKnown).toBe(true) // 서버 신호가 있으면 위치 추정 안내를 숨김
+    expect(chargerInfo(L, 'CH-A', { a: { agvId: 'a', ...at } }, {}).chargingKnown).toBe(false)
     const lost = chargerInfo(L, 'CH-A', { a: { agvId: 'a', ...at, comm: 'LOST' } }, {})
     expect(lost.slots[0].agv).toBeNull()
   })

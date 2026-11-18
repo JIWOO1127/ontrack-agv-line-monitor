@@ -105,7 +105,10 @@ const used = computed(() => props.info.slots.filter((s) => s.agv).length)
     </template>
 
     <div class="ov-card-foot">
-      <span class="ov-faint">충전 중 = 충전 자리에 서 있는 AGV (서버 충전 신호 전)</span>
+      <span v-if="!info.chargingKnown" class="ov-faint" data-test="charging-guess"
+        >충전 중 = 충전 자리에 서 있는 AGV (서버 충전 신호 전)</span
+      >
+      <span v-else />
       <button
         type="button"
         class="ov-btn primary"

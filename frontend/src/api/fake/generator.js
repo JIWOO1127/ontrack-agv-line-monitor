@@ -932,8 +932,9 @@ export function createGenerator(sheets, opts = {}) {
     }
   }
 
-  /* ───────── 셀 키트 재고 (재고 기준 시트: 셀·키트별 처음·최대·재주문점·1회 공급량) ─────────
-   * 셀 작업을 시작하면 그 차 사양의 키트를 1개 쓰고, 그 셀·키트 공급이 끝나면 1회 공급량만큼 채운다 */
+  /* ───────── 셀 키트 재고 — 가짜 모드 전용 계산 (재고 기준 시트: 셀·키트별 처음·최대·재주문점·1회 공급량) ─────────
+   * 셀 작업을 시작하면 그 차 사양의 키트를 1개 쓰고(재작업 제외), 그 셀·키트 공급이 끝나면 1회 공급량만큼 채운다.
+   * 서버는 이 계산을 하지 않고 시뮬레이터 KIT_CONSUMED·KIT_SUPPLIED의 stock을 그대로 쓴다(T3-64) */
   function useKit(zoneId, spec) {
     const code = rowsOf(sheets, 'kits').find((r) => r.spec_code === spec)?.kit_code
     const k = kitStocks.get(kitKey(zoneId, code))

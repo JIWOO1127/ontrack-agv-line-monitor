@@ -24,7 +24,7 @@ export const TOPICS = {
   '/topic/tasks': ['task', mapTask],
   '/topic/vehicles': ['vehicle', mapVehicle],
   '/topic/alerts': ['alert', mapAlert],
-  // 셀 키트 재고 (제안 토픽, 서버 미구현 → 온트랙/BE요청_셀키트재고.md). 서버가 안 보내면 아무것도 안 옴
+  // 셀 키트 재고 (서버 T3-64). 서버가 아직 안 보내면 아무것도 안 옴
   '/topic/kit-stocks': ['kitStock', mapKitStock],
 }
 

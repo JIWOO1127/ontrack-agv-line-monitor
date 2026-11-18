@@ -1,6 +1,7 @@
 // 셀 키트 재고 표 (순수 함수). 기준정보 재고 기준(KIT_STOCK) + 실시간 재고(kitStocks).
 // 서버가 아직 재고를 보내지 않으면 qty = null → 화면은 '서버 데이터 없음'과 기준값만 보인다.
-// level: empty(0) · low(재주문점 이하) · ok · unknown(값 없음)
+// 서버 qty는 시뮬레이터 stock 그대로라 음수일 수 있다(결품 허용 정책). 음수도 empty, 막대는 0.
+// level: empty(0 이하) · low(재주문점 이하) · ok · unknown(값 없음)
 
 export function kitLevel(qty, reorderPoint) {
   if (!Number.isFinite(qty)) return 'unknown'

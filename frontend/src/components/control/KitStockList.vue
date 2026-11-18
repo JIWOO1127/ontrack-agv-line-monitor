@@ -1,6 +1,6 @@
 <script setup>
 // 셀 키트 재고 (설비 탭·구역 카드). 셀·키트마다 한 줄 (S4는 세 종류). 칸 막대 = 최대 재고, 진하게 = 지금 재고, 점선 = 재주문점.
-// 서버가 재고를 아직 보내지 않으면 '서버 데이터 없음' (BE 요청: 온트랙/BE요청_셀키트재고.md)
+// 서버가 재고를 아직 보내지 않으면 '서버 데이터 없음' (서버 T3-64). 음수(시뮬레이터 결품 허용)는 '결품 · 부족 n'
 import { computed } from 'vue'
 import { KIT_LEVEL_CLASS } from '@/domain/kitStock'
 import { hms } from './format'
@@ -56,6 +56,7 @@ const pct = (v, max) => (max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) :
       >
       <span class="note" :class="KIT_LEVEL_CLASS[r.level]">
         <template v-if="LEVEL_TEXT[r.level]">{{ LEVEL_TEXT[r.level] }}</template>
+        <template v-if="r.qty < 0"> · 부족 {{ -r.qty }}</template>
         <template v-if="r.inboundQty">
           <span class="ov-muted"> 공급 중 +{{ r.inboundQty }}</span></template
         >

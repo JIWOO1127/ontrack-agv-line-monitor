@@ -6,6 +6,7 @@ import AgvCard from '../AgvCard.vue'
 import ZoneCard from '../ZoneCard.vue'
 import SelectedCard from '../SelectedCard.vue'
 import ChargerCard from '../ChargerCard.vue'
+import KitStockList from '../../control/KitStockList.vue'
 import { buildLayout } from '@/domain/master/adapter'
 import { loadGithubSheets } from '@/domain/master/__tests__/loadMaster'
 
@@ -604,5 +605,24 @@ describe('ChargerCard (충전소)', () => {
     const w = mount(SelectedCard, { props: { selected: { kind: 'charger', id: 'CH-B' }, layout } })
     expect(w.findComponent(ChargerCard).exists()).toBe(true)
     expect(w.find('[data-test="missing"]').exists()).toBe(false)
+  })
+})
+
+describe('KitStockList', () => {
+  it('음수 재고는 결품 · 부족 n, 서버 값이 없으면 안내', () => {
+    const row = (o) => ({
+      zoneId: 'S2',
+      kitCode: 'KIT-S2',
+      maxQty: 8,
+      reorderPoint: 3,
+      inboundQty: 0,
+      ...o,
+    })
+    const w = mount(KitStockList, { props: { rows: [row({ qty: -2, level: 'empty' })] } })
+    expect(w.get('[data-test="kit-qty"]').text()).toBe('-2/8')
+    expect(w.get('[data-test="kit-row"]').text()).toContain('결품 · 부족 2')
+    expect(w.find('[data-test="kit-no-data"]').exists()).toBe(false)
+    const none = mount(KitStockList, { props: { rows: [row({ qty: null, level: 'unknown' })] } })
+    expect(none.find('[data-test="kit-no-data"]').exists()).toBe(true)
   })
 })
