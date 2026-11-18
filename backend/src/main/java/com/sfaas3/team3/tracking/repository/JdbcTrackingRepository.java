@@ -6,6 +6,7 @@ import com.sfaas3.team3.tracking.domain.EquipState;
 import com.sfaas3.team3.tracking.domain.EquipmentEvent;
 import com.sfaas3.team3.tracking.domain.EquipmentState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitEvent;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.StateDurations;
@@ -24,6 +25,7 @@ import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -371,16 +373,38 @@ public class JdbcTrackingRepository implements TrackingRepository {
     // ---------- 설비 이벤트 (T3-47) ----------
 
     @Override
-    public void saveEquipEvent(EquipEventEntry e) {
-        // 이벤트 메시지마다 1행. 같은 msg_id는 한 번만 (UNIQUE(msg_id) + ON CONFLICT DO NOTHING)
-        jdbc.update("""
+    public OptionalLong saveEquipEvent(EquipEventEntry e) {
+        // 이벤트 메시지마다 1행. 같은 msg_id는 한 번만 (UNIQUE(msg_id) + ON CONFLICT DO NOTHING).
+        // RETURNING: 새로 넣은 행만 id가 돌아온다. 이미 있던 msg_id면 0행 → 중복 (T3-64)
+        List<Long> ids = jdbc.query("""
                 INSERT INTO equip_event_message (msg_id, equip_id, event_type, body_no, result, ng_code,
                                                  alarm_code, kit_code, qty, stock, ts, received_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (msg_id) DO NOTHING
-                """,
+                RETURNING id
+                """, (rs, n) -> rs.getLong("id"),
                 e.msgId(), e.equipId(), e.eventType(), e.bodyNo(), e.result(), e.ngCode(),
                 e.alarmCode(), e.kitCode(), e.qty(), e.stock(), time(e.ts()), time(e.receivedAt()));
+        return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
+    }
+
+    /** 설비·키트마다 ts가 가장 늦은 키트 이벤트, 같은 ts면 먼저 저장된 것(id 작은 것) (T3-64) */
+    @Override
+    public List<KitEvent> loadLatestKitEvents() {
+        // DISTINCT ON: (설비, 키트)마다 ORDER BY의 첫 줄만 남긴다 (PostgreSQL). 셀로 합치는 일은 기준정보를 아는 서비스가 한다
+        return jdbc.query("""
+                SELECT DISTINCT ON (equip_id, kit_code) id, msg_id, equip_id, kit_code, stock, ts
+                FROM equip_event_message
+                WHERE event_type IN ('KIT_CONSUMED', 'KIT_SUPPLIED')
+                  AND kit_code IS NOT NULL AND stock IS NOT NULL
+                ORDER BY equip_id, kit_code, ts DESC, id ASC
+                """, (rs, n) -> new KitEvent(
+                        rs.getLong("id"),
+                        rs.getString("msg_id"),
+                        rs.getString("equip_id"),
+                        rs.getString("kit_code"),
+                        rs.getInt("stock"),
+                        instant(rs, "ts")));
     }
 
     /** 설비마다 ts가 늦은 perEquip개. 결과는 설비별로 ts 순서(오래된 것부터) */

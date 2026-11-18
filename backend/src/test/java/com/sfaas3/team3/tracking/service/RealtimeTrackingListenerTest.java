@@ -13,6 +13,7 @@ import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.domain.WorkOrderEvent;
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.KitStockResponse;
 import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
 import com.sfaas3.team3.tracking.dto.ZoneResponse;
@@ -158,6 +159,40 @@ class RealtimeTrackingListenerTest {
 
         assertThat(tracking.equipment("S1-PLC1")).isPresent(); // 복구는 됐다
         assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void 키트_재고가_바뀌면_topic_kit_stocks로_REST_항목과_같은_한_건이_나간다() {
+        start(TrackingRepository.NONE);
+
+        send(msg.equipEvent("S2-EQ1", "kit-consumed").with("stock", -1));
+
+        List<Sent> kits = sent.stream().filter(s -> s.channel().equals(RealtimeChannels.KIT_STOCKS)).toList();
+        assertThat(kits).hasSize(1);
+        assertThat(kits.getFirst().message()).isEqualTo(query.kitStock("S2", "KIT-S2"));
+        KitStockResponse body = (KitStockResponse) kits.getFirst().message();
+        assertThat(body.zoneId()).isEqualTo("S2");
+        assertThat(body.kitCode()).isEqualTo("KIT-S2");
+        assertThat(body.qty()).isEqualTo(-1);
+        assertThat(body.maxQty()).isEqualTo(8);
+        assertThat(body.reorderPoint()).isEqualTo(3);
+        assertThat(body.inboundQty()).isZero();
+        assertThat(body.updatedAt().toInstant()).isEqualTo(T0);
+        assertThat(body.updatedAt().getOffset().getTotalSeconds()).isEqualTo(9 * 3600); // +09:00
+    }
+
+    @Test
+    void 현재값을_바꾸지_않은_키트_이벤트는_topic_kit_stocks로_나가지_않는다() {
+        start(TrackingRepository.NONE);
+        Msg older = msg.equipEvent("S2-EQ1", "kit-consumed").with("stock", 7);
+        clock.advance(Duration.ofSeconds(1));
+        Msg newer = msg.equipEvent("S2-EQ1", "kit-consumed").with("stock", 4);
+
+        send(newer);
+        send(newer); // 같은 msg_id
+        send(older); // 옛 ts
+
+        assertThat(sent).filteredOn(s -> s.channel().equals(RealtimeChannels.KIT_STOCKS)).hasSize(1);
     }
 
     private void send(Msg m) {

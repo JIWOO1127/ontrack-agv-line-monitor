@@ -38,6 +38,8 @@ class MasterDataTrackingProviderTest {
         assertThat(loaded.kitCodes()).isEqualTo(expected.kitCodes());     // 키트 kit_code 3개 (T3-47)
         assertThat(loaded.steps()).isEqualTo(expected.steps());
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
+        assertThat(loaded.equipZones()).isEqualTo(expected.equipZones());   // 설비 → zone_id 23대 (T3-64)
+        assertThat(loaded.kitPolicies()).isEqualTo(expected.kitPolicies()); // 재고 기준 6행, 시트 순서 (T3-64)
     }
 
     @Test

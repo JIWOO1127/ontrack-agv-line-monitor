@@ -62,7 +62,11 @@ class EquipEventTrackingTest {
             assertThat(e.equipId()).isEqualTo(EQUIP);
             assertThat(e.ts()).isEqualTo(T0);
         });
-        assertThat(changes).containsExactly(EQUIP_CHANGE, EQUIP_CHANGE, EQUIP_CHANGE, EQUIP_CHANGE, EQUIP_CHANGE);
+        // 키트 이벤트는 셀 키트 재고도 바꾸므로 KIT_STOCK 알림이 뒤따른다 (T3-64).
+        // 다섯 개가 같은 ts라 보충은 먼저 저장된 사용 이벤트를 넘지 못해 재고 알림이 없다(같은 ts는 선저장 우선)
+        TrackingChange kit = TrackingChange.kitStock("S2", "KIT-S2");
+        assertThat(changes).containsExactly(EQUIP_CHANGE, EQUIP_CHANGE, EQUIP_CHANGE, EQUIP_CHANGE, kit,
+                EQUIP_CHANGE);
     }
 
     @Test

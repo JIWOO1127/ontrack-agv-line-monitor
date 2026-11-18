@@ -93,6 +93,29 @@ class RealtimeWebSocketTest {
     }
 
     @Test
+    void 키트_재고가_바뀌면_topic_kit_stocks로_항목_한_건이_온다() throws Exception {
+        session = loggedIn().connect();
+        BlockingQueue<String> received = StompTestClient.subscribe(session, RealtimeChannels.KIT_STOCKS);
+
+        String body = null;
+        for (int i = 0; i < 25 && body == null; i++) { // 구독이 서버에 닿을 때까지 새 이벤트(새 msg_id·ts)를 넣는다
+            Thread.sleep(5); // ts가 앞 이벤트와 같으면 먼저 저장된 것이 남아 발행하지 않는다
+            tracking.handle("ontrack/v1/equip/S3-EQ2/event", msg.equipEvent("S3-EQ2", "kit-consumed")
+                    .with("kit_code", "KIT-S3").with("stock", -4).json());
+            body = received.poll(200, TimeUnit.MILLISECONDS);
+        }
+
+        assertThat(body).isNotNull();
+        java.util.Map<String, Object> item = JsonPath.read(body, "$");
+        assertThat(item).containsOnlyKeys("zone_id", "kit_code", "qty", "max_qty", "reorder_point", "inbound_qty",
+                "updated_at");
+        assertThat(item).containsEntry("zone_id", "S3").containsEntry("kit_code", "KIT-S3")
+                .containsEntry("qty", -4).containsEntry("max_qty", 4).containsEntry("reorder_point", 1)
+                .containsEntry("inbound_qty", 0);
+        assertThat((String) item.get("updated_at")).endsWith("+09:00");
+    }
+
+    @Test
     void 세션_없이_연결하면_거부된다() throws Exception {
         StompTestClient anonymous = new StompTestClient(port);
 

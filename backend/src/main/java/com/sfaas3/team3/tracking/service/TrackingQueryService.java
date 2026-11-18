@@ -10,6 +10,7 @@ import com.sfaas3.team3.tracking.domain.StepDef;
 import com.sfaas3.team3.tracking.domain.Vehicle;
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.KitStockResponse;
 import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
 import com.sfaas3.team3.tracking.dto.ZoneResponse;
@@ -147,6 +148,19 @@ public class TrackingQueryService {
     }
 
     /** 전역 예외 처리기가 404 NOT_FOUND 오류 형식으로 바꾼다. 메시지에 입력값을 넣지 않는다 */
+    // ---- 셀 키트 재고 (T3-64) ----
+
+    /** 지금 기준정보의 재고 기준 조합 전부, 셀·키트 순. 이벤트를 받기 전 조합은 init_stock */
+    public List<KitStockResponse> kitStocks() {
+        return tracking.kitStocks().stream().map(KitStockResponse::from).toList();
+    }
+
+    /** /topic/kit-stocks 본문. 목록 항목과 같은 모양 */
+    public KitStockResponse kitStock(String zoneId, String kitCode) {
+        return tracking.kitStock(zoneId, kitCode).map(KitStockResponse::from)
+                .orElseThrow(() -> notFound("키트 재고를 찾을 수 없습니다."));
+    }
+
     private static BusinessException notFound(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND, message);
     }

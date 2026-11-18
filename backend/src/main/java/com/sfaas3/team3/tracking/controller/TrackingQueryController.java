@@ -2,6 +2,7 @@ package com.sfaas3.team3.tracking.controller;
 
 import com.sfaas3.team3.tracking.dto.AgvResponse;
 import com.sfaas3.team3.tracking.dto.EquipmentResponse;
+import com.sfaas3.team3.tracking.dto.KitStockResponse;
 import com.sfaas3.team3.tracking.dto.ListResponse;
 import com.sfaas3.team3.tracking.dto.TaskResponse;
 import com.sfaas3.team3.tracking.dto.VehicleResponse;
@@ -64,6 +65,12 @@ public class TrackingQueryController {
     @GetMapping("/agvs/{agvId}")
     public AgvResponse agv(@PathVariable String agvId) {
         return queryService.agv(agvId);
+    }
+
+    /** 셀 키트 재고 목록. 재고 기준 조합 전부, 셀·키트 순 (T3-64) */
+    @GetMapping("/kit-stocks")
+    public ListResponse<KitStockResponse> kitStocks() {
+        return ListResponse.of(queryService.kitStocks());
     }
 
     /** FMS task 목록. ?status=, ?agv_id= 로 거른다 (T3-26) */
