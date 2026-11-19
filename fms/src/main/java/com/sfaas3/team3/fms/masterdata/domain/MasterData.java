@@ -1,5 +1,6 @@
 package com.sfaas3.team3.fms.masterdata.domain;
 
+import com.sfaas3.team3.fms.charge.domain.ChargeSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +13,14 @@ import java.util.Optional;
  * 로더가 생기면 이 모델을 채우도록 한다(계획 단계 1).
  */
 public record MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
-                         Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies) {
+                         Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies,
+                         ChargeSettings chargeSettings, Map<String, String> chargeZoneOfAgv) {
+
+    /** 충전 기준을 모르는 곳(시험 등)에서 쓰는 생성자. 충전 관리는 꺼진다(chargeSettings null). */
+    public MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
+                      Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies) {
+        this(graph, stations, agvs, specs, settings, kitPolicies, null, Map.of());
+    }
 
     /** 재고 기준을 모르는 곳(시험 등)에서 쓰는 생성자. */
     public MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,

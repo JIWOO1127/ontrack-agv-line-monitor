@@ -66,6 +66,13 @@ public final class Dispatcher {
     private final MasterData md;
     private final RouteFinder routes;
     private final CellSelector cells;
+    /** 새 task 를 맡길 수 없는 AGV(충전 중·충전 필요 등). 기본은 아무도 빼지 않는다. */
+    private java.util.function.Predicate<String> excluded = id -> false;
+
+    /** 이 조건이 true 인 AGV 는 배차 후보에서 뺀다(예: 충전 관리, T3-44). */
+    public void excludeWhen(java.util.function.Predicate<String> excluded) {
+        this.excluded = excluded == null ? id -> false : excluded;
+    }
 
     public Dispatcher(MasterData md, RouteFinder routes, CellSelector cells) {
         this.md = md;
@@ -134,7 +141,7 @@ public final class Dispatcher {
                 boolean sawUnknownNode = false;
                 for (AgvProfile profile : md.agvs().values()) {
                     if (profile.type() != wantedAgv || busy.contains(profile.agvId())
-                            || fleet.isQuarantined(profile.agvId())) {
+                            || fleet.isQuarantined(profile.agvId()) || excluded.test(profile.agvId())) {
                         continue;
                     }
                     Optional<AgvSnapshot> snap = fleet.snapshot(profile.agvId());

@@ -2,6 +2,8 @@ package com.sfaas3.team3.fms.mqtt.adapter;
 
 import com.sfaas3.team3.fms.cell.domain.CellSelector;
 import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
+import com.sfaas3.team3.fms.charge.domain.ChargeManager;
+import com.sfaas3.team3.fms.charge.domain.ChargeRouting;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
 import com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader;
@@ -60,10 +62,16 @@ public final class FmsRuntime {
                 }, TaskBoard.startRevisionAt(clock.instant())); // 재시작 뒤 revision 이 이전보다 커야 OnTrack 이 받는다
         FleetRegistry fleet = new FleetRegistry(clock, masterData.settings().commLost(),
                 masterData.settings().reassignWait(), masterData.agvs().keySet());
-        Dispatcher dispatcher = new Dispatcher(masterData, new RouteFinder(masterData.graph()), new CellSelector());
+        RouteFinder routes = new RouteFinder(masterData.graph());
+        Dispatcher dispatcher = new Dispatcher(masterData, routes, new CellSelector());
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
         this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
                 FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false), masterData::kitPolicy);
+        if (masterData.chargeSettings() != null) { // 기준정보에 충전 기준이 있을 때만 충전 관리를 켠다
+            ChargeManager charge = new ChargeManager(masterData.chargeSettings(), masterData.chargeZoneOfAgv());
+            dispatcher.excludeWhen(charge::excludedFromAssignment);
+            handler.enableCharge(charge, new ChargeRouting(masterData, routes, fleet, masterData.chargeSettings()));
+        }
     }
 
     public synchronized void start() {
