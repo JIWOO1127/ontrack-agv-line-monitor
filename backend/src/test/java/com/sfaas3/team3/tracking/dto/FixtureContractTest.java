@@ -43,7 +43,6 @@ class FixtureContractTest {
                 Arguments.of("vehicle-event-body-registered", VehicleEventMessage.class),
                 Arguments.of("vehicle-event-step", VehicleEventMessage.class),
                 Arguments.of("fms-task", FmsTaskMessage.class),
-                Arguments.of("fms-task-kit-supply", FmsTaskMessage.class),
                 Arguments.of("fms-assignment", FmsAssignmentMessage.class));
     }
 
@@ -116,16 +115,6 @@ class FixtureContractTest {
             String topic = "ontrack/v1/equip/" + Messages.fixture(fixture).get("equip_id").asString() + "/event";
             assertThat(handle(service, topic, fixture)).as(fixture).isEqualTo(Status.ACCEPTED);
         }
-        assertThat(service.rejectedCount()).isZero();
-    }
-
-    @Test
-    void KIT_SUPPLY_fixture는_검사를_통과해_반영된다() {
-        MutableClock clock = new MutableClock(Instant.parse("2026-11-18T09:50:00Z"));
-        TrackingService service = new TrackingService(TestMasterData.basic(), clock);
-
-        assertThat(handle(service, Messages.FMS_TASK_TOPIC, "fms-task-kit-supply"))
-                .isEqualTo(Status.ACCEPTED);
         assertThat(service.rejectedCount()).isZero();
     }
 

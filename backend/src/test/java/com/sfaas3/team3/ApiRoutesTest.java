@@ -44,7 +44,6 @@ class ApiRoutesTest {
                 "GET /api/plans",
                 "POST /api/plans",
                 "POST /api/plans/{plan_id}/releases",
-                "POST /api/reports/interpretations", // T3-74 보고서 AI 해석
                 "GET /api/users",
                 "POST /api/users",
                 "PATCH /api/users/{employeeNo}",

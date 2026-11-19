@@ -1,5 +1,3 @@
--- [V7로 반영됨, 11/18] 이 파일은 리뷰 기록용 원본이다. 실제 표는 backend/src/main/resources/db/migration/V7__create_master_data_version.sql.
--- 표를 바꾸려면 이 파일이 아니라 새 마이그레이션(V8 이후)을 추가한다(AGENTS.md §6).
 -- 기준정보 행 변경 감사 상세 변경안 (T3-24) — 사람 리뷰 후 반영 (AGENTS.md §6, §10)
 -- Flyway 후보: master_data_version 변경안이 승인·반영된 뒤 다음 번호의 새 마이그레이션으로 옮긴다.
 -- 이 파일은 리뷰용 SQL이며 AI가 backend/src/main/resources/db/migration/에 직접 넣지 않는다.

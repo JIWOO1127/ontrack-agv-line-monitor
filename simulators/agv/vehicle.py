@@ -9,7 +9,7 @@ from enum import Enum
 from common.masterdata import MasterData
 from agv.order import OrderPlan, uint32
 
-LOAD_MARK = "적재"  # legacy 경로에서 적재 후보 station_type(차체 적재, 하역·적재, 키트 적재)
+LOAD_MARK = "적재"  # station_type 에 이 글자가 있는 노드에서 싣는다(예: 차체 적재, 하역·적재)
 
 
 class Phase(Enum):
@@ -371,17 +371,8 @@ class AgvVehicle:
         self.dirty = True
 
     def _is_load_node(self, node_id):
-        # Legacy FMS path = current position -> pickup -> final drop.
-        # A previous drop cell is also '하역·적재'; it must not steal the new pickup.
-        destination = self.master.station_of_node(self.path[-1]) if self.path else None
-        if destination is None or "하역" not in destination.station_type:
-            return False  # Empty reposition/charging orders do not imply a pickup.
-        for index in range(len(self.path)-2, -1, -1):
-            station = self.master.station_of_node(self.path[index])
-            if (station is not None and station.agv_kind == self.spec.agv_kind
-                    and LOAD_MARK in station.station_type):
-                return self.idx == index and node_id == station.node_id
-        return False
+        s = self.master.station_of_node(node_id)
+        return s is not None and LOAD_MARK in s.station_type
 
     # ---- 보고용 ----
     @property

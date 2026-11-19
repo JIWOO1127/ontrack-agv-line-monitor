@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * DB 모드에서 같은 기준정보 버전(master_data_version, 마이그레이션 V7)이 REST와 M8 조회에
+ * DB 모드에서 같은 기준정보 버전(master_data_version, 변경안 docs/design/master-data-version-schema.sql)이 REST와 M8 조회에
  * 모두 반영되는지 실제 PostgreSQL로 확인한다. 둘 다 MasterDataQueryService → JdbcMasterDataVersionStore로 읽는다.
  * (T3-24 전에는 master_data_row를 읽었다. 전환 정책은 master-data-load.md 10장)
  *

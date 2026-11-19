@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit;
 import org.eclipse.paho.client.mqttv3.MqttClient;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -75,11 +74,6 @@ class RealtimeEndToEndTest {
     int port;
 
     private final Messages msg = new Messages(Clock.systemUTC());
-
-    @BeforeAll
-    static void migrateWithKitSupplyProposal() {
-        TrackingDb.migrate(PG);
-    }
 
     @Test
     void 브로커로_보낸_차량_이벤트가_WebSocket_구독자에게_온다() throws Exception {

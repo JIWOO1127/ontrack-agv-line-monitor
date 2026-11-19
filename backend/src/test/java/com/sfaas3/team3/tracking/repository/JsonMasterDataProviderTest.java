@@ -28,7 +28,6 @@ class JsonMasterDataProviderTest {
         assertThat(loaded.kitCodes()).isEqualTo(expected.kitCodes()); // T3-47
         assertThat(loaded.steps()).isEqualTo(expected.steps());
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
-        assertThat(loaded.stationZones()).isEqualTo(expected.stationZones());
     }
 
     @Test

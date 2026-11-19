@@ -37,8 +37,7 @@ python -m agv --host localhost --port 1883 --handling-mode explicit # 새 FMS pi
 
 - **대수·속도·배터리는 기준정보**: `agvs`(처음 위치 = `home_station` 의 노드, 속도 `speed_empty_mps`/`speed_loaded_mps`), `edges`(길이), `settings`(이동 소모 0.012 %p/m, 대기 0.0003 %p/s, 충전 0.1 %p/s). 행을 더하면 코드 수정 없이 대수가 는다.
 - order 의 `nodes`(sequenceId 순)를 차례로 지난다. 간선 시간 = 길이 ÷ 속도(싣지 않으면 1.2, 싣고 있으면 1.0 m/s). 위치는 간선 위에서 보간한다.
-- **명시적 취급**: 기본 auto에서도 HARD 액션 또는 horizon이 있는 주문은 자동으로 명시적 취급을 선택한다. `--handling-mode explicit`는 모든 주문에서 위치 기반 취급을 금지하는 강제 옵션이며 액션 주문 실행에 필수는 아니다. released 노드의 HARD pick/drop만 수행하며 WAITING/RUNNING/FINISHED/FAILED와 단일 BODY 또는 KIT loads를 보고한다.
-- **legacy auto 취급**: 액션 없고 전 경로가 확정된 주문만 `현재 위치 → 단일 픽업 → 최종 하역`으로 해석한다. 최종 하역지 직전의 마지막 적재 가능 스테이션(AGV 종류 일치)에서만 자동 적재하므로 이전 하역 셀에서 새 BF 화물을 싣지 않는다. 셀→검사의 픽업이 출발 셀이면 그 셀에서 적재하며, 키트도 같은 경로 규칙을 사용한다. 목적지가 충전/대기 등 하역 스테이션이 아니면 자동 적재하지 않는다. 복수 픽업·임의 순회 경로는 HARD 액션으로 지시해야 한다.
+- **명시적 취급**: 새 연동은 `--handling-mode explicit`. released 노드의 HARD pick/drop만 수행하며 WAITING/RUNNING/FINISHED/FAILED와 단일 BODY 또는 KIT loads를 보고한다. 위치만 보고 자동 취급하지 않는다. 기본 auto의 기존 무액션·전 구간 확정 주문만 적재 스테이션/마지막 노드에서 자동 취급한다.
 - **완료 뒤에도 `orderId` 를 비우지 않는다.** 다음 order 를 받을 때까지 그대로이고 `nodeStates`·`edgeStates` 만 비운다(FMS 의 COMPLETED 판정과 맞춤).
 - **같은 `(orderId, orderUpdateId)`**의 동일 내용 재전송은 재실행하지 않는다. 진행 중 높은 update는 기존 base 끝 노드를 앵커로 horizon을 교체·확정한다. released=false 간선 진입 금지, 마지막 base 노드에서 대기한다. [갱신 형식](../../docs/design/agv-order-execution.md)을 따른다.
 - **거절**: 없는 노드·없는 간선·현재 위치와 다른 시작 노드·배터리 0 → `state.errors` 에 `orderError`/`batteryError`(WARNING)를 넣고 10초 뒤 지운다. 상태는 바뀌지 않는다.
@@ -74,15 +73,3 @@ actionId 결과는 프로세스 메모리에만 보존하며 재시작 이후 �
 
 
 T3-27 재할당 지원: State.orderUpdateId는 수락한 값을 보고한다. 같은 로봇 재수락은 마지막 노드 sequence를 이어 쓰고, 작업을 처음 받는 다른 로봇은 sequence=0부터 시작한다. 실제 FMS의 새 기능과 공동 통합은 별도 검증한다.
-
-## T3-44 충전 연동 확인 (2026-11-18)
-
-task 매핑 없이 `CHG-...` order를 받는다. 충전소 station ID(ST-CHA-*/ST-CHB-*) 자체가 아니라 기준정보의 연결 node ID(D_CHA*/D_CHB*)를 VDA order.nodes[].nodeId에 넣어야 한다. 현재 위치부터 유효한 released 경로를 주면 충전소 도착 후 IDLE/DONE 상태에서 자동 충전하고 state.batteryState.charging=true를 보고한다. 별도 startCharging 액션은 구현하지 않았으며 이동 중 충전 주문이 취소/실패하면 실제 충전소 도착을 가정하지 않는다.
-
-충전소 도착·주문 완료 후 코어의 advance가 호출되는 동안은 network_connected=false여도 배터리가 계속 증가한다. 일반 MQTT 단절에서 runner tick이 계속 호출되면 이 동작을 따른다. 반면 CLI `--drop`은 app.run에서 해당 runner tick 자체를 생략하므로 배터리도 동결되며 `--recover` 후 다시 충전한다. 두 단절 방식을 구분해야 한다. 단절 중 MQTT state는 수신할 수 없으며, 복귀 상태에서 배터리와 charging=true를 확인한다. 충전소로 이동 중 단절되면 위치는 동결되며 복귀 후 자동 이동을 재개하지 않는다. FMS가 기존 주문 cancelOrder를 처리하고 새 경로를 보내야 한다.
-
-따라서 FMS가 단절 즉시 충전기 예약을 반환하면, 기존 AGV가 실제로 그 충전소에 남아 있는 동안 다른 AGV에 같은 자리를 배정할 수 있다. 시뮬레이터는 물리 충전기 점유를 상호 배제하지 않는다. 위치 불명 AGV의 충전기 예약 해제·복귀 주문 취소 정책은 FMS/PM 확인 필요이며, 이번 확인에서는 동작을 임의로 바꾸지 않았다.
-
-`cd simulators; python -m unittest agv.test_charge_integration -v`: 3개 PASS, 기준정보의 충전소 4곳을 포함한다. 실제 FMS PR #100 프로세스와 MQTT 공동 시험은 실행하지 못함. 시험 작성 초기 AgvSpec 속성명을 kind로 잘못 사용해 오류가 났고, 실제 속성 agv_kind로 수정한 뒤 통과했다.
-
-11/19 auto 픽업 회귀 수정·교차로 연동 확인: [주문 실행 계약의 확인 결과](../../docs/design/agv-order-execution.md#1119-auto-픽업-회귀와-t3-42-연동-확인)를 따른다. AGV 간 점유·충돌 방지는 시뮬레이터가 수행하지 않는다.

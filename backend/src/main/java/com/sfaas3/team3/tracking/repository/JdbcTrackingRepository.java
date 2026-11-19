@@ -282,21 +282,20 @@ public class JdbcTrackingRepository implements TrackingRepository {
         // 1) 현재 상태. WHERE: revision이 더 클 때만 덮어쓴다 → DB에서도 옛 상태로 되돌아가지 않는다
         jdbc.update("""
                 INSERT INTO fms_task (task_id, type, status, body_no, plan_id, plan_seq, spec, leg,
-                                      from_station, to_station, kit_code, qty, agv_id, eta_s, block_cause,
-                                      revision, ts, received_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      from_station, to_station, agv_id, eta_s, block_cause, revision,
+                                      ts, received_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (task_id) DO UPDATE SET
                     type = EXCLUDED.type, status = EXCLUDED.status, body_no = EXCLUDED.body_no,
                     plan_id = EXCLUDED.plan_id, plan_seq = EXCLUDED.plan_seq, spec = EXCLUDED.spec,
                     leg = EXCLUDED.leg, from_station = EXCLUDED.from_station, to_station = EXCLUDED.to_station,
-                    kit_code = EXCLUDED.kit_code, qty = EXCLUDED.qty,
                     agv_id = EXCLUDED.agv_id, eta_s = EXCLUDED.eta_s, block_cause = EXCLUDED.block_cause,
                     revision = EXCLUDED.revision, ts = EXCLUDED.ts, received_at = EXCLUDED.received_at
                 WHERE fms_task.revision < EXCLUDED.revision
                 """,
                 task.taskId(), task.type(), task.status(), task.bodyNo(), task.planId(), task.planSeq(),
-                task.spec(), task.leg(), task.fromStation(), task.toStation(), task.kitCode(), task.qty(),
-                task.agvId(), task.etaS(), task.blockCause(), task.revision(), time(task.ts()), time(task.receivedAt()));
+                task.spec(), task.leg(), task.fromStation(), task.toStation(), task.agvId(), task.etaS(),
+                task.blockCause(), task.revision(), time(task.ts()), time(task.receivedAt()));
 
         // 2) 상태 변화 이력. (task_id, revision)이나 msg_id가 이미 있으면 넣지 않는다 (ON CONFLICT 대상 없이 = 모든 UNIQUE)
         jdbc.update("""
@@ -363,8 +362,6 @@ public class JdbcTrackingRepository implements TrackingRepository {
                 rs.getObject("leg", Integer.class),
                 rs.getString("from_station"),
                 rs.getString("to_station"),
-                rs.getString("kit_code"),
-                rs.getObject("qty", Integer.class),
                 rs.getString("agv_id"),
                 rs.getObject("eta_s", Integer.class),
                 rs.getString("block_cause"),

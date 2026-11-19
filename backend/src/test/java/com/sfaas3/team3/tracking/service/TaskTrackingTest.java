@@ -76,46 +76,6 @@ class TaskTrackingTest {
         assertThat(changes).hasSize(2);
     }
 
-    @Test
-    void KIT_SUPPLY는_키트와_수량을_현재_task에_저장한다() {
-        Msg supply = msg.fmsTask(TASK, "ASSIGNED", 2)
-                .with("type", "KIT_SUPPLY")
-                .with("kit_code", "KIT-S2")
-                .with("qty", 6);
-
-        assertThat(send(supply)).isEqualTo(Status.ACCEPTED);
-
-        FmsTask task = service.task(TASK).orElseThrow();
-        assertThat(task.kitCode()).isEqualTo("KIT-S2");
-        assertThat(task.qty()).isEqualTo(6);
-    }
-
-    @Test
-    void BODY_TRANSFER에_키트와_수량이_오면_검사하고_그대로_저장한다() {
-        Msg transfer = msg.fmsTask(TASK, "ASSIGNED", 2)
-                .with("kit_code", "KIT-S1")
-                .with("qty", 2);
-
-        assertThat(send(transfer)).isEqualTo(Status.ACCEPTED);
-        assertThat(service.task(TASK).orElseThrow())
-                .extracting(FmsTask::kitCode, FmsTask::qty)
-                .containsExactly("KIT-S1", 2);
-    }
-
-    @Test
-    void BODY_TRANSFER에_모르는_키트나_0이하_수량이_오면_거부한다() {
-        Msg transfer = msg.fmsTask(TASK, "ASSIGNED", 2)
-                .with("kit_code", "KIT-S1")
-                .with("qty", 2);
-
-        assertThat(send(transfer.with("kit_code", "KIT-X"))).isEqualTo(Status.REJECTED);
-        assertThat(send(transfer.with("qty", 0))).isEqualTo(Status.REJECTED);
-        assertThat(send(transfer.with("qty", -1))).isEqualTo(Status.REJECTED);
-        assertThat(service.rejectedCount(RejectReason.UNKNOWN_ID)).isEqualTo(1);
-        assertThat(service.rejectedCount(RejectReason.INVALID_VALUE)).isEqualTo(2);
-        assertThat(service.tasks()).isEmpty();
-    }
-
     // ---- 같은 요청 두 번, 순서 ----
 
     @Test
@@ -262,33 +222,6 @@ class TaskTrackingTest {
     void revision이_1보다_작거나_eta_s가_음수면_거부한다() {
         assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 0))).isEqualTo(Status.REJECTED);
         assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 2).with("eta_s", -1))).isEqualTo(Status.REJECTED);
-        assertThat(service.rejectedCount(RejectReason.INVALID_VALUE)).isEqualTo(2);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"kit_code", "qty"})
-    void KIT_SUPPLY의_키트나_수량이_빠지면_거부한다(String field) {
-        Msg supply = msg.fmsTask(TASK, "ASSIGNED", 2)
-                .with("type", "KIT_SUPPLY")
-                .with("kit_code", "KIT-S2")
-                .with("qty", 6)
-                .without(field);
-
-        assertThat(send(supply)).isEqualTo(Status.REJECTED);
-        assertThat(service.rejectedCount(RejectReason.MISSING_FIELD)).isEqualTo(1);
-    }
-
-    @Test
-    void KIT_SUPPLY의_모르는_키트와_0이하_수량은_거부한다() {
-        Msg supply = msg.fmsTask(TASK, "ASSIGNED", 2)
-                .with("type", "KIT_SUPPLY")
-                .with("kit_code", "KIT-S2")
-                .with("qty", 6);
-
-        assertThat(send(supply.with("kit_code", "KIT-X"))).isEqualTo(Status.REJECTED);
-        assertThat(send(supply.with("qty", 0))).isEqualTo(Status.REJECTED);
-        assertThat(send(supply.with("qty", -1))).isEqualTo(Status.REJECTED);
-        assertThat(service.rejectedCount(RejectReason.UNKNOWN_ID)).isEqualTo(1);
         assertThat(service.rejectedCount(RejectReason.INVALID_VALUE)).isEqualTo(2);
     }
 

@@ -1,5 +1,6 @@
 package com.sfaas3.team3.fms.masterdata.adapter;
 
+import com.sfaas3.team3.fms.charge.domain.ChargeSettings;
 import com.sfaas3.team3.fms.common.JsonSupport;
 import com.sfaas3.team3.fms.masterdata.domain.Graph;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData;
@@ -94,11 +95,15 @@ public final class MasterDataLoader {
         double empty = d.emptySpeedMps();
         double loaded = d.loadedSpeedMps();
         Duration reassignWait = d.reassignWait();
+        Double chargeEntry = null;
+        Double chargeRelease = null;
         for (JsonNode s : settings) {
             switch (JsonSupport.text(s, "item")) {
                 case "통신 끊김 판정 시간" -> commLost = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 case "AGV 무적재 속도" -> empty = JsonSupport.number(s, "value");
                 case "AGV 적재 속도" -> loaded = JsonSupport.number(s, "value");
+                case "충전 진입 기준" -> chargeEntry = JsonSupport.number(s, "value");
+                case "충전 완료 기준" -> chargeRelease = JsonSupport.number(s, "value");
                 case "재배정 대기 시간" -> reassignWait = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 default -> { }
             }
@@ -109,9 +114,28 @@ public final class MasterDataLoader {
                     JsonSupport.integer(k, "init_stock"), JsonSupport.integer(k, "max_stock"),
                     JsonSupport.integer(k, "reorder_point"), JsonSupport.integer(k, "supply_qty")));
         }
+        // 충전 관리는 진입·완료 기준이 둘 다 있을 때만 켠다. 값이 서로 맞지 않으면 ChargeSettings 가 예외를 낸다.
+        ChargeSettings charge = null;
+        Map<String, String> chargeZones = new LinkedHashMap<>();
+        for (JsonNode a : agvs) {
+            JsonNode z = a.get("charge_zone");
+            if (z != null && z.isString() && !z.asString().isBlank()) {
+                chargeZones.put(JsonSupport.text(a, "agv_id"), z.asString());
+            }
+        }
+        if (chargeEntry != null && chargeRelease != null) {
+            List<ChargeSettings.Charger> chargers = new ArrayList<>();
+            for (JsonNode s : stations) {
+                if ("충전".equals(JsonSupport.text(s, "station_type"))) {
+                    chargers.add(new ChargeSettings.Charger(JsonSupport.text(s, "station_id"),
+                            JsonSupport.text(s, "zone_id")));
+                }
+            }
+            charge = new ChargeSettings(chargeEntry, chargeRelease, chargers);
+        }
         return new MasterData(graph, st, ag, sp,
                 new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait),
-                List.copyOf(kits));
+                List.copyOf(kits), charge, Map.copyOf(chargeZones));
     }
 
     /** "없음" 은 셀이 없다는 뜻(CHASSIS). */

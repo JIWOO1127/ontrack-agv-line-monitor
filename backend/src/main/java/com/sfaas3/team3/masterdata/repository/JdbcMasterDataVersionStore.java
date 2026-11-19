@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * master_data_version 표(마이그레이션 V7)에 기준정보 버전을 저장하고
+ * master_data_version 표(변경안 docs/design/master-data-version-schema.sql, 사람 리뷰 전)에 기준정보 버전을 저장하고
  * 최신 버전을 읽는다. load-to-db=true일 때 조회·반영이 모두 이것 하나를 쓴다. master_data_row는 읽지도 쓰지도 않는다.
  *
  * <p>버전 하나 = 16개 시트 스냅샷 한 행(jsonb). 시트마다 {"sheet","columns","rows"}를 넣고, 읽을 때 columns 순서로

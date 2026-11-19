@@ -161,7 +161,7 @@ public class GlobalExceptionHandler {
             case USER_NOT_FOUND, NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
             case NOT_IMPLEMENTED -> HttpStatus.NOT_IMPLEMENTED;
-            case MQTT_UNAVAILABLE, AI_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case MQTT_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case PAYLOAD_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
             case INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

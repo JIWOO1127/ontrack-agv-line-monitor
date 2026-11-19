@@ -1,7 +1,6 @@
 // 관제 서랍 계산 (순수 함수). 화면 컴포넌트는 이 결과만 그린다 → 테스트가 쉽다.
 // 입력은 계약서의 정규화 모양(Alert, Vehicle, Task, Equipment, PlanItem)이다.
 import { agvBusy } from '@/domain/plantItems'
-import { isCharging } from '@/domain/chargers'
 import { agvBatteryLow } from '@/domain/master/adapter'
 import { ALERT_KIND_LABEL } from './format'
 
@@ -166,112 +165,20 @@ export function doneText(kpi) {
 }
 
 // KPI: 계산할 수 있는 것만. 못 하면 null (화면에 '—')
-// 기간 (T3-67): 계획 달성·직행률 = 오늘(한국 날짜, 출고 시각 기준) · 시간당 생산 = 최근 60분 · 재공·AGV = 지금 ·
-// 설비 가동률 = 서버가 켜진 뒤 누적(utilization). 서버 값이 없으면 지금 RUN 비율로 대신한다(equipUtilLive)
-export const UPH_WINDOW_MS = 3600_000
-export const UPH_BIN_MS = 600_000 // 시간당 생산 막대 한 칸 = 10분
-const KST_MS = 9 * 3600_000
-const kstDay = (ms) => Math.floor((ms + KST_MS) / 86_400_000)
-const fin = (v) => typeof v === 'number' && Number.isFinite(v)
-const reworksOf = (v) => (fin(v?.reworkCount) ? v.reworkCount : reworkCount(v))
-
-export function kpis({ vehicles, equipments, agvs, plans, zones, now = Date.now() } = {}) {
+export function kpis({ vehicles, equipments, agvs, plans }) {
   const vs = toList(vehicles)
-  const doneVs = vs.filter((v) => v.status === 'DONE')
-  const doneCount = doneVs.length
+  const doneCount = vs.filter((v) => v.status === 'DONE').length
   const prog = planProgress(plans)
-  const allEq = toList(equipments)
-  const eq = allEq.filter((e) => e.state && e.state !== 'UNKNOWN')
+  const eq = toList(equipments).filter((e) => e.state && e.state !== 'UNKNOWN')
   const running = eq.filter((e) => e.state === 'RUN').length
   const ag = toList(agvs)
   const busyCount = ag.filter(agvBusy).length
-
-  // 직행률: 오늘 출고한 차 중 재작업이 없는 차
-  const today = kstDay(now)
-  const doneToday = doneVs.filter((v) => fin(v.finishedAt) && kstDay(v.finishedAt) === today)
-  const fpyOk = doneToday.filter((v) => reworksOf(v) === 0).length
-
-  // 시간당 생산: 최근 60분 출고 대수 + 10분 단위 6칸(오래된 칸 → 최근 칸)
-  const bins = Array(UPH_WINDOW_MS / UPH_BIN_MS).fill(0)
-  let uph = 0
-  for (const v of doneVs) {
-    if (!fin(v.finishedAt)) continue
-    const age = now - v.finishedAt
-    if (age < 0 || age >= UPH_WINDOW_MS) continue
-    uph++
-    bins[bins.length - 1 - Math.floor(age / UPH_BIN_MS)]++
-  }
-  // 첫 투입 뒤 60분이 안 지났으면 시간당 생산을 목표와 비교하지 않는다 (판단 보류)
-  const firstIn = vs.reduce(
-    (m, v) => (fin(v.createdAt) && v.createdAt < m ? v.createdAt : m),
-    Infinity,
-  )
-  const uphSettled = fin(firstIn) && now - firstIn >= UPH_WINDOW_MS
-
-  // 도넛·칸 그림용 구성 (T3-67 시안): 재공은 차가 있는 구역, 설비·AGV는 지금 상태
-  const wipParts = { main: 0, bf: 0, cell: 0, insp: 0, other: 0 }
-  for (const v of vs) {
-    if (v.status === 'DONE') continue
-    const z = String(v.currentZone ?? '')
-    if (z === 'BF') wipParts.bf++
-    else if (/^S\d/.test(z)) wipParts.cell++
-    else if (/^Q\d/.test(z) || z === 'OUT') wipParts.insp++
-    else if (z === 'IN' || /^M\d/.test(z)) wipParts.main++
-    else wipParts.other++
-  }
-  const equipParts = { run: 0, idle: 0, stop: 0, down: 0 }
-  for (const e of eq) {
-    if (e.state === 'RUN') equipParts.run++
-    else if (e.state === 'DOWN') equipParts.down++
-    else if (e.state === 'STOP') equipParts.stop++
-    else equipParts.idle++ // IDLE·STARVED·BLOCKED = 일감 없음·막힘
-  }
-  const agvParts = { busy: 0, idle: 0, charge: 0, err: 0 }
-  for (const a of ag) {
-    if (a.comm === 'NONE') continue
-    if (isCharging(a)) agvParts.charge++
-    else if (a.comm === 'LOST' || a.errors?.length) agvParts.err++
-    else if (agvBusy(a)) agvParts.busy++
-    else agvParts.idle++
-  }
-
-  // 설비 가동률: 서버 누적 utilization(0~1) 평균
-  const utils = allEq.map((e) => e.utilization).filter(fin)
-  const bf = toList(zones).find((z) => z.zoneId === 'BF')
-
-  // 계획 완료 수: 서버가 진행률(done)을 주면 그 값, 아니면 발행된 계획 ID가 붙은 출고 차량 수 (계획 밖 차는 세지 않는다)
-  const livePlanIds = new Set(
-    toList(plans)
-      .filter((p) => (p.status === 'RELEASED' || p.status === 'DONE') && p.planId)
-      .map((p) => p.planId),
-  )
-  const planDoneByVehicles = livePlanIds.size
-    ? doneVs.filter((v) => livePlanIds.has(v.planId)).length
-    : null
-
   return {
     done: vs.length ? doneCount : null,
-    planDone: prog.total ? (prog.done ?? (vs.length ? planDoneByVehicles : null)) : null,
+    planDone: prog.total ? prog.done : null,
     planTotal: prog.total || null,
     wip: vs.length ? vs.length - doneCount : null,
-    // 시간당 생산 (최근 60분)
-    uph: vs.length ? uph : null,
-    uphBins: vs.length ? bins : null,
-    uphSettled,
-    // 직행률 (오늘)
-    doneToday: vs.length ? doneToday.length : null,
-    fpyOk: vs.length ? fpyOk : null,
-    fpyPct: doneToday.length ? Math.round((fpyOk / doneToday.length) * 1000) / 10 : null,
-    // 재공 옆 BF 칸
-    wipParts: vs.length ? wipParts : null,
-    equipParts: eq.length ? equipParts : null,
-    agvParts: ag.length ? agvParts : null,
-    bufferUsed: bf?.bufferUsed ?? null,
-    bufferCapacity: bf?.bufferCapacity ?? null,
     equipRunPct: eq.length ? Math.round((running / eq.length) * 100) : null,
-    equipUtilPct: utils.length
-      ? Math.round((utils.reduce((a, b) => a + b, 0) / utils.length) * 100)
-      : null,
     equipRunning: eq.length ? running : null,
     equipKnown: eq.length || null,
     equipDown: eq.length ? eq.filter((e) => e.state === 'DOWN').length : null,

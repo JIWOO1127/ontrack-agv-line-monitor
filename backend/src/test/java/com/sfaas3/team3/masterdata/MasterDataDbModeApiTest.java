@@ -16,12 +16,17 @@ import com.sfaas3.team3.common.realtime.RealtimePublisher;
 import com.sfaas3.team3.masterdata.repository.JdbcMasterDataVersionStore;
 import com.sfaas3.team3.masterdata.repository.MasterDataReader;
 import com.sfaas3.team3.masterdata.service.MasterDataWorkbookParser;
+import com.sfaas3.team3.masterdata.support.MasterDataTestDb;
 import com.sfaas3.team3.masterdata.support.XlsxTestFiles;
 import com.sfaas3.team3.support.ApiTestSupport;
 import com.sfaas3.team3.support.ApiTestSupport.Client;
 import com.sfaas3.team3.tracking.support.TrackingDb;
 import com.sfaas3.team3.user.domain.Role;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -43,7 +48,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * 전체 앱을 DB 기준정보 모드(MASTER_DATA_LOAD_TO_DB=true)로 띄워 같은 API(검증·반영·조회·내보내기)가 DB 최신 버전으로
- * 동작하는지 본다. 일회용 PostgreSQL(Testcontainers) + 실제 Flyway(V7 = 기준정보 버전·감사 상세 표 포함).
+ * 동작하는지 본다. 일회용 PostgreSQL(Testcontainers) + Flyway V1~V5 + 버전 표 변경안.
+ *
+ * <p>버전 표 변경안(docs/design/master-data-version-schema.sql)은 사람 리뷰 전이라 main 마이그레이션에 없다.
+ * 이 시험에서만 임시 폴더에 V900으로 복사해 Flyway 추가 위치로 실행한다(승인되면 실제 마이그레이션이 이 자리를 대신한다).
  */
 @SpringBootTest
 @Testcontainers
@@ -57,16 +65,32 @@ class MasterDataDbModeApiTest {
     @Container
     static final PostgreSQLContainer PG = TrackingDb.container();
 
+    static final Path EXTRA_MIGRATIONS = copyVersionSchema();
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", PG::getJdbcUrl);
         registry.add("spring.datasource.username", PG::getUsername);
         registry.add("spring.datasource.password", PG::getPassword);
         registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("spring.flyway.locations",
+                () -> "classpath:db/migration,filesystem:" + EXTRA_MIGRATIONS.toAbsolutePath());
         registry.add("ontrack.master-data.load-to-db", () -> "true");
         registry.add("BOOTSTRAP_ADMIN_EMPLOYEE_NO", () -> ADMIN_NO);
         registry.add("BOOTSTRAP_ADMIN_NAME", () -> "관리자");
         registry.add("BOOTSTRAP_ADMIN_PASSWORD", () -> ADMIN_PASSWORD);
+    }
+
+    static Path copyVersionSchema() {
+        try {
+            Path dir = Files.createTempDirectory("t3-master-data-version");
+            Files.copy(MasterDataTestDb.VERSION_SCHEMA, dir.resolve("V900__master_data_version_proposal.sql"));
+            Files.copy(MasterDataTestDb.AUDIT_SCHEMA, dir.resolve("V901__master_data_audit_proposal.sql"));
+            dir.toFile().deleteOnExit();
+            return dir;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Autowired

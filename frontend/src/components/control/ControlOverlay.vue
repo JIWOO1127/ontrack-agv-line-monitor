@@ -13,7 +13,6 @@ import { fetchPlans } from '@/api/plans'
 import { fetchVehicle } from '@/api/plant'
 import { lsGet, lsSet } from './format'
 import { RECOMMENDATION_KINDS, bannerItems, doneText, kpis, needsAck, taskBoard } from './summary'
-import { kpiTargets } from './kpiTargets'
 import OvDrawer from './OvDrawer.vue'
 import OvIcon from './OvIcon.vue'
 import AlertBanner from './AlertBanner.vue'
@@ -82,21 +81,14 @@ async function loadPlans() {
 }
 // 손잡이 숫자 (목업: 진행 · 대기 · 지연 위험 → 여기서는 막힘)
 const taskGroups = computed(() => taskBoard(plant.tasks))
-// 시간당 생산(최근 60분)은 시간이 흐르면 값이 바뀐다 → 30초마다 기준 시각을 옮긴다
-const KPI_TICK_MS = 30_000
-const kpiNow = ref(Date.now())
-let kpiTimer = null
 const kpi = computed(() =>
   kpis({
     vehicles: plant.vehicles,
     equipments: plant.equipments,
     agvs: plant.agvs,
     plans: plans.value,
-    zones: plant.zones,
-    now: kpiNow.value,
   }),
 )
-const kpiT = computed(() => kpiTargets(kpi.value, plant.layout?.SETTINGS))
 
 // ---- 선택 카드 ----
 // 차량이 목록에 없으면 한 번 따로 조회한다 (출고한 차 등)
@@ -173,12 +165,10 @@ onMounted(() => {
   window.addEventListener('keydown', onKey)
   loadPlans()
   planTimer = setInterval(loadPlans, PLAN_POLL_MS)
-  kpiTimer = setInterval(() => (kpiNow.value = Date.now()), KPI_TICK_MS)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   if (planTimer) clearInterval(planTimer)
-  if (kpiTimer) clearInterval(kpiTimer)
 })
 </script>
 
@@ -272,15 +262,8 @@ onBeforeUnmount(() => {
         <span class="h-num"
           >완료 <span class="mono" data-test="handle-done">{{ doneText(kpi) }}</span></span
         >
-        <span class="h-num" :class="{ 'is-warning': kpiT.uph.tone === 'warning' }"
-          >시간당 <span class="mono" data-test="handle-uph">{{ kpi.uph ?? '—' }}</span
-          >대</span
-        >
-        <span class="h-num" :class="{ 'is-warning': kpiT.fpy.tone === 'warning' }"
-          >직행률
-          <span class="mono" data-test="handle-fpy">{{
-            kpi.fpyPct == null ? '—' : `${kpi.fpyPct}%`
-          }}</span></span
+        <span class="h-num"
+          >재공 <span class="mono">{{ kpi.wip ?? '—' }}</span></span
         >
       </template>
     </OvDrawer>
