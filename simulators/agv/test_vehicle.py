@@ -30,7 +30,7 @@ class VehicleTest(unittest.TestCase):
 
     def test_starts_at_home_station_node(self):
         self.assertEqual("D_WB", self.v.node)
-        self.assertEqual((122.5, 38.8), (self.v.x, self.v.y))
+        self.assertEqual((122.5, 23.8), (self.v.x, self.v.y))
         self.assertEqual(Phase.IDLE, self.v.phase)
 
     def test_follows_the_node_path_and_takes_edge_length_over_speed(self):

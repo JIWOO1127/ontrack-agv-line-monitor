@@ -25,9 +25,9 @@ class MasterDataQueryServiceTest {
         assertThat(nodes.sheetName()).isEqualTo("노드");
         assertThat(nodes.rows()).hasSize(38);
         assertThat(nodes.rows().getFirst())
-                .containsEntry("node_id", "N_W1")
-                .containsEntry("x", 1)
-                .containsEntry("y", 12)
+                .containsEntry("node_id", "N_WH")
+                .containsEntry("x", 8)
+                .containsEntry("y", 39.4)
                 .containsEntry("network", "부품");
     }
 

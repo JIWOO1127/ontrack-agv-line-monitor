@@ -85,7 +85,7 @@ class FixtureContractTest {
         assertThat(agv.lastNodeId()).isEqualTo("D_S2");
         assertThat(agv.driving()).isFalse();
         assertThat(agv.agvPosition())
-                .isEqualTo(new AgvStateMessage.AgvPosition(30.0, 38.8, 1.5708, "plant-east", true));
+                .isEqualTo(new AgvStateMessage.AgvPosition(30.0, 23.8, 1.5708, "plant-east", true));
         assertThat(agv.batteryState()).isEqualTo(new AgvStateMessage.BatteryState(64.5, false));
         assertThat(agv.loads()).containsExactly(new AgvStateMessage.Load("PV5-261116-0003", "BODY"));
         assertThat(agv.errors()).isEmpty();

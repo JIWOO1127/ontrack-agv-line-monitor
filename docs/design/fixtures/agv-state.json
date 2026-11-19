@@ -15,7 +15,7 @@
   "operatingMode": "AUTOMATIC",
   "agvPosition": {
     "x": 30.0,
-    "y": 38.8,
+    "y": 23.8,
     "theta": 1.5708,
     "mapId": "plant-east",
     "positionInitialized": true

@@ -107,7 +107,7 @@
       "to_station": "ST-S1-S",
       "purpose": "키트 공급",
       "agv_kind": "부품",
-      "length_m": 86.2,
+      "length_m": 31.9,
       "direction": "양방향 (통로 1대 폭)",
       "note": "KT → 서쪽 통로(x=1) → 남쪽 통로(y=53.5) → 셀 남쪽 (11/16 확정, 3D에 통로 추가 필요)"
     },
@@ -117,7 +117,7 @@
       "to_station": "ST-S2-S",
       "purpose": "키트 공급",
       "agv_kind": "부품",
-      "length_m": 105.1,
+      "length_m": 13,
       "direction": "양방향 (통로 1대 폭)",
       "note": null
     },
@@ -127,7 +127,7 @@
       "to_station": "ST-S3-S",
       "purpose": "키트 공급",
       "agv_kind": "부품",
-      "length_m": 124,
+      "length_m": 19.9,
       "direction": "양방향 (통로 1대 폭)",
       "note": null
     },
@@ -137,7 +137,7 @@
       "to_station": "ST-S4-S",
       "purpose": "키트 공급",
       "agv_kind": "부품",
-      "length_m": 143,
+      "length_m": 38.9,
       "direction": "양방향 (통로 1대 폭)",
       "note": null
     },

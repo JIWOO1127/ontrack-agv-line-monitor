@@ -102,7 +102,7 @@ describe('buildLayout — GitHub 기준정보 세트', () => {
   })
 
   it('구역 가운데·여러 구역에 걸친 설비', () => {
-    expect(zoneCenter(L, 'S1')).toEqual({ x: 2.9 + 8.2, y: 45 })
+    expect(zoneCenter(L, 'S1')).toEqual({ x: 2.9 + 8.2, y: 30 })
     expect(zoneCenter(L, 'NOPE')).toBeNull()
     expect(zonesOfEquipment(L, 'Q-CV1')).toEqual(['Q1', 'Q2', 'Q3'])
     expect(zonesOfEquipment(L, 'S2-EQ1')).toEqual(['S2'])

@@ -35,7 +35,7 @@ class MasterDataConfigTest {
         assertThat(reader).isInstanceOf(InMemoryMasterDataVersionStore.class);
         assertThat(((MasterDataVersionStore) reader).current().version()).isEqualTo(1);
         assertThat(reader.findRows("zones.json")).hasSize(19);
-        assertThat(reader.findRows("nodes.json").getFirst()).containsEntry("node_id", "N_W1");
+        assertThat(reader.findRows("nodes.json").getFirst()).containsEntry("node_id", "N_WH");
     }
 
     @Test

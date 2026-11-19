@@ -17,7 +17,7 @@ const agv = {
   agvId: 'AGV-B01',
   kind: 'BODY',
   x: 112.5,
-  y: 27.2,
+  y: 12.2,
   theta: 1,
   loads: [{ loadId: 'PV5-1', loadType: 'BODY' }],
   errors: [{ code: 'E1', text: '장애물' }],

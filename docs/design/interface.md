@@ -5,6 +5,7 @@
 - 변경: 11/16 T3-8 — 예시를 기준정보에 맞춤(사양 코드), BF·OUT 단계와 재작업 순서, VDA 5050 머리 필드와 중복 판단 (`docs/sdd/T3-8-walking-skeleton/decision.md` D-019~D-021)
 - 변경: 11/16 T3-8 4단계 — 설비·구역·AGV 목록은 기준정보 전부, 못 받은 것은 상태 `null`. 응답 모양은 `docs/api/tracking.md`
 - 변경: 11/16 T3-19 M9 1차 — `/api/recommendations`에 기본 경보(설비 고장·통신 끊김·라인 막힘·인버터 트립)도 함께 나온다(`type`으로 구분), 확인 중복은 409. 응답 모양은 `docs/api/alerts.md`. 같은 날 `margin_state` 추가(§4 "무한대 두 가지"), AGV 작업 중 판단을 `nodeStates`로(§3.9)
+- 변경: 11/17 T3-58 — 기준정보 배치를 Confluence 레이아웃에 맞춤: 부품 통로는 셀 남쪽 한 줄(y=39.4), 북쪽·서쪽 부품 통로(`N_W1`·`N_W2`) 삭제, 키팅 출구 교차로 INT-01 = `N_KT_W`~`N_KT`~`N_KT_E`·`D_KT`. 전체 y −15 (메인 라인 M1 y=1.4)
 - 변경: 11/18 FMS–AGV `orderUpdateId` 규칙 추가(§3.9): 신규·재전송·취소 후 재개·재배정(통신 끊긴 AGV 예외 포함)·state 구분. 시뮬레이터(`simulators/agv`) 실제 동작 기준
 - 변경: 11/18 T3-42·T3-27 변경안(제안, 팀 합의 전): `fms/task` `block_cause` 값 표(§3.7), 점유 대기와 order 갱신 규칙(§3.9 6), 수동 재배정 명령 토픽(§3.10, 동결(11/20) 뒤 후속). 통신 단절 후 재배정의 정본은 §3.9 4-1(서지우 결정 11/18)
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
@@ -198,7 +199,7 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 
 VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
 
-- order의 `nodes[].nodeId`와 `edges[].edgeId`는 기준정보 노드·간선 시트의 ID. 경로는 FMS가 그래프로 계산한다. 부품 AGV는 키팅대에서 셀 남쪽 도킹(`ST-S1-S`~`ST-S4-S`)으로 가는 부품 통로(서쪽 x=1, 남쪽 y=53.5)를 쓴다.
+- order의 `nodes[].nodeId`와 `edges[].edgeId`는 기준정보 노드·간선 시트의 ID. 경로는 FMS가 그래프로 계산한다. 부품 AGV는 키팅대에서 셀 남쪽 도킹(`ST-S1-S`~`ST-S4-S`)으로 가는 셀 남쪽 부품 통로(y=39.4 한 줄)를 쓴다. 메인 라인(M1~M5)과는 닿지 않는다(T3-58).
 - order의 `orderId`는 `task_id`와 같게 둔다.
 - state에서 OnTrack이 쓰는 필드: `agvPosition`(x, y, theta), `lastNodeId`, `driving`, `batteryState.batteryCharge`, `errors`, `loads`, `orderId`, `nodeStates`, `edgeStates`.
 - **OnTrack은 `nodeStates`로 작업 중을 판단한다.** `nodeStates`·`edgeStates`가 남아 있거나, `driving`이 `true`이거나, `loads`가 있으면 작업 중이다. `orderId`로는 판단하지 않는다(VDA 5050은 주문을 끝내거나 취소해도 `orderId`를 남긴다). 그래서 AGV·FMS는 주문을 끝내면 `nodeStates`·`edgeStates`를 빈 배열로 보내야 한다. 두 필드는 VDA 5050 필수 필드이므로 빼지 않는다. 빠지면 OnTrack은 그 AGV를 "작업 여부 모름"으로 보고 쉬는 AGV로 세지 않는다(T3-8 decision D-064).

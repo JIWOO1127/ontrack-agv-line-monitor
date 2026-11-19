@@ -73,9 +73,10 @@ class MasterDataApiTest {
         assertThat(JsonPath.<String>read(body, "$.sheet")).isEqualTo("nodes");
         assertThat(JsonPath.<String>read(body, "$.sheet_name")).isEqualTo("노드");
         assertThat(JsonPath.<List<Object>>read(body, "$.rows")).hasSize(38);
-        Map<String, Object> expected = new java.util.HashMap<>(Map.of("node_id", "N_W1", "x", 1, "y", 12,
-                "kind", "aisle", "network", "부품", "label", "서쪽 통로 북단"));
-        expected.put("station_id", null); // 빈 칸은 null 그대로(키를 빼지 않는다)
+        Map<String, Object> expected = new java.util.HashMap<>(Map.of("node_id", "N_WH", "x", 8, "y", 39.4,
+                "kind", "aisle", "network", "부품"));
+        expected.put("label", null); // 빈 칸은 null 그대로(키를 빼지 않는다)
+        expected.put("station_id", null);
         assertThat(JsonPath.<Map<String, Object>>read(body, "$.rows[0]")).containsExactlyInAnyOrderEntriesOf(expected);
     }
 
@@ -86,7 +87,7 @@ class MasterDataApiTest {
 
         assertThat(JsonPath.<List<Object>>read(body, "$.rows")).hasSize(19);
         Map<String, Object> m1 = JsonPath.<List<Map<String, Object>>>read(body, "$.rows[?(@.zone_id == 'M1')]").getFirst();
-        assertThat(m1).containsEntry("x", 16.4).containsEntry("y", 16.4).containsEntry("w", 17.2)
+        assertThat(m1).containsEntry("x", 16.4).containsEntry("y", 1.4).containsEntry("w", 17.2)
                 .containsEntry("h", 10).containsEntry("zone_type", "컨베이어");
     }
 

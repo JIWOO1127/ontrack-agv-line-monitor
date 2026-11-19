@@ -23,7 +23,7 @@
       "equip_id": "BF-EQ1",
       "capacity": 1,
       "x": 112.5,
-      "y": 27.2,
+      "y": 12.2,
       "note": "ID는 제안",
       "node_id": "D_BF"
     },
@@ -36,7 +36,7 @@
       "equip_id": "S1-EQ1",
       "capacity": 1,
       "x": 11.1,
-      "y": 38.8,
+      "y": 23.8,
       "note": null,
       "node_id": "D_S1"
     },
@@ -49,7 +49,7 @@
       "equip_id": "S2-EQ1",
       "capacity": 1,
       "x": 30,
-      "y": 38.8,
+      "y": 23.8,
       "note": null,
       "node_id": "D_S2"
     },
@@ -62,7 +62,7 @@
       "equip_id": "S3-EQ1",
       "capacity": 1,
       "x": 48.9,
-      "y": 38.8,
+      "y": 23.8,
       "note": null,
       "node_id": "D_S3"
     },
@@ -75,7 +75,7 @@
       "equip_id": "S4-EQ1",
       "capacity": 1,
       "x": 67.9,
-      "y": 38.8,
+      "y": 23.8,
       "note": null,
       "node_id": "D_S4"
     },
@@ -88,7 +88,7 @@
       "equip_id": "Q1-EQ1",
       "capacity": 1,
       "x": 90.4,
-      "y": 38.8,
+      "y": 23.8,
       "note": null,
       "node_id": "D_Q1"
     },
@@ -100,8 +100,8 @@
       "agv_kind": "부품",
       "equip_id": null,
       "capacity": 1,
-      "x": 30.7,
-      "y": 9.6,
+      "x": 36,
+      "y": 43,
       "note": null,
       "node_id": "D_KT"
     },
@@ -114,7 +114,7 @@
       "equip_id": null,
       "capacity": 1,
       "x": 11.1,
-      "y": 51,
+      "y": 36,
       "note": "쌓인 키트 수 = 셀 재고",
       "node_id": "D_S1S"
     },
@@ -127,7 +127,7 @@
       "equip_id": null,
       "capacity": 1,
       "x": 30,
-      "y": 51,
+      "y": 36,
       "note": null,
       "node_id": "D_S2S"
     },
@@ -140,7 +140,7 @@
       "equip_id": null,
       "capacity": 1,
       "x": 48.9,
-      "y": 51,
+      "y": 36,
       "note": null,
       "node_id": "D_S3S"
     },
@@ -153,7 +153,7 @@
       "equip_id": null,
       "capacity": 1,
       "x": 67.9,
-      "y": 51,
+      "y": 36,
       "note": null,
       "node_id": "D_S4S"
     },
@@ -165,8 +165,8 @@
       "agv_kind": "부품",
       "equip_id": "CHA-EQ1",
       "capacity": 1,
-      "x": 105,
-      "y": 6.5,
+      "x": 87,
+      "y": 43,
       "note": "충전기 2기 (가정, 부품 AGV 2대). 2번 자리 x 110.4, y 6.5",
       "node_id": "D_CHA1"
     },
@@ -179,7 +179,7 @@
       "equip_id": "CHB-EQ1",
       "capacity": 1,
       "x": 119.5,
-      "y": 31,
+      "y": 16,
       "note": null,
       "node_id": "D_CHB1"
     },
@@ -192,7 +192,7 @@
       "equip_id": "CHB-EQ1",
       "capacity": 1,
       "x": 122.5,
-      "y": 31,
+      "y": 16,
       "note": null,
       "node_id": "D_CHB2"
     },
@@ -205,7 +205,7 @@
       "equip_id": null,
       "capacity": 4,
       "x": 122.5,
-      "y": 38.8,
+      "y": 23.8,
       "note": "엔지니어 피드백: AGV 대기 장소 필요. 11/16 용량 4 (차체 AGV 대수를 늘리면 대기 자리도 확인)",
       "node_id": "D_WB"
     },
@@ -217,8 +217,8 @@
       "agv_kind": "부품",
       "equip_id": null,
       "capacity": 2,
-      "x": 12,
-      "y": 14.8,
+      "x": 3.5,
+      "y": 43,
       "note": null,
       "node_id": "D_P2"
     },
@@ -230,8 +230,8 @@
       "agv_kind": "부품",
       "equip_id": "CHA-EQ1",
       "capacity": 1,
-      "x": 110.4,
-      "y": 6.5,
+      "x": 92.4,
+      "y": 43,
       "note": "가정 (11/15)",
       "node_id": "D_CHA2"
     },
@@ -244,7 +244,7 @@
       "equip_id": null,
       "capacity": 1,
       "x": 8,
-      "y": 9.6,
+      "y": 43,
       "note": "가정: 키팅대 대신 창고에서 바로 싣는 경우용",
       "node_id": "D_WH"
     }
