@@ -150,7 +150,7 @@ class MasterDataVersionPostgresIntegrationTest {
 
         @Bean
         MasterDataReader masterDataReader(MasterDataValidator validator, JdbcTemplate jdbc) {
-            return new MasterDataConfig().masterDataReader(new MasterDataProperties(true, startDir, true),
+            return new MasterDataConfig().masterDataReader(new MasterDataProperties(true, startDir, true, false),
                     new MasterDataStartupService(validator), jdbc);
         }
 

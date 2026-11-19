@@ -2,6 +2,7 @@ package com.sfaas3.team3.alert.repository;
 
 import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertSettings;
+import com.sfaas3.team3.masterdata.domain.EmptyMasterDataDefaults;
 import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -58,7 +59,8 @@ public class MasterDataAlertProvider {
 
     public AlertSettings settings() {
         Map<String, Object> values = new HashMap<>();
-        for (Map<String, Object> row : query.rows("settings")) {
+        // 운영 기준 시트에 행이 하나도 없으면 기본값(EmptyMasterDataDefaults, 11/18 결정)
+        for (Map<String, Object> row : EmptyMasterDataDefaults.settingsOr(query.rows("settings"))) {
             values.put(String.valueOf(row.get("item")), row.get("value"));
         }
         return new AlertSettings(
@@ -76,6 +78,9 @@ public class MasterDataAlertProvider {
     }
 
     public AlertMasterData master() {
+        if (query.isEmpty()) { // 빈 공장 시작: BF·AGV가 없어 정지 권고를 판단하지 않는다
+            return AlertMasterData.empty(inverterEquipIds);
+        }
         List<Map<String, Object>> zones = query.rows("zones");
         List<String> mainZones = zones.stream()
                 .filter(z -> CONVEYOR.equals(z.get("zone_type")))

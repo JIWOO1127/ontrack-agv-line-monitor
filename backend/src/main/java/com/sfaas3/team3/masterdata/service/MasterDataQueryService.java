@@ -53,6 +53,14 @@ public class MasterDataQueryService {
         return read(spec(sheet)).rows();
     }
 
+    /**
+     * 16개 시트가 모두 비었는가(빈 공장 시작, T3-24). M8·M9는 이때만 빈 구조로 뜬다. 일부 시트만 비면 false다.
+     * 여러 시트를 읽으므로 같은 버전을 보려면 snapshot()에서 부른다.
+     */
+    public boolean isEmpty() {
+        return MasterDataSheets.ALL.stream().allMatch(spec -> reader.findRows(spec.file()).isEmpty());
+    }
+
     /** 지금 버전 하나에 고정한 조회. 여러 시트를 읽는 동안 반영이 있어도 같은 버전을 본다(Excel 내보내기) */
     public MasterDataQueryService snapshot() {
         return new MasterDataQueryService(reader.snapshot());

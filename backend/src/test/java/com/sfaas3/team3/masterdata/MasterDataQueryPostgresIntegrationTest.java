@@ -88,10 +88,14 @@ class MasterDataQueryPostgresIntegrationTest {
     }
 
     @Test
-    void 적재_전_빈_표에서는_REST가_빈_rows이고_M8은_분명한_오류다() throws Exception {
+    void 적재_전_빈_표에서는_REST가_빈_rows이고_M8은_빈_구조와_기본값이다() throws Exception {
+        // T3-24 D-076(11/18): 기준정보가 모두 비면 M8은 오류 대신 빈 구조 + 운영 기준 기본값으로 뜬다
         assertThat(JsonPath.<List<Object>>read(getSheet("nodes"), "$.rows")).isEmpty();
-        org.assertj.core.api.Assertions.assertThatThrownBy(this::m8)
-                .hasMessageContaining("기준정보가 적재되지 않았다");
+        var m8 = m8();
+        assertThat(m8.equipIds()).isEmpty();
+        assertThat(m8.agvIds()).isEmpty();
+        assertThat(m8.steps()).isEmpty();
+        assertThat(m8.commLostAfter()).isEqualTo(java.time.Duration.ofSeconds(5));
     }
 
     @Test

@@ -10,6 +10,7 @@ import static com.sfaas3.team3.alert.support.AlertFixtures.idleAgv;
 import static com.sfaas3.team3.alert.support.AlertFixtures.line;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.MarginCalc;
 import com.sfaas3.team3.alert.support.AlertFixtures;
@@ -18,6 +19,7 @@ import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +87,19 @@ class LineStopMarginCalculatorTest {
         carInBf(store, "PV5-261116-0008", "CARGO", NOW, 60);
 
         assertThat(calc().margin()).isEqualTo(52 - 18);
+    }
+
+    // ---- 빈 기준정보 (T3-24 빈 공장 시작) ----
+
+    @Test
+    void BF가_없는_빈_기준정보면_예외_없이_판단하지_않는다() {
+        AlertMasterData empty = AlertMasterData.empty(Set.of());
+        LineStopMarginCalculator noBf = new LineStopMarginCalculator(store, empty, AlertFixtures.settings(),
+                new AgvPositionEtaSource(store, empty, AlertFixtures.settings()));
+        bf(store, LineCondition.BLOCKED, 2); // 다른 기준정보의 BF 상태가 남아 있어도 보지 않는다
+
+        assertThat(noBf.calculate(NOW)).isEmpty();
+        assertThat(noBf.lineBlocked()).isFalse();
     }
 
     // ---- AGV ----

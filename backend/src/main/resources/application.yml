@@ -28,6 +28,9 @@ ontrack:
     # true: master_data_version 표(Flyway V7)에 버전으로 둔다. 비었을 때만 JSON을 버전 1로 넣고,
     # 그 뒤로는 DB 최신 버전을 쓴다(Excel 반영이 재시작 후에도 유지). false: 메모리(재시작하면 JSON으로 돌아감)
     load-to-db: ${MASTER_DATA_LOAD_TO_DB:false}
+    # true: JSON 폴더를 읽지 않고 빈 기준정보(버전 0)로 시작한다(T3-24 시연: 빈 공장 → 업로드·적용).
+    # DB 모드에서 이미 버전이 있으면 그 최신 버전을 쓴다. 운영 기준 기본값: master-data-admin.md "빈 상태"
+    start-empty: ${MASTER_DATA_START_EMPTY:false}
   # 수집·실적(M8). 값은 환경 변수로 받고, 기본값은 로컬 개발용(compose.yml의 mqtt 서비스) (T3-8)
   tracking:
     # false면 M8(복구·MQTT 구독·통신 끊김 판정)을 만들지 않는다. DB·브로커 없는 테스트용

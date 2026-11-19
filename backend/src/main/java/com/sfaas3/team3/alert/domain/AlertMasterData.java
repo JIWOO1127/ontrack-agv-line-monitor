@@ -42,6 +42,12 @@ public record AlertMasterData(
         inverterEquipIds = Set.copyOf(inverterEquipIds);
     }
 
+    /** 빈 기준정보(T3-24 빈 공장 시작). BF가 없어(null) 정지 권고 계산을 건너뛴다(LineStopMarginCalculator) */
+    public static AlertMasterData empty(Set<String> inverterEquipIds) {
+        return new AlertMasterData(List.of(), null, null, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(),
+                inverterEquipIds);
+    }
+
     /** 이 사양의 차가 이 셀에서 걸리는 사이클(초). S4처럼 셀 값이 없으면 기본 셀 값 */
     public double cycleOf(String cell, String spec) {
         Double own = cellCycles.get(cell);

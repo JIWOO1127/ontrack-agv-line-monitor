@@ -68,6 +68,8 @@ public class MasterDataConfig {
      *       이미 버전이 있으면 JSON 폴더는 읽지 않고 DB 최신 버전을 쓴다(재시작해도 마지막 반영 유지).
      *       master_data_row는 쓰지 않는다(전환 정책: master-data-load.md 10장)</li>
      *   <li>load-to-db=false(기본): JSON 폴더 검사 → 메모리(InMemoryMasterDataVersionStore, 버전 1). 재시작하면 JSON으로 돌아간다</li>
+     *   <li>start-empty=true(T3-24 시연): 메모리 모드와 DB 표가 빈 경우 JSON 폴더를 읽지 않고 빈 기준정보(버전 0)로 시작한다.
+     *       DB에 버전이 이미 있으면 그 최신 버전을 쓴다(재시작해도 적용한 기준정보가 남는다)</li>
      * </ul>
      */
     @Bean
@@ -80,6 +82,10 @@ public class MasterDataConfig {
         }
         if (properties.loadToDb()) {
             return startFromDb(new JdbcMasterDataVersionStore(jdbcTemplate), properties, startupService);
+        }
+        if (properties.startEmpty()) {
+            log.info("기준정보를 비운 채 시작한다(ontrack.master-data.start-empty=true, 메모리). 업로드·적용하면 버전 1이 된다");
+            return new InMemoryMasterDataVersionStore(null, Instant.now());
         }
         MasterDataSet checked = startupService.run(dir(properties));
         return new InMemoryMasterDataVersionStore(checked, Instant.now());
@@ -94,7 +100,9 @@ public class MasterDataConfig {
             throw new IllegalStateException("기준정보 DB 모드(MASTER_DATA_LOAD_TO_DB=true)인데 master_data_version 표를 읽을 수 없다. "
                     + "Flyway 마이그레이션 V7(spring.flyway.enabled)이 반영됐는지 확인한다", e);
         }
-        if (empty) {
+        if (empty && properties.startEmpty()) {
+            log.info("기준정보 DB가 비어 있고 start-empty=true라 JSON을 넣지 않고 버전 0으로 시작한다");
+        } else if (empty) {
             MasterDataSet checked = startupService.run(dir(properties));
             MasterDataVersion v = store.initialize(checked, Instant.now());
             log.info("기준정보 DB가 비어 있어 시작 JSON을 버전 {}({})로 넣었다", v.version(), v.source());

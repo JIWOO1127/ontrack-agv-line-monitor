@@ -25,7 +25,7 @@ class MasterDataConfigTest {
     JdbcTemplate noDb = new JdbcTemplate();
 
     MasterDataReader start(boolean enabled, String dir, boolean loadToDb) {
-        return new MasterDataConfig().masterDataReader(new MasterDataProperties(enabled, dir, loadToDb), service, noDb);
+        return new MasterDataConfig().masterDataReader(new MasterDataProperties(enabled, dir, loadToDb, false), service, noDb);
     }
 
     @Test

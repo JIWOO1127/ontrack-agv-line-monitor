@@ -1,5 +1,6 @@
 package com.sfaas3.team3.masterdata.service;
 
+import com.sfaas3.team3.masterdata.domain.EmptyMasterDataDefaults;
 import com.sfaas3.team3.tracking.domain.KitPolicy;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
@@ -61,6 +62,9 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
     }
 
     private MasterData read() {
+        if (query.isEmpty()) { // 빈 공장 시작: 설비·AGV·공정 0개. 모든 메시지는 UNKNOWN_ID로 거부된다
+            return new MasterData(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), List.of(), commLostAfter());
+        }
         List<Map<String, Object>> routing = query.rows("routing");
         List<Map<String, Object>> equipment = query.rows("equipment");
         List<Map<String, Object>> stations = query.rows("stations");
@@ -171,7 +175,8 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
     }
 
     private Duration commLostAfter() {
-        Map<String, Object> row = query.rows("settings").stream()
+        // 운영 기준 시트에 행이 하나도 없으면 기본값(EmptyMasterDataDefaults, 11/18 결정)
+        Map<String, Object> row = EmptyMasterDataDefaults.settingsOr(query.rows("settings")).stream()
                 .filter(r -> COMM_LOST_ITEM.equals(r.get("item")))
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("운영 기준 시트에 '" + COMM_LOST_ITEM + "' 행이 없다"));
