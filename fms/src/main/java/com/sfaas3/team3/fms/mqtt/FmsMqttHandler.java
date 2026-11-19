@@ -107,7 +107,7 @@ public final class FmsMqttHandler {
 
     /** AGV 별로 마지막에 보낸 order: 어느 task 의 어떤 경로·액션을 몇 개 노드까지 확정했는가. */
     private record SentOrder(String taskId, List<String> path, List<VdaOrderBuilder.NodeAction> actions,
-            int releasedCount) {}
+            int releasedCount, boolean charge, int updateId) {}
 
     private final Map<String, SentOrder> sentOrders = new HashMap<>();
     /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
@@ -246,7 +246,7 @@ public final class FmsMqttHandler {
             ignored++;
             return;
         }
-        trafficOnReport(agvId, report);
+        trafficOnReport(agvId, report, payload);
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
         releaseIfCleared(agvId, report);
@@ -576,6 +576,7 @@ public final class FmsMqttHandler {
         if (finished && r.routeEmpty() && !r.loaded()) {
             fleet.release(agvId);
             staleAgvs.remove(agvId);
+            trafficRelease(agvId, so.orderId); // 취소가 확인됐다: 이제 이 AGV 의 앞길 예약을 놓는다
         }
     }
 
@@ -588,6 +589,7 @@ public final class FmsMqttHandler {
         String chargeOrder = chargeOrderByAgv.get(r.agvId());
         if (chargeOrder != null && charge.state(r.agvId()) == ChargeState.MOVING && chargeOrderFailed(r, chargeOrder)) {
             chargeOrderByAgv.remove(r.agvId()); // 같은 order 의 실패는 한 번만
+            trafficRelease(r.agvId(), chargeOrder);
             // 상태를 푼다. 실제로 그 충전기 노드에 서 있으면 자리는 유지하고, 아니면 돌려준다. 이 보고는 판정에 쓰지 않는다
             charge.fail(r.agvId(), chargeRouting.chargerStationAt(r.lastNodeId()).orElse(null));
             return;
@@ -598,7 +600,10 @@ public final class FmsMqttHandler {
         String station = chargeRouting.chargerStationAt(r.lastNodeId()).orElse(null);
         charge.onReport(r.agvId(), r.batteryPct(), busy, station, r.driving());
         if (charge.state(r.agvId()) != ChargeState.MOVING) {
-            chargeOrderByAgv.remove(r.agvId());
+            String finished = chargeOrderByAgv.remove(r.agvId());
+            if (finished != null) {
+                trafficRelease(r.agvId(), finished); // 충전소에 닿았거나 끝났다: 앞길 예약을 놓는다(서 있는 노드는 남는다)
+            }
         }
     }
 
@@ -635,8 +640,21 @@ public final class FmsMqttHandler {
                 continue;
             }
             String orderId = "CHG-" + o.agvId() + "-" + clock().toEpochMilli() + "-" + (++chargeSeq);
+            if (traffic == TrafficManager.NONE) {
+                chargeOrderByAgv.put(o.agvId(), orderId);
+                bus.publish(Topics.agvOrder(o.agvId()), orders.build(o.agvId(), orderId, path.get()));
+                continue;
+            }
+            Grant g = traffic.request(o.agvId(), orderId, path.get()); // 충전 이동도 점유의 허가·갱신·해제를 거친다
+            if (g.grantedCount() < 1) {
+                traffic.release(o.agvId());
+                charge.release(o.agvId()); // 지금은 나갈 수 없다: 자리를 돌려주고 다음 보고에서 다시 본다
+                continue;
+            }
             chargeOrderByAgv.put(o.agvId(), orderId);
-            bus.publish(Topics.agvOrder(o.agvId()), orders.build(o.agvId(), orderId, path.get()));
+            bus.publish(Topics.agvOrder(o.agvId()), orders.build(o.agvId(), orderId, path.get(), 0, g.grantedCount(),
+                    List.of()));
+            sentOrders.put(o.agvId(), new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0));
         }
     }
 
@@ -647,7 +665,7 @@ public final class FmsMqttHandler {
             if (a.reason() == Dispatcher.AssignmentReason.REASSIGN_AGV_LOST && a.task().prevAgvId() != null) {
                 staleAgvs.putIfAbsent(a.task().prevAgvId(), new StaleOrder(a.task().taskId()));
                 fleet.quarantine(a.task().prevAgvId()); // 돌아와도 취소가 끝날 때까지 후보가 아니다
-                trafficRelease(a.task().prevAgvId(), a.task().taskId());
+                // 점유 예약은 놓지 않는다: 끊긴 AGV 가 간선 어디에 있는지 모른다(취소가 확인될 때까지 releaseIfCleared 에서 놓는다)
             }
             publishOrder(a);
             RemainingTime rt = messages.remaining(a);
@@ -705,9 +723,14 @@ public final class FmsMqttHandler {
     }
 
     // ------------------------------------------------------------------ 점유(T3-42)
-    private void trafficOnReport(String agvId, AgvReport report) {
+    private static final java.util.regex.Pattern LAST_SEQ =
+            java.util.regex.Pattern.compile("\"lastNodeSequenceId\"\\s*:\\s*(\\d{1,9})\\b");
+
+    private void trafficOnReport(String agvId, AgvReport report, String payload) {
         if (traffic != TrafficManager.NONE && report.lastNodeId() != null) {
-            applyGrants(traffic.onReport(agvId, report.lastNodeId()));
+            java.util.regex.Matcher m = LAST_SEQ.matcher(payload == null ? "" : payload);
+            Integer seq = m.find() ? Integer.valueOf(m.group(1)) : null;
+            applyGrants(traffic.onReport(agvId, report.lastNodeId(), report.orderId(), seq));
         }
     }
 
@@ -736,21 +759,31 @@ public final class FmsMqttHandler {
                 a.nodePath().size(), a.pickupIndex());
         bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(),
                 g.grantedCount(), acts));
-        sentOrders.put(a.agvId(), new SentOrder(t.taskId(), List.copyOf(a.nodePath()), acts, g.grantedCount()));
+        sentOrders.put(a.agvId(), new SentOrder(t.taskId(), List.copyOf(a.nodePath()), acts, g.grantedCount(), false,
+                t.orderUpdateId()));
     }
 
     /** 더 확정해도 되는 AGV 에 앵커부터의 suffix 갱신 order 를 보낸다(같은 orderId, 더 높은 orderUpdateId). */
     private void applyGrants(List<Grant> grants) {
         for (Grant gr : grants) {
             SentOrder s = sentOrders.get(gr.agvId());
-            if (s == null || !s.taskId().equals(gr.orderKey()) || gr.grantedCount() <= s.releasedCount()
-                    || board.task(s.taskId()).isEmpty()) {
+            if (s == null || !s.taskId().equals(gr.orderKey()) || gr.grantedCount() <= s.releasedCount()) {
                 continue;
             }
-            long updateId = board.nextOrderUpdateId(s.taskId());
+            int updateId;
+            if (s.charge()) { // 충전 order: task 가 없으므로 이 order 만의 번호를 올린다
+                updateId = s.updateId() + 1;
+            } else {
+                // task 가 다른 AGV 로 넘어갔다면(끊긴 AGV 의 옛 예약) 그 AGV 에는 더 보내지 않는다
+                if (board.task(s.taskId()).filter(t -> gr.agvId().equals(t.agvId())).isEmpty()) {
+                    continue;
+                }
+                updateId = board.nextOrderUpdateId(s.taskId());
+            }
             bus.publish(Topics.agvOrder(gr.agvId()), orders.update(gr.agvId(), s.taskId(), s.path(), updateId,
                     s.releasedCount() - 1, gr.grantedCount(), s.actions()));
-            sentOrders.put(gr.agvId(), new SentOrder(s.taskId(), s.path(), s.actions(), gr.grantedCount()));
+            sentOrders.put(gr.agvId(), new SentOrder(s.taskId(), s.path(), s.actions(), gr.grantedCount(), s.charge(),
+                    updateId));
         }
     }
 

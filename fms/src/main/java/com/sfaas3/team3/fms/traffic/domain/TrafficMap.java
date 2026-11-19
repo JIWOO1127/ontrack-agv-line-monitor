@@ -79,6 +79,7 @@ public final class TrafficMap {
     private final Set<String> boundary;
     private final Map<String, List<String>> corridors;
     private final Map<String, Step> stepByDirectedLink;
+    private final Map<String, Step> trunkStepByDirectedLink = new HashMap<>();
     private final Map<String, Set<String>> zonesOfNode;
     private final Set<String> zoneIds;
 
@@ -93,6 +94,7 @@ public final class TrafficMap {
         this.stepByDirectedLink = new HashMap<>();
         findBoundaries();
         buildCorridors();
+        buildTrunks();
         this.zonesOfNode = computeZonesOfNode();
         this.zoneIds = Collections.unmodifiableSet(new TreeSet<>(zoneOfLink.values()));
     }
@@ -198,6 +200,17 @@ public final class TrafficMap {
         return Optional.ofNullable(stepByDirectedLink.get(key(from, to)));
     }
 
+    /**
+     * from→to 한 걸음이 속한 <b>간선(trunk)</b>과 방향. 간선은 막다른 노드(도킹·충전·대기 같은 스퍼)를 떼어 낸 뒤의 사슬이라
+     * 곁가지가 붙은 노드도 지나간다: 한 줄 선로 전체가 한 방향 잠금 하나다. 스퍼로 드나드는 걸음이거나 몸통이 없으면 비어 있다.
+     */
+    public Optional<Step> trunkStepOf(String from, String to) {
+        if (!hasLink(from, to)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(trunkStepByDirectedLink.get(key(from, to)));
+    }
+
     public Optional<String> zoneOfLink(String a, String b) {
         if (!hasLink(a, b)) {
             return Optional.empty();
@@ -249,6 +262,73 @@ public final class TrafficMap {
                     register(walk(e.getKey(), n, visited));
                 }
             }
+        }
+    }
+
+    /** 막다른 노드(이웃이 하나)를 떼어 낸 그래프에서 같은 규칙으로 사슬을 만든다. 구역·여러 대 노드는 사슬을 끊는다. */
+    private void buildTrunks() {
+        Map<String, TreeSet<String>> tn = new TreeMap<>();
+        for (Map.Entry<String, TreeSet<String>> e : neighbours.entrySet()) {
+            if (e.getValue().size() > 1) {
+                TreeSet<String> kept = new TreeSet<>();
+                for (String n : e.getValue()) {
+                    if (neighbours.get(n).size() > 1) {
+                        kept.add(n);
+                    }
+                }
+                tn.put(e.getKey(), kept);
+            }
+        }
+        Set<String> tb = new TreeSet<>();
+        for (Map.Entry<String, TreeSet<String>> e : tn.entrySet()) {
+            TreeSet<String> nb = e.getValue();
+            boolean b = nb.size() != 2 || multiKinds.contains(kindOf.get(e.getKey()));
+            if (!b) {
+                b = !java.util.Objects.equals(zoneOfLink.get(Pair.of(e.getKey(), nb.first())),
+                        zoneOfLink.get(Pair.of(e.getKey(), nb.last())));
+            }
+            if (b) {
+                tb.add(e.getKey());
+            }
+        }
+        Set<Pair> visited = new HashSet<>();
+        List<String> starts = new ArrayList<>(tb);
+        starts.addAll(tn.keySet()); // 경계 없는 고리: 이름 순으로 처음 만나는 노드를 경계로 삼는다
+        for (String b : starts) {
+            for (String n : tn.get(b)) {
+                if (visited.contains(Pair.of(b, n))) {
+                    continue;
+                }
+                tb.add(b);
+                List<String> chain = new ArrayList<>(List.of(b, n));
+                visited.add(Pair.of(b, n));
+                String prev = b;
+                String cur = n;
+                while (!tb.contains(cur)) {
+                    String next = null;
+                    for (String c : tn.get(cur)) {
+                        if (!c.equals(prev)) {
+                            next = c;
+                        }
+                    }
+                    chain.add(next);
+                    visited.add(Pair.of(cur, next));
+                    prev = cur;
+                    cur = next;
+                }
+                registerTrunk(chain);
+            }
+        }
+    }
+
+    private void registerTrunk(List<String> chain) {
+        List<String> reversed = new ArrayList<>(chain);
+        Collections.reverse(reversed);
+        List<String> canonical = compare(chain, reversed) <= 0 ? chain : reversed;
+        String id = "T:" + String.join(">", canonical);
+        for (int i = 0; i + 1 < canonical.size(); i++) {
+            trunkStepByDirectedLink.put(key(canonical.get(i), canonical.get(i + 1)), new Step(id, "F"));
+            trunkStepByDirectedLink.put(key(canonical.get(i + 1), canonical.get(i)), new Step(id, "B"));
         }
     }
 

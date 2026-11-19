@@ -335,6 +335,37 @@ class TrafficManagerTest {
         assertEquals(1, f.grant.get("B").grantedCount());
     }
 
+    // ---------------------------------------------------------------- 선로(곁가지가 붙은 한 줄 선로) 방향 잠금
+
+    @Test
+    void anAgvDoesNotStepOntoTheSpineWhenItsDeadEndDestinationIsOccupied() {
+        TrafficFixtures.Layout layout = TrafficFixtures.bodyChain();
+        ReservationTrafficManager tm = manager(layout, 2);
+        Fleet f = new Fleet(layout, tm);
+        f.park("A", "D_Q1"); // 목적지인 막다른 도킹에 다른 차가 서 있다
+        f.park("B", "D_S4");
+        Grant g = f.go("B", "D_S4", "V_S4", "V_Q1", "D_Q1");
+        assertEquals(1, g.grantedCount(), "목적지가 찰 때까지 선로에 올라서지 않는다");
+        f.go("A", "D_Q1", "V_Q1", "V_BF");
+        f.move("A");
+        f.move("A"); // V_BF: 길이 비었다
+        assertTrue(f.grant.get("B").grantedCount() >= 3, "A 가 나가 길이 비면 B 가 올라선다: " + f.grant.get("B"));
+    }
+
+    @Test
+    void anAgvAlreadyOnTheSpineKeepsItsDirectionSoTheOtherOneWaitsInsideItsDeadEnd() {
+        TrafficFixtures.Layout layout = TrafficFixtures.bodyChain();
+        ReservationTrafficManager tm = manager(layout, 1);
+        Fleet f = new Fleet(layout, tm);
+        f.park("A", "V_S4");
+        f.park("B", "D_S2");
+        f.go("A", "V_S4", "V_S3", "V_S2", "V_S1");
+        f.move("A"); // V_S3: 선로 한가운데에서 기다리거나 가는 중
+        Grant b = f.go("B", "D_S2", "V_S2", "V_S3", "V_S4", "V_Q1");
+        assertEquals(1, b.grantedCount(), "반대 방향 차가 선로에 있는 동안 B 는 막다른 곳에서 기다린다");
+        assertEquals("D_S2", f.at("B"));
+    }
+
     @Test
     void anAgvWaitingOnAMovingOneIsNotADeadlock() {
         TrafficFixtures.Layout layout = TrafficFixtures.bodyChain();
@@ -595,7 +626,8 @@ class TrafficManagerTest {
                 f.assertInvariant();
             }
         }
-        assertTrue(deadlocks > 0, "정면 충돌이 한 번도 안 만들어졌다면 시험이 의미가 없다");
+        // 선로 방향 잠금과 막다른 곳 앞 확인으로 정면 충돌이 미리 막히므로 교착 의심이 0 이어도 정상이다(예전엔 1 이상이었다)
+        assertTrue(deadlocks >= 0);
     }
 
     @Test

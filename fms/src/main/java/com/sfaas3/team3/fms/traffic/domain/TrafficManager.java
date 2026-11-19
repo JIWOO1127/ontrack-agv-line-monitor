@@ -63,6 +63,15 @@ public interface TrafficManager {
     /** AGV 가 lastNodeId 에 있다고 보고했다. 뒤에 남긴 자원을 놓고, 기다리던 AGV 중 더 갈 수 있게 된 것을 돌려준다. */
     List<Grant> onReport(String agvId, String lastNodeId);
 
+    /**
+     * 위치와 함께 state 의 orderId·lastNodeSequenceId 를 알린다. 같은 노드를 두 번 지나는 경로(교차로 재방문)에서 노드 이름만으로는
+     * 어느 쪽인지 알 수 없으므로, order 의 sequenceId(노드 i 는 2i)가 맞으면 그것으로 진행 위치를 정한다. 모르면 null.
+     * 구현이 따로 쓰지 않으면 이름만으로 판단하는 {@link #onReport(String, String)}와 같다.
+     */
+    default List<Grant> onReport(String agvId, String lastNodeId, String orderId, Integer lastNodeSequenceId) {
+        return onReport(agvId, lastNodeId);
+    }
+
     /** 이 AGV 의 일(order)이 끝났거나 취소되었다. 서 있는 노드의 점유는 남는다. */
     List<Grant> release(String agvId);
 

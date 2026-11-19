@@ -51,6 +51,7 @@ public final class ReservationTrafficManager implements TrafficManager {
         int g = -1;     // 허가한 마지막 경로 위치(-1: 아직 아무것도)
         int reported;   // 지금까지 돌려준 grantedCount
         boolean blocked;
+        Set<String> deniedBy = Set.of(); // 이 걸음을 잡으면 서로 기다리게 되는 상대(잡지 않고 기다린다)
         WaitReason staticReason;
         Instant waitSince;
 
@@ -123,7 +124,24 @@ public final class ReservationTrafficManager implements TrafficManager {
     }
 
     @Override
+    public synchronized List<Grant> onReport(String agvId, String lastNodeId, String orderId, Integer lastSeq) {
+        AgvState known = agvs.get(agvId);
+        Claim c = known == null ? null : known.claim;
+        Integer hint = null;
+        if (c != null && lastSeq != null && lastSeq >= 0 && lastSeq % 2 == 0 && orderId != null
+                && orderId.equals(c.orderKey) && lastSeq / 2 < c.path.size() && lastSeq / 2 >= c.p
+                && c.path.get(lastSeq / 2).equals(lastNodeId)) {
+            hint = lastSeq / 2;
+        }
+        return report(agvId, lastNodeId, hint);
+    }
+
+    @Override
     public synchronized List<Grant> onReport(String agvId, String lastNodeId) {
+        return report(agvId, lastNodeId, null);
+    }
+
+    private List<Grant> report(String agvId, String lastNodeId, Integer hintIdx) {
         if (agvId == null || agvId.isBlank()) {
             throw new IllegalArgumentException("agvId 가 비었다");
         }
@@ -135,11 +153,10 @@ public final class ReservationTrafficManager implements TrafficManager {
         a.pos = lastNodeId;
         Claim c = a.claim;
         if (c != null && c.g >= 0) {
-            int idx = -1;
-            for (int i = c.p; i < c.path.size(); i++) {
+            int idx = hintIdx != null ? hintIdx : -1;
+            for (int i = c.p; idx < 0 && i < c.path.size(); i++) {
                 if (c.path.get(i).equals(lastNodeId)) {
                     idx = i;
-                    break;
                 }
             }
             if (idx < 0) {
@@ -193,12 +210,17 @@ public final class ReservationTrafficManager implements TrafficManager {
                 Optional<List<Need>> needs = stepNeeds(c.path, c.g);
                 Optional<Need> first = needs.flatMap(n -> table.firstBlocked(a.id, n));
                 blockedBy = needs.map(n -> table.blockers(a.id, n)).orElse(Set.of());
+                if (blockedBy.isEmpty()) {
+                    blockedBy = c.deniedBy;
+                }
                 reason = first.map(n -> switch (n.resource().kind()) {
                     case ZONE -> WaitReason.ZONE_HELD;
                     case CORRIDOR -> WaitReason.CORRIDOR_OPPOSITE;
                     case NODE -> WaitReason.NODE_HELD;
                 }).orElse(WaitReason.NODE_HELD);
-                waitsFor.put(a.id, blockedBy);
+                if (c.deniedBy.isEmpty()) {
+                    waitsFor.put(a.id, blockedBy);
+                }
             }
             String at = a.pos != null ? a.pos : c.path.get(Math.max(c.p, 0));
             byAgv.put(a.id, new Waiting(a.id, c.orderKey, reason, at, blockedBy, c.waitSince));
@@ -277,6 +299,7 @@ public final class ReservationTrafficManager implements TrafficManager {
     private void advance(AgvState a) {
         Claim c = a.claim;
         c.blocked = false;
+        c.deniedBy = Set.of();
         c.staticReason = null;
         if (c.g < 0) {
             String start = c.path.get(0);
@@ -308,10 +331,101 @@ public final class ReservationTrafficManager implements TrafficManager {
                 c.blocked = true;
                 break;
             }
+            Set<String> runBlockers = trunkRunBlockers(a, c.g);
+            if (!runBlockers.isEmpty()) { // 선로에 올라서려면 그 선로를 나갈 때까지가 모두 비어 있어야 한다
+                c.blocked = true;
+                c.deniedBy = runBlockers;
+                break;
+            }
             c.g++;
             table.replaceHoldings(a.id, holdingsOf(a));
+            Set<String> partners = deadlockPartners(a);
+            if (!partners.isEmpty()) { // 이 걸음을 잡으면 서로 기다리는 고리가 생긴다: 잡지 않고 기다린다
+                c.g--;
+                table.replaceHoldings(a.id, holdingsOf(a));
+                c.blocked = true;
+                c.deniedBy = partners;
+                break;
+            }
         }
         refreshStuck(c);
+    }
+
+    /**
+     * 방금 잡은 걸음 때문에 서로 기다리는 고리가 생기는가. 모든 일 중인 AGV 에 대해 남은 경로의 <b>첫 번째로 막히는 걸음</b>을
+     * 막고 있는 AGV 들을 이어, 그 고리에 a 가 끼면 그 고리의 상대를 돌려준다(없으면 빈 집합). 막힌 곳이 지금 움직이는
+     * AGV 라서 곧 풀릴 때도 고리가 아니면 걸리지 않는다: 서로가 서로를 기다릴 때만 막는다.
+     */
+    private Set<String> deadlockPartners(AgvState a) {
+        Map<String, Set<String>> waitsFor = new LinkedHashMap<>();
+        for (AgvState x : agvs.values()) {
+            Claim c = x.claim;
+            if (c == null || c.g < 0) {
+                continue;
+            }
+            for (int k = c.g; k < c.last(); k++) {
+                Optional<List<Need>> needs = stepNeeds(c.path, k);
+                if (needs.isEmpty()) {
+                    break;
+                }
+                if (!table.canAcquire(x.id, needs.get())) {
+                    Set<String> by = table.blockers(x.id, needs.get());
+                    if (!by.isEmpty()) {
+                        waitsFor.put(x.id, by);
+                    }
+                    break;
+                }
+            }
+        }
+        for (List<String> cycle : DeadlockDetector.findCycles(waitsFor)) {
+            if (cycle.contains(a.id)) {
+                Set<String> others = new LinkedHashSet<>(cycle);
+                others.remove(a.id);
+                return others;
+            }
+        }
+        return Set.of();
+    }
+
+    /**
+     * k 번째 걸음이 선로(trunk)에 올라서는 걸음이면, 그 선로 구간을 지나 나가는 첫 걸음까지(곁가지로 빠지는 곳까지)에 필요한 것이
+     * 한꺼번에 비어 있는지 본다. 비어 있지 않으면 막는 AGV 들을 돌려준다. 올라서는 걸음이 아니거나 모두 비어 있으면 빈 집합.
+     * 선로 한가운데에서 서로 길을 막고 서는 일(막다른 곳에 선 차가 나가려는데 마주 오는 차가 그 곳을 목적지로 들어오는 경우 등)을
+     * 올라서기 전에 막는다. 올라서 있는 동안은 지금까지처럼 한 걸음씩 잡는다.
+     */
+    private Set<String> trunkRunBlockers(AgvState a, int k) {
+        Claim c = a.claim;
+        boolean stepOnTrunk = map.trunkStepOf(c.path.get(k), c.path.get(k + 1)).isPresent();
+        boolean nextOnTrunk = k + 2 < c.path.size() && map.trunkStepOf(c.path.get(k + 1), c.path.get(k + 2)).isPresent();
+        boolean entering = (k == 0 && stepOnTrunk) || (!stepOnTrunk && nextOnTrunk);
+        if (!entering) {
+            return Set.of();
+        }
+        int j = stepOnTrunk ? k : k + 1;
+        String trunkId = map.trunkStepOf(c.path.get(j), c.path.get(j + 1)).orElseThrow().corridorId();
+        while (j + 1 < c.path.size()
+                && map.trunkStepOf(c.path.get(j), c.path.get(j + 1)).map(t -> t.corridorId().equals(trunkId)).orElse(false)) {
+            j++;
+        }
+        // j 는 이 선로가 끝나는 노드. 거기서 곁가지(막다른 곳)로 빠지는 걸음이면 그 걸음까지 본다(다른 선로로 이어지면 거기까지)
+        int lastStep = j + 1 < c.path.size() && map.trunkStepOf(c.path.get(j), c.path.get(j + 1)).isEmpty() ? j : j - 1;
+        Set<Need> union = new LinkedHashSet<>();
+        for (int s = k; s <= lastStep; s++) {
+            Optional<List<Need>> needs = stepNeeds(c.path, s);
+            if (needs.isEmpty()) {
+                return Set.of();
+            }
+            for (Need n : needs.get()) { // 앞서 가는 같은 방향 차는 곧 비켜 주므로 노드는 보지 않고 잠금(방향·구역)만 본다
+                if (n.resource().kind() != ReservationTable.Kind.NODE) {
+                    union.add(n);
+                }
+            }
+        }
+        if (lastStep == j && j + 1 < c.path.size()) { // 곁가지로 빠지는 걸음이면 막다른 곳의 도착 노드가 비어 있어야 한다
+            union.add(Need.node(c.path.get(j + 1)));
+        }
+        List<Need> all = List.copyOf(union);
+        return table.canAcquire(a.id, all) ? Set.of() : table.blockers(a.id, all);
     }
 
     private static boolean isStuck(Claim c) {
@@ -336,6 +450,10 @@ public final class ReservationTrafficManager implements TrafficManager {
         }
         Claim c = a.claim;
         if (c != null && c.g >= 0) {
+            if (c.p > 0 && c.p < c.last()) { // 선로에 올라선 채 기다리면 이어서 갈 방향의 잠금을 쥐고 있다(올라설 때 함께 잡았다)
+                map.trunkStepOf(c.path.get(c.p), c.path.get(c.p + 1))
+                        .ifPresent(t -> needs.add(Need.corridor(t.corridorId(), t.direction())));
+            }
             for (int k = c.p; k < c.g; k++) {
                 stepNeeds(c.path, k).ifPresent(needs::addAll);
             }
@@ -360,6 +478,10 @@ public final class ReservationTrafficManager implements TrafficManager {
         }
         Set<Need> needs = new LinkedHashSet<>();
         needs.add(Need.corridor(step.get().corridorId(), step.get().direction()));
+        map.trunkStepOf(from, to).ifPresent(t -> needs.add(Need.corridor(t.corridorId(), t.direction())));
+        if (k + 2 < path.size()) { // 선로에 올라서는 걸음은 이어서 갈 방향의 잠금도 함께 잡는다(올라선 뒤 마주 오는 차에 막히지 않게)
+            map.trunkStepOf(to, path.get(k + 2)).ifPresent(t -> needs.add(Need.corridor(t.corridorId(), t.direction())));
+        }
         map.zoneOfLink(from, to).ifPresent(z -> needs.add(Need.zone(z)));
         addNode(needs, to);
         return Optional.of(List.copyOf(needs));
