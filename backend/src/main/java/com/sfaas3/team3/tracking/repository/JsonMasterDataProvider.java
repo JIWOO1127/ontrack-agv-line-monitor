@@ -9,7 +9,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import tools.jackson.databind.JsonNode;
@@ -51,7 +53,18 @@ public class JsonMasterDataProvider implements MasterDataProvider {
                 column("specs", "spec_code"),
                 column("kits", "kit_code"), // 키트 시트 (T3-47)
                 steps,
-                commLostAfter());
+                commLostAfter(),
+                Map.of(),
+                List.of(),
+                stationZones());
+    }
+
+    private Map<String, String> stationZones() {
+        Map<String, String> zones = new LinkedHashMap<>();
+        for (JsonNode row : rows("stations")) {
+            zones.put(row.get("station_id").asString(), row.get("zone_id").asString());
+        }
+        return zones;
     }
 
     private List<StepDef> steps() {

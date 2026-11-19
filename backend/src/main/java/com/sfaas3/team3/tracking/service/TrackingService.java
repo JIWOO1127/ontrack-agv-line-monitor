@@ -36,6 +36,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -270,13 +271,18 @@ public class TrackingService {
                 notifyChange(TrackingChange.Kind.AGV, m.serialNumber());
             }
             case FmsTaskMessage m -> {
-                String prevStatus = tasks.find(m.taskId()).map(FmsTask::status).orElse(null);
+                Optional<FmsTask> previous = tasks.find(m.taskId());
+                String prevStatus = previous.map(FmsTask::status).orElse(null);
                 Optional<FmsTask> applied = tasks.apply(m, ts, receivedAt);
                 if (applied.isEmpty()) {
                     return false;
                 }
                 repository.saveTask(applied.get(), m.msgId(), prevStatus);
                 notifyChange(TrackingChange.Kind.TASK, m.taskId());
+                Set<TrackingChange> stocks = new LinkedHashSet<>();
+                previous.flatMap(this::supplyStockChange).ifPresent(stocks::add);
+                supplyStockChange(applied.get()).ifPresent(stocks::add);
+                stocks.forEach(this::notifyChange);
             }
             case FmsAssignmentMessage m -> {
                 Optional<TaskAssignment> applied = tasks.applyAssignment(m, ts, receivedAt);
@@ -429,13 +435,37 @@ public class TrackingService {
     }
 
     /** 셀 키트 재고. 지금 기준정보의 재고 기준 조합 전부, 셀·키트 순 (T3-64) */
-    public List<KitStock> kitStocks() {
-        return kitStocks.all(active.masterData());
+    public synchronized List<KitStock> kitStocks() {
+        MasterData masterData = active.masterData();
+        List<FmsTask> currentTasks = tasks.all();
+        return kitStocks.all(masterData).stream().map(s -> withInbound(s, currentTasks, masterData)).toList();
     }
 
     /** 셀 키트 재고 하나. 재고 기준에 없는 조합이면 비어 있다 (T3-64) */
-    public Optional<KitStock> kitStock(String zoneId, String kitCode) {
-        return kitStocks.find(active.masterData(), zoneId, kitCode);
+    public synchronized Optional<KitStock> kitStock(String zoneId, String kitCode) {
+        MasterData masterData = active.masterData();
+        return kitStocks.find(masterData, zoneId, kitCode).map(s -> withInbound(s, tasks.all(), masterData));
+    }
+
+    private static KitStock withInbound(KitStock stock, List<FmsTask> currentTasks, MasterData masterData) {
+        int inbound = currentTasks.stream()
+                .filter(t -> "KIT_SUPPLY".equals(t.type()) && !t.finished())
+                .filter(t -> stock.kitCode().equals(t.kitCode()) && t.qty() != null)
+                .filter(t -> masterData.stationZoneOf(t.toStation()).filter(stock.zoneId()::equals).isPresent())
+                .mapToInt(FmsTask::qty).sum();
+        return new KitStock(stock.zoneId(), stock.kitCode(), stock.qty(), stock.maxQty(), stock.reorderPoint(),
+                inbound, stock.updatedAt());
+    }
+
+    /** 대상이 바뀌는 revision은 이전 셀·키트의 운반 중 수량도 갱신한다. */
+    private Optional<TrackingChange> supplyStockChange(FmsTask task) {
+        if (!"KIT_SUPPLY".equals(task.type()) || task.kitCode() == null) {
+            return Optional.empty();
+        }
+        MasterData masterData = active.masterData();
+        return masterData.stationZoneOf(task.toStation())
+                .filter(zone -> masterData.kitPolicy(zone, task.kitCode()).isPresent())
+                .map(zone -> TrackingChange.kitStock(zone, task.kitCode()));
     }
 
     /** 메모리에 있는 FMS task 전부 (순서 없음) */

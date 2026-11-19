@@ -85,7 +85,7 @@ class KitStockApiTest {
         assertThat(items).allSatisfy(i -> {
             assertThat(i).containsOnlyKeys(FIELDS);
             assertThat(i.values()).doesNotContainNull();
-            assertThat(i.get("inbound_qty")).isEqualTo(0); // T3-45 계약 전
+            assertThat(i.get("inbound_qty")).isEqualTo(0); // 진행 중 공급 작업 없음
             assertThat((String) i.get("updated_at")).endsWith("+09:00");
         });
         Map<String, Object> s4Kit2 = items.get(4); // inventory_policy.json S4 KIT-S2
@@ -105,6 +105,25 @@ class KitStockApiTest {
                 .containsEntry("max_qty", 8).containsEntry("reorder_point", 3);
         assertThat(OffsetDateTime.parse((String) s1.get("updated_at")).toInstant())
                 .isEqualTo(OffsetDateTime.parse(ts).toInstant());
+    }
+
+    @Test
+    void supplyTaskIsIncludedInRestInboundUntilCompleted() throws Exception {
+        Msg assigned = msg.fmsTask("api-supply-" + java.util.UUID.randomUUID(), "ASSIGNED", 1)
+                .with("type", "KIT_SUPPLY").with("to_station", "ST-S1-S")
+                .with("kit_code", "KIT-S1").with("qty", 3);
+        try {
+            assertThat(tracking.handle(assigned.topic(), assigned.json()).status())
+                    .isEqualTo(com.sfaas3.team3.tracking.service.HandleResult.Status.ACCEPTED);
+            Map<String, Object> s1 = JsonPath.<List<Map<String, Object>>>read(list(), "$.items").getFirst();
+            assertThat(s1).containsEntry("inbound_qty", 3);
+        } finally {
+            Msg completed = assigned.with("msg_id", java.util.UUID.randomUUID().toString())
+                    .with("status", "COMPLETED").with("revision", 2);
+            tracking.handle(completed.topic(), completed.json());
+        }
+        Map<String, Object> s1 = JsonPath.<List<Map<String, Object>>>read(list(), "$.items").getFirst();
+        assertThat(s1).containsEntry("inbound_qty", 0);
     }
 
     private String list() throws Exception {

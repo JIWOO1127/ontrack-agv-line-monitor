@@ -40,6 +40,7 @@ class MasterDataTrackingProviderTest {
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
         assertThat(loaded.equipZones()).isEqualTo(expected.equipZones());   // 설비 → zone_id 23대 (T3-64)
         assertThat(loaded.kitPolicies()).isEqualTo(expected.kitPolicies()); // 재고 기준 6행, 시트 순서 (T3-64)
+        assertThat(loaded.stationZones()).isEqualTo(expected.stationZones()); // 스테이션 → zone_id (T3-71)
     }
 
     @Test
