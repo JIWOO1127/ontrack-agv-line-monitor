@@ -112,6 +112,11 @@ public final class FmsMqttHandler {
     private final Map<String, SentOrder> sentOrders = new HashMap<>();
     /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
     private final Map<String, String> trafficBlocked = new HashMap<>();
+    /** 일 없이 남의 길을 막는 AGV 를 보낼 대기 장소 경로(AGV, 지금 노드 → 경로). 없으면 보내지 않는다. */
+    private java.util.function.BiFunction<String, String, Optional<List<String>>> parking;
+    /** 대기 장소로 가는 중인 AGV → 그 order 의 orderId. */
+    private final Map<String, String> parkOrders = new HashMap<>();
+    private int parkSeq;
     /** 충전 관리(T3-44). 켜지 않으면 null 이고 기존과 똑같이 동작한다. */
     private ChargeManager charge;
     private ChargeRouting chargeRouting;
@@ -185,6 +190,11 @@ public final class FmsMqttHandler {
     public synchronized void enableCharge(ChargeManager manager, ChargeRouting routing) {
         this.charge = manager;
         this.chargeRouting = routing;
+    }
+
+    /** 점유 때문에 기다리는 AGV 의 앞을 가로막은 쉬는 AGV 를 대기 장소로 보내는 계획을 붙인다(점유를 켠 경우에만 쓰인다). */
+    public synchronized void setParking(java.util.function.BiFunction<String, String, Optional<List<String>>> parking) {
+        this.parking = parking;
     }
 
     public void start() {
@@ -674,6 +684,7 @@ public final class FmsMqttHandler {
             bus.publish(Topics.FMS_ASSIGNMENT, messages.assignment(a));
         }
         syncTrafficWaits();
+        evictIdleBlockers();
         publishChanges();
     }
 
@@ -730,7 +741,48 @@ public final class FmsMqttHandler {
         if (traffic != TrafficManager.NONE && report.lastNodeId() != null) {
             java.util.regex.Matcher m = LAST_SEQ.matcher(payload == null ? "" : payload);
             Integer seq = m.find() ? Integer.valueOf(m.group(1)) : null;
+            String parkId = parkOrders.get(agvId);
+            if (parkId != null && parkId.equals(report.orderId()) && report.routeEmpty() && !report.driving()) {
+                parkOrders.remove(agvId); // 대기 장소에 닿았다: 앞길 예약을 놓는다(서 있는 노드는 남는다)
+                trafficRelease(agvId, parkId);
+            }
             applyGrants(traffic.onReport(agvId, report.lastNodeId(), report.orderId(), seq));
+        }
+    }
+
+    /**
+     * 점유 때문에 기다리는 AGV 를 막고 있는 AGV 가 일도 충전도 없이 서 있으면 대기 장소로 보낸다. 쉬는 AGV 가 목적지인 막다른 곳에
+     * 서 있으면 기다리는 AGV 는 영영 못 가고, 쉬는 AGV 는 새 일을 받기 전에는 비켜 주지 않기 때문이다(결합 시험에서 확인).
+     */
+    private void evictIdleBlockers() {
+        if (traffic == TrafficManager.NONE || parking == null) {
+            return;
+        }
+        parkOrders.keySet().removeIf(a -> board.activeTaskOf(a).isPresent());
+        for (Waiting w : traffic.reportableWaiting()) {
+            for (String b : w.blockedBy()) {
+                String at = lastNodeByAgv.get(b);
+                boolean idle = at != null && !parkOrders.containsKey(b) && board.activeTaskOf(b).isEmpty()
+                        && !staleAgvs.containsKey(b) && !chargeOrderByAgv.containsKey(b)
+                        && (charge == null || charge.state(b) == ChargeState.NONE)
+                        && fleet.snapshot(b).map(s -> s.idle()).orElse(false);
+                if (!idle) {
+                    continue;
+                }
+                Optional<List<String>> path = parking.apply(b, at);
+                if (path.isEmpty() || path.get().size() < 2) {
+                    continue;
+                }
+                String orderId = "PARK-" + b + "-" + clock().toEpochMilli() + "-" + (++parkSeq);
+                Grant g = traffic.request(b, orderId, path.get());
+                if (g.grantedCount() < 2) {
+                    traffic.release(b);
+                    continue;
+                }
+                parkOrders.put(b, orderId);
+                bus.publish(Topics.agvOrder(b), orders.build(b, orderId, path.get(), 0, g.grantedCount(), List.of()));
+                sentOrders.put(b, new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0));
+            }
         }
     }
 

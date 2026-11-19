@@ -425,7 +425,27 @@ public final class ReservationTrafficManager implements TrafficManager {
             union.add(Need.node(c.path.get(j + 1)));
         }
         List<Need> all = List.copyOf(union);
-        return table.canAcquire(a.id, all) ? Set.of() : table.blockers(a.id, all);
+        Set<String> blockers = new LinkedHashSet<>();
+        if (!table.canAcquire(a.id, all)) {
+            blockers.addAll(table.blockers(a.id, all));
+        }
+        if (lastStep == j && j + 1 < c.path.size() && map.capacity(c.path.get(j + 1)) == 1) {
+            // 먼저 요청한 다른 AGV 가 같은 막다른 곳을 앞길에 두고 있으면 뒤따라 올라서지 않는다(올라서서 기다리면 그 AGV 가 나갈 길을 막는다)
+            String stub = c.path.get(j + 1);
+            for (AgvState x : agvs.values()) {
+                Claim cx = x.claim;
+                if (x == a || cx == null || cx.seq > c.seq) {
+                    continue;
+                }
+                for (int i = Math.max(cx.p, 0); i < cx.path.size(); i++) {
+                    if (cx.path.get(i).equals(stub)) {
+                        blockers.add(x.id);
+                        break;
+                    }
+                }
+            }
+        }
+        return blockers;
     }
 
     private static boolean isStuck(Claim c) {

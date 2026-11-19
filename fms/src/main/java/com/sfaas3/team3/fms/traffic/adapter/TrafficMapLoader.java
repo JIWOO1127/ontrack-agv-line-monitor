@@ -45,6 +45,25 @@ public final class TrafficMapLoader {
         return TrafficMap.of(nodes, links, multiOccupancyKinds);
     }
 
+    /** AGV 별 대기 장소 노드: agvs.json 의 home_station → stations.json 의 node_id. 찾지 못하는 AGV 는 넣지 않는다. */
+    public static java.util.Map<String, String> homeNodes(Path dir) {
+        java.util.Map<String, String> nodeOfStation = new java.util.HashMap<>();
+        for (JsonNode s : rows(dir, "stations")) {
+            String node = JsonSupport.textOrNull(s, "node_id");
+            if (node != null) {
+                nodeOfStation.put(JsonSupport.text(s, "station_id"), node);
+            }
+        }
+        java.util.Map<String, String> homes = new java.util.LinkedHashMap<>();
+        for (JsonNode a : rows(dir, "agvs")) {
+            String station = JsonSupport.textOrNull(a, "home_station");
+            if (station != null && nodeOfStation.containsKey(station)) {
+                homes.put(JsonSupport.text(a, "agv_id"), nodeOfStation.get(station));
+            }
+        }
+        return homes;
+    }
+
     private static JsonNode rows(Path dir, String sheet) {
         Path file = dir.resolve(sheet + ".json");
         try {

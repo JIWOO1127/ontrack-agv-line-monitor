@@ -76,4 +76,33 @@ class TrafficReviewTest {
         assertFalse(rec.calls.contains("release:" + ReassignLostAgvTest.LOST),
                 "끊긴 AGV 는 간선 어디에 멈췄는지 모른다: 돌아오거나 취소가 확인될 때까지 예약을 유지한다. 호출=" + rec.calls);
     }
+
+    // ---- 결합 시험(2026-11-19)에서 나온 것: 쉬는 AGV 가 남이 가야 할 막다른 곳에 서 있으면 기다리는 AGV 가 영영 못 간다 ----
+    @Test
+    void anIdleAgvBlockingAWaitingOneIsSentHomeSoTheWaiterCanGo() throws Exception {
+        TrafficHandlerTest f = new TrafficHandlerTest();
+        f.setUp();
+        f.trafficOn(2, Duration.ofSeconds(3));
+        f.handler.setParking((agv, from) -> java.util.Optional.of(List.of(from, "J2", "P3")));
+        f.idle(TrafficHandlerTest.BLOCKER, "J1"); // 일 없는 AGV 가 길목에 서 있다
+        f.assignToB01();
+        f.advance(5);
+        List<JsonNode> sent = f.orders(TrafficHandlerTest.BLOCKER);
+        assertEquals(1, sent.size(), "길을 막는 쉬는 AGV 에게 대기 장소로 가는 order 를 한 번 보낸다");
+        assertEquals("J1", sent.get(0).get("nodes").get(0).get("nodeId").asString());
+        assertEquals("P3", sent.get(0).get("nodes").get(2).get("nodeId").asString());
+        f.advance(5);
+        assertEquals(1, f.orders(TrafficHandlerTest.BLOCKER).size(), "같은 AGV 에게 계속 보내지 않는다");
+    }
+
+    @Test
+    void withoutAParkingPlanAnIdleBlockerIsLeftAlone() throws Exception {
+        TrafficHandlerTest f = new TrafficHandlerTest();
+        f.setUp();
+        f.trafficOn(2, Duration.ofSeconds(3));
+        f.idle(TrafficHandlerTest.BLOCKER, "J1");
+        f.assignToB01();
+        f.advance(5);
+        assertEquals(0, f.orders(TrafficHandlerTest.BLOCKER).size());
+    }
 }

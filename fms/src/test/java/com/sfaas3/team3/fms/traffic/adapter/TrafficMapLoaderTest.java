@@ -89,4 +89,12 @@ class TrafficMapLoaderTest {
         Path dir = write(rows(node("A", "aisle")), rows(edge("A", "GHOST", "양방향", null)));
         assertThrows(IllegalArgumentException.class, () -> TrafficMapLoader.load(dir));
     }
+
+    @Test
+    void homeNodesMapEachAgvToTheNodeOfItsHomeStation() {
+        java.util.Map<String, String> homes = TrafficMapLoader.homeNodes(java.nio.file.Path.of("..", "docs", "design", "master-data"));
+        org.junit.jupiter.api.Assertions.assertEquals("D_WB", homes.get("AGV-B01"));
+        org.junit.jupiter.api.Assertions.assertEquals("D_WB", homes.get("AGV-B04"));
+        org.junit.jupiter.api.Assertions.assertEquals("D_P2", homes.get("AGV-P01"));
+    }
 }

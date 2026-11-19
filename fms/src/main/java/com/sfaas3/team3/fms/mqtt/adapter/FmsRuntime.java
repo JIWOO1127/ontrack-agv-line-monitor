@@ -96,6 +96,19 @@ public final class FmsRuntime {
         if (traffic.enabled()) {
             handler.setTraffic(new ReservationTrafficManager(TrafficMapLoader.load(cfg.masterDataDir()), clock,
                     traffic.reportAfter(), traffic.lookaheadSteps()));
+            java.util.Map<String, String> homes = TrafficMapLoader.homeNodes(cfg.masterDataDir());
+            handler.setParking((agv, from) -> { // 일 없이 남의 길을 막는 AGV 를 자기 대기 장소로
+                String home = homes.get(agv);
+                var profile = masterData.agvs().get(agv);
+                if (home == null || profile == null || home.equals(from)) {
+                    return java.util.Optional.empty();
+                }
+                try {
+                    return java.util.Optional.of(routes.find(from, home, profile.network()).nodePath());
+                } catch (RuntimeException e) {
+                    return java.util.Optional.empty();
+                }
+            });
         }
     }
 
