@@ -138,6 +138,9 @@ async function onLogout() {
         <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history"
           >이력</RouterLink
         >
+        <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report"
+          >보고서</RouterLink
+        >
         <RouterLink
           v-if="session.can('admin')"
           to="/admin"
