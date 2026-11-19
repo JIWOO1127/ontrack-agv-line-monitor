@@ -311,7 +311,7 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 
 `inbound_qty` 계산 규칙 (`fms/task`의 `KIT_SUPPLY`, T3-71):
 
-- 배포 전제: `docs/plan/T3-71-V8__add_fms_task_kit_supply.sql`의 DB 변경안을 사람이 검토·반영해야 한다. 현재 운영 Flyway 파일에는 새 열이 없다. 기존 `KIT_SUPPLY` 행이 있으면 원본 FMS 정보로 보정하는 방안을 먼저 확정해야 하며, 임의 수량을 채워 넣지 않는다.
+- DB: `fms_task.kit_code`·`qty` 열과 제약은 V8(`V8__add_fms_task_kit_supply.sql`, T3-79)에서 반영됐다. 기존 `KIT_SUPPLY` 행이 있는 DB는 원본 FMS 정보로 보정한 뒤 적용하며, 임의 수량을 채워 넣지 않는다.
 - 진행 중 작업은 상태가 `COMPLETED`, `FAILED`, `CANCELLED`가 아닌 `KIT_SUPPLY`다. 같은 셀·키트에 여러 건이면 `qty`를 합한다.
 - `KIT_SUPPLY`의 `kit_code`와 `qty`는 필수이며, 등록된 키트 코드와 `qty >= 1`만 받는다.
 - 작업의 revision이 실제로 반영됐을 때 해당 셀·키트의 `/topic/kit-stocks`를 다시 보낸다. 완료·실패·취소가 되거나 도착 셀·키트가 바뀌면 이전 항목도 다시 보낸다. 중복 메시지와 낮은 revision은 수량이나 발행을 바꾸지 않는다.

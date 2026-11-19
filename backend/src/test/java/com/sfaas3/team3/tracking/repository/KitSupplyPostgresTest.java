@@ -24,7 +24,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** T3-71 리뷰용 DB 변경안을 실제 PostgreSQL 17에 적용해 저장·복원·제약을 확인한다. */
+/** 운영 마이그레이션(V8 포함)만 적용한 실제 PostgreSQL 17에서 KIT_SUPPLY 저장·복원·제약을 확인한다 (T3-71, T3-79). */
 @Testcontainers
 @RequiresDocker
 class KitSupplyPostgresTest {
