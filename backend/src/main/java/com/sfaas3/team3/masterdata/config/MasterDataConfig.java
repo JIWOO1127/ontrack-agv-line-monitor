@@ -92,7 +92,7 @@ public class MasterDataConfig {
             empty = store.isEmpty();
         } catch (DataAccessException e) {
             throw new IllegalStateException("기준정보 DB 모드(MASTER_DATA_LOAD_TO_DB=true)인데 master_data_version 표를 읽을 수 없다. "
-                    + "변경안 docs/design/master-data-version-schema.sql이 반영됐는지 확인한다", e);
+                    + "Flyway 마이그레이션 V7(spring.flyway.enabled)이 반영됐는지 확인한다", e);
         }
         if (empty) {
             MasterDataSet checked = startupService.run(dir(properties));

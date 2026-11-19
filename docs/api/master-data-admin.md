@@ -16,7 +16,7 @@
 - 정렬: `applied_at DESC, version DESC`(같은 시각에도 순서 고정). 현재 페이지 매개변수 없이 전체 이력을 반환하며 `total`은 `items` 개수다.
 - 비밀번호·토큰·파일 해시·Excel 원본·시트 데이터는 조회하지도 응답하지도 않는다.
 - **메모리 모드는 영속 감사 조회를 지원하지 않는다.** ADMIN 조회는 `{"items":[],"total":0}`이며 Excel 반영 동작은 유지된다. 빈 목록은 이 모드에서 변경이 없었다는 증거가 아니다.
-- DB 모드는 기존 버전 표 SQL과 `docs/design/master-data-audit-schema.sql` 변경안의 사람 리뷰·반영이 필요하다. 운영 Flyway 마이그레이션은 이번 작업에서 추가하지 않는다.
+- DB 모드 표(`master_data_version`, `master_data_audit_detail`)는 Flyway `V7__create_master_data_version.sql`로 만든다(11/18 반영).
 - 이번 API는 기준정보 변경만 연결한다. 계획 발행(T3-11), 권고 확인(T3-19), 재배정(T3-27), 사용자 변경 감사는 연결하지 않았다. 사용자 생성·활성 상태 변경 API는 존재하지만 역할 변경 API는 없다.
 
 > **초안**입니다. 화면(T3-23, 성재원)은 이 문서로 가짜 모드를 먼저 만들고, 서버(T3-24, 조성원)는 구현하면서 바뀐 곳을 이 문서에 고칩니다.
@@ -183,7 +183,7 @@ FE 요청: `docs/api/BERequest_Master-data_Excel_API.md`. 화면은 **검증 →
 - WebSocket `/topic/master-data` `{"version":2,"applied_at":"...+09:00"}`: 반영 성공(`changed:true`) 뒤에만. 검증·실패·`changed:false`는 보내지 않는다.
 - MQTT 알림(5장 안 A/B)은 아직 정하지 않아 보내지 않는다.
 - 저장 위치는 서버 설정으로 정한다. 두 모드 모두 API·응답 형식은 같다.
-  - **DB 모드**(`MASTER_DATA_LOAD_TO_DB=true`, T3-24): 버전마다 16개 시트 스냅샷을 `master_data_version`에 저장한다(반영자 `applied_by`, 시각 `applied_at`, 출처 `IMPORT`, 파일 SHA-256). **재시작해도 마지막 반영 버전을 유지**한다. 표가 비었을 때만 시작 JSON을 버전 1(`FILE`)로 넣는다. 버전 확인·같은 내용 판정·저장은 한 트랜잭션이고, 알림은 커밋 뒤에만 나간다. 표는 변경안 `docs/design/master-data-version-schema.sql`(사람 리뷰 필요).
+  - **DB 모드**(`MASTER_DATA_LOAD_TO_DB=true`, T3-24): 버전마다 16개 시트 스냅샷을 `master_data_version`에 저장한다(반영자 `applied_by`, 시각 `applied_at`, 출처 `IMPORT`, 파일 SHA-256). **재시작해도 마지막 반영 버전을 유지**한다. 표가 비었을 때만 시작 JSON을 버전 1(`FILE`)로 넣는다. 버전 확인·같은 내용 판정·저장은 한 트랜잭션이고, 알림은 커밋 뒤에만 나간다. 표는 Flyway `V7__create_master_data_version.sql`(11/18 반영).
   - **메모리 모드**(기본, 표 반영 전): 재시작하면 시작 JSON(버전 1)으로 돌아간다.
 - M8·M9는 시작할 때 기준정보를 읽으므로, 반영한 값은 서버를 다시 시작해야 M8·M9에 쓰인다(실시간 재적재는 남은 작업). 조회 API·내보내기·화면 알림에는 바로 반영된다.
 - 감사 조회 API는 위 "감사 이력 조회"를 따른다. 감사 화면은 후속 화면 작업이다.

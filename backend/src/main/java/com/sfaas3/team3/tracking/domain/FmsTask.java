@@ -22,12 +22,22 @@ public record FmsTask(
         Integer leg,
         String fromStation,
         String toStation,
+        String kitCode,
+        Integer qty,
         String agvId,
         Integer etaS,
         String blockCause,
         long revision,
         Instant ts,
         Instant receivedAt) {
+
+    /** KIT_SUPPLY 필드 추가 전 호출부와의 호환 생성자. */
+    public FmsTask(String taskId, String type, String status, String bodyNo, String planId, Integer planSeq,
+                   String spec, Integer leg, String fromStation, String toStation, String agvId, Integer etaS,
+                   String blockCause, long revision, Instant ts, Instant receivedAt) {
+        this(taskId, type, status, bodyNo, planId, planSeq, spec, leg, fromStation, toStation, null, null,
+                agvId, etaS, blockCause, revision, ts, receivedAt);
+    }
 
     /** 끝난 상태 (공통 코드 "운송 작업 상태"). 이 상태가 되면 보관 시간이 지난 뒤 메모리에서 뺀다 */
     public static final Set<String> FINISHED = Set.of("COMPLETED", "CANCELLED", "FAILED");

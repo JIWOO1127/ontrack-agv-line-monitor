@@ -63,6 +63,7 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
     private MasterData read() {
         List<Map<String, Object>> routing = query.rows("routing");
         List<Map<String, Object>> equipment = query.rows("equipment");
+        List<Map<String, Object>> stations = query.rows("stations");
         if (routing.isEmpty() || equipment.isEmpty()) {
             throw new IllegalStateException("기준정보가 적재되지 않았다(라우팅·설비 시트가 비었다). "
                     + "ontrack.master-data.enabled·dir 설정과 시작 로그를 확인한다");
@@ -77,7 +78,17 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
                 steps,
                 commLostAfter(),
                 equipZones(equipment),
-                kitPolicies());
+                kitPolicies(),
+                stationZones(stations));
+    }
+
+    /** 스테이션 시트 station_id → zone_id (T3-71). 공급 작업의 to_station을 셀 구역으로 바꾼다. */
+    private static Map<String, String> stationZones(List<Map<String, Object>> stations) {
+        Map<String, String> zones = new LinkedHashMap<>();
+        for (Map<String, Object> row : stations) {
+            zones.put(text(row, "station_id"), text(row, "zone_id"));
+        }
+        return zones;
     }
 
     /**

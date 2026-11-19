@@ -78,10 +78,10 @@ class MqttExecutionTest(unittest.TestCase):
 
     def tick(self):
         # 실제 소켓 시험에서 코어 시계만 빠르게 진행한다. wall-clock 성능 측정이 아니다.
-        while not self.stop.wait(.01):
+        while not self.stop.wait(getattr(self, 'tick_interval', .01)):
             for runner in list(self.runners):
                 if not runner.dropped:
-                    runner.tick(.25)
+                    runner.tick(getattr(self, 'sim_tick', .25))
 
     def robot(self, aid="AGV-B01", dwell=2):
         spec = next(a for a in M.agvs if a.agv_id == aid)
@@ -160,6 +160,7 @@ class MqttExecutionTest(unittest.TestCase):
 
     def test_horizon_s4_replacement_and_pick_drop_wire_states(self):
         runner = self.robot()
+        runner.node.v.handling_mode = 'auto'  # FMS default: HARD actions + horizon switch automatically.
         first = cargo(cut=1)
         self.publish(runner, first)
         anchor = first["nodes"][1]
@@ -206,6 +207,59 @@ class MqttExecutionTest(unittest.TestCase):
         failed = self.wait_state(lambda s: self.done(s, "missing-load", "FAILED"))
         self.assertEqual([], failed["loads"])
         self.assertTrue(failed["errors"])
+
+    def test_auto_cell_drop_then_bf_pickup_reports_the_real_pickup(self):
+        runner = self.robot(dwell=.2)
+        runner.node.v.handling_mode = 'auto'
+        first = cargo('FIRST-LEGACY', cell='D_S4')
+        for n in first['nodes']:
+            n['actions'] = []
+        self.publish(runner, first)
+        self.wait_state(lambda s: s['orderId'] == 'FIRST-LEGACY' and s['lastNodeId'] == 'D_S4'
+                        and not s['loads'] and not s['nodeStates'])
+        path = join(shortest_path(M, 'D_S4', 'D_BF'), shortest_path(M, 'D_BF', 'D_Q1'))
+        data = vda_order('AGV-B01', 'SECOND-LEGACY', path)
+        self.publish(runner, data)
+        picked = self.wait_state(lambda s: s['orderId'] == 'SECOND-LEGACY' and bool(s['loads']))
+        self.assertEqual('D_BF', picked['lastNodeId'])
+        self.assertEqual('SECOND-LEGACY', picked['loads'][0]['loadId'])
+        self.wait_state(lambda s: s['orderId'] == 'SECOND-LEGACY' and s['lastNodeId'] == 'D_Q1'
+                        and not s['loads'] and not s['nodeStates'])
+
+    def test_auto_horizon_update_resumes_on_one_x_wall_tick(self):
+        self.tick_interval = .1
+        self.sim_tick = .1
+        runner = self.robot()
+        runner.node.v.handling_mode = 'auto'
+        first = cargo('AUTO-HORIZON', cut=0)
+        self.publish(runner, first)
+        self.wait_state(lambda s: s['orderId'] == 'AUTO-HORIZON' and not s['driving'])
+        self.assertTrue(runner.node.v.explicit_handling)
+        time.sleep(.15)
+        self.assertEqual(0, runner.node.v.progress)
+        update = extension(first)
+        for n in update['nodes']:
+            n['released'] = n['sequenceId'] <= 2
+        for e in update['edges']:
+            e['released'] = e['sequenceId'] <= 1
+        before = time.perf_counter()
+        self.publish(runner, update)
+        end = time.monotonic()+2
+        moved = False
+        while time.monotonic() < end:
+            with runner.lock:
+                moved = runner.node.v.progress > 0
+            if moved:
+                break
+            time.sleep(.002)
+        movement_ms = (time.perf_counter()-before)*1000
+        self.assertTrue(moved, 'no movement after the released update')
+        self.wait_state(lambda s: s['orderId'] == 'AUTO-HORIZON' and s['orderUpdateId'] == 1 and s['driving'])
+        elapsed_ms = (time.perf_counter()-before)*1000
+        self.assertGreater(runner.node.v.progress, 0)
+        self.assertLess(elapsed_ms, 2000, 'local test bound, not a production SLA')
+        print('AUTO_HORIZON_PUBLISH_TO_MOVEMENT_MS=%.3f; PUBLISH_TO_DRIVING_STATE_MS=%.3f '
+              '(localhost, tick=0.1s, scale=1)' % (movement_ms, elapsed_ms), flush=True)
 
 
 if __name__ == "__main__":

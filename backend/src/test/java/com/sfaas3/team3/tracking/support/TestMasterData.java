@@ -32,7 +32,8 @@ public final class TestMasterData {
                 routing(),
                 Duration.ofSeconds(5),
                 equipZones(),
-                kitPolicies());
+                kitPolicies(),
+                stationZones());
     }
 
     /** equipment.json equip_id → zone_id (T3-64). Q-CV1은 시트 값 그대로 "Q1~Q3" */
@@ -57,6 +58,21 @@ public final class TestMasterData {
                 new KitPolicy("S4", "KIT-S1", 0, 1, 0),
                 new KitPolicy("S4", "KIT-S2", 4, 6, 2),
                 new KitPolicy("S4", "KIT-S3", 0, 1, 0));
+    }
+
+    /** stations.json station_id → zone_id (T3-71) */
+    public static Map<String, String> stationZones() {
+        return Map.ofEntries(
+                Map.entry("ST-BF-OUT", "BF"),
+                Map.entry("ST-S1-N", "S1"), Map.entry("ST-S2-N", "S2"),
+                Map.entry("ST-S3-N", "S3"), Map.entry("ST-S4-N", "S4"),
+                Map.entry("ST-Q1-IN", "Q1"), Map.entry("ST-KT", "KT"),
+                Map.entry("ST-S1-S", "S1"), Map.entry("ST-S2-S", "S2"),
+                Map.entry("ST-S3-S", "S3"), Map.entry("ST-S4-S", "S4"),
+                Map.entry("ST-CHA-1", "CH-A"), Map.entry("ST-CHA-2", "CH-A"),
+                Map.entry("ST-CHB-1", "CH-B"), Map.entry("ST-CHB-2", "CH-B"),
+                Map.entry("ST-WAIT-B", "CH-B"), Map.entry("ST-WAIT-P", "KT"),
+                Map.entry("ST-WH", "WH"));
     }
 
     /** routing.json 12행. 셀(seq 8)은 사양에 따라 S1~S4 중 하나라 네 개를 모두 둔다. */
