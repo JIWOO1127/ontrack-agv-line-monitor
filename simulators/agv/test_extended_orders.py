@@ -53,6 +53,38 @@ def until(n, predicate, limit=3000):
 
 
 class ExtendedOrderTest(unittest.TestCase):
+    def test_auto_mode_executes_hard_actions_without_explicit_cli_flag(self):
+        n = make_node(dwell=.1)
+        self.assertEqual('auto', n.v.handling_mode)
+        send(n, cargo())
+        self.assertTrue(n.v.explicit_handling)
+        n.tick(1000)
+        s = state(n)
+        self.assertEqual('FINISHED', result(s, 'pick-1')['actionStatus'])
+        self.assertEqual('FINISHED', result(s, 'drop-1')['actionStatus'])
+        self.assertEqual([], s['loads'])
+
+    def test_two_robots_can_overlap_head_on_without_fms_reservations(self):
+        from agv.node import AgvNode
+        from agv.vehicle import AgvVehicle
+        a = make_node(dwell=.1)
+        spec = next(s for s in M.agvs if s.agv_id == 'AGV-B02')
+        b = AgvNode(AgvVehicle(spec, M, dwell_sec=.1))
+        self.assertEqual((a.v.x, a.v.y), (b.v.x, b.v.y))  # shared home D_WB
+        start, end = 'D_WB', 'V_CB2'
+        b.v.node = end
+        b.v.x, b.v.y = M.nodes[end].x, M.nodes[end].y
+        send(a, vda_order(a.agv_id, 'HEAD-A', [start, end]))
+        send(b, vda_order(b.agv_id, 'HEAD-B', [end, start]))
+        half = M.edge_length[(start, end)] / a.v.spec.speed_empty_mps / 2
+        a.tick(half)
+        b.tick(half)
+        self.assertAlmostEqual(a.v.x, b.v.x)
+        self.assertAlmostEqual(a.v.y, b.v.y)
+        self.assertTrue(a.v.driving)
+        self.assertTrue(b.v.driving)
+        self.assertFalse(a.v.errors or b.v.errors)
+
     def test_policy_a_replacement_can_run_while_old_agv_remains_recovery_locked(self):
         from agv.node import AgvNode
         from agv.vehicle import AgvVehicle
