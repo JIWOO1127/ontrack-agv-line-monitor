@@ -126,7 +126,8 @@ public final class Task {
     void setAgvId(String v) { agvId = v; }
     void setStatus(TaskStatus v) { status = v; }
     void setSuspendedStatus(TaskStatus v) { suspendedStatus = v; }
-    TaskStatus suspendedStatus() { return suspendedStatus; }
+    public TaskStatus suspendedStatus() { return suspendedStatus; }
+    void bumpOrderUpdateId() { orderUpdateId++; }
     void setBlockCause(String v) { blockCause = v; }
     void bump() { revision++; }
     void setReassignable(boolean v) { reassignable = v; }

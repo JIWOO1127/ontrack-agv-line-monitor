@@ -197,4 +197,74 @@ public final class Dispatcher {
         }
         return new Round(assignments, waiting);
     }
+
+    /**
+     * 관제 요원이 고른 AGV 로 이미 목적지가 정해진 task 를 옮길 때의 배정안(MANUAL). board 는 바꾸지 않는다.
+     * 새 AGV 가 이 task 를 맡을 종류이고, 통신 정상으로 쉬며, 진행 중인 task 가 없고, 후보 제외(돌아온 AGV)가 아니며,
+     * 현재 위치에서 출발지·도착지까지 경로가 있을 때만 값이 있다.
+     */
+    public Optional<Assignment> planManual(TaskBoard board, FleetRegistry fleet, Task t, String agvId) {
+        AgvProfile profile = md.agvs().get(agvId);
+        AgvType wantedAgv = t.type() == TaskType.KIT_SUPPLY ? AgvType.PARTS : AgvType.BODY;
+        if (profile == null || profile.type() != wantedAgv || board.busyAgvs().contains(agvId)
+                || fleet.isQuarantined(agvId) || excluded.test(agvId) || t.source() == null
+                || t.destination() == null) {
+            return Optional.empty();
+        }
+        Optional<AgvSnapshot> snap = fleet.snapshot(agvId);
+        Optional<String> srcNode = md.nodeOfStation(t.source());
+        Optional<String> dstNode = md.nodeOfStation(t.destination());
+        if (snap.isEmpty() || !snap.get().idle() || srcNode.isEmpty() || dstNode.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            Route toPickup = routes.find(snap.get().lastNodeId(), srcNode.get(), profile.network());
+            Route toDrop = routes.find(srcNode.get(), dstNode.get(), profile.network());
+            List<String> path = new ArrayList<>(toPickup.nodePath());
+            path.addAll(toDrop.nodePath().subList(1, toDrop.nodePath().size()));
+            List<Double> offsets = new ArrayList<>(toPickup.offsetsM());
+            for (double d : toDrop.offsetsM().subList(1, toDrop.offsetsM().size())) {
+                offsets.add(toPickup.lengthM() + d);
+            }
+            return Optional.of(new Assignment(t, agvId, AssignmentReason.MANUAL, path, toPickup.lengthM(), null,
+                    toDrop.lengthM(), offsets, toPickup.nodePath().size() - 1));
+        } catch (RouteException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 셀 고장으로 같은 AGV 의 도착지를 바꾼 새 경로(REASSIGN_CELL_FAULT). board 는 바꾸지 않는다.
+     *
+     * @param currentNode AGV 의 현재 노드(취소가 끝난 뒤의 위치)
+     * @param viaPickup   true 면 현재 노드 → 출발지 → 새 도착지(싣기 전), false 면 현재 노드 → 새 도착지(싣고 가는 중)
+     */
+    public Optional<Assignment> planRedirect(Task t, String agvId, String currentNode, String newDestination,
+            boolean viaPickup) {
+        AgvProfile profile = md.agvs().get(agvId);
+        Optional<String> dstNode = md.nodeOfStation(newDestination);
+        Optional<String> srcNode = t.source() == null ? Optional.empty() : md.nodeOfStation(t.source());
+        if (profile == null || currentNode == null || dstNode.isEmpty() || (viaPickup && srcNode.isEmpty())) {
+            return Optional.empty();
+        }
+        try {
+            if (!viaPickup) {
+                Route r = routes.find(currentNode, dstNode.get(), profile.network());
+                return Optional.of(new Assignment(t, agvId, AssignmentReason.REASSIGN_CELL_FAULT, r.nodePath(), 0.0,
+                        newDestination, r.lengthM(), r.offsetsM(), 0));
+            }
+            Route toPickup = routes.find(currentNode, srcNode.get(), profile.network());
+            Route toDrop = routes.find(srcNode.get(), dstNode.get(), profile.network());
+            List<String> path = new ArrayList<>(toPickup.nodePath());
+            path.addAll(toDrop.nodePath().subList(1, toDrop.nodePath().size()));
+            List<Double> offsets = new ArrayList<>(toPickup.offsetsM());
+            for (double d : toDrop.offsetsM().subList(1, toDrop.offsetsM().size())) {
+                offsets.add(toPickup.lengthM() + d);
+            }
+            return Optional.of(new Assignment(t, agvId, AssignmentReason.REASSIGN_CELL_FAULT, path, toPickup.lengthM(),
+                    newDestination, toDrop.lengthM(), offsets, toPickup.nodePath().size() - 1));
+        } catch (RouteException e) {
+            return Optional.empty();
+        }
+    }
 }

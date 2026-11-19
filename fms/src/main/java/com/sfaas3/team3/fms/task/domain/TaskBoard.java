@@ -403,6 +403,67 @@ public final class TaskBoard {
     }
 
     /**
+     * 관제 요원의 수동 재배정(§3.10). 기존 AGV 의 취소 확인이 끝났거나(BLOCKED·ORDER_CANCELLED) 끊긴 AGV 의 4-1 조건을
+     * 만족해 재배정 대기 중인(BLOCKED·reassignable) task 만 받는다. 목적지는 이미 정해져 있어 그대로 둔다.
+     * orderUpdateId 는 올라가고, 새 AGV 는 이미 진행 중인 task 가 없어야 한다.
+     */
+    public Task manualReassign(String taskId, String agvId) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.BLOCKED || !(t.reassignable() || "ORDER_CANCELLED".equals(t.blockCause()))) {
+            throw new IllegalStateException(taskId + ": 수동 재배정은 취소가 끝났거나 재배정 대기 중인 BLOCKED 만 가능 ("
+                    + t.status() + "/" + t.blockCause() + ")");
+        }
+        t.setReassignable(true);
+        return reassign(t, agvId);
+    }
+
+    /**
+     * 셀 고장으로 도착지를 바꾼다(T3-27). 현재 AGV 의 취소가 확인되어 BLOCKED(ORDER_CANCELLED) 인 task 를 새 도착지로
+     * 되돌려 보낸다: 도착지·leg 2 출발지를 바꾸고 orderUpdateId 를 올리며 막히기 전 단계로 되돌린다. AGV 는 그대로다.
+     */
+    public Task redirectToCell(String taskId, String newCell, TaskStatus resumeAs) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.BLOCKED || t.suspendedStatus() == null) {
+            throw new IllegalStateException(taskId + ": 취소가 끝나 막힌 task 만 도착지를 바꿀 수 있다 (" + t.status() + ")");
+        }
+        String old = t.destination();
+        t.setDestination(newCell);
+        Task[] pair = units.get(t.unitKey());
+        if (pair != null && pair.length > 1 && t.leg() == 1) {
+            pair[1].setSource(newCell);
+            emit(pair[1], "TASK_UPDATED", pair[1].status(), "source=" + newCell);
+        }
+        t.bumpOrderUpdateId();
+        TaskStatus back = resumeAs != null ? resumeAs : t.suspendedStatus();
+        t.setSuspendedStatus(null);
+        t.setBlockCause(null);
+        transition(t, back, "TASK_CELL_REASSIGNED", "destination " + old + " -> " + newCell);
+        return t;
+    }
+
+    /** BLOCKED 인 task 의 막힌 이유를 바꿔 다시 내보낸다(상태·단계는 그대로). */
+    public Task setBlockCause(String taskId, String cause) {
+        Task t = require(taskId);
+        if (t.status() == TaskStatus.BLOCKED && !cause.equals(t.blockCause())) {
+            t.setBlockCause(cause);
+            emit(t, "TASK_BLOCK_CAUSE", t.status(), cause);
+        }
+        return t;
+    }
+
+    /** 이 AGV 의 진행 중 task 를 이유를 달아 BLOCKED 로 둔다(이미 BLOCKED 면 그대로). */
+    public List<Task> blockTask(String taskId, String cause) {
+        Task t = require(taskId);
+        if (!TaskStatus.RUNNING.contains(t.status())) {
+            return List.of();
+        }
+        t.setSuspendedStatus(t.status());
+        t.setBlockCause(cause);
+        transition(t, TaskStatus.BLOCKED, "TASK_BLOCKED", cause);
+        return List.of(t);
+    }
+
+    /**
      * AGV 보고로 진행 단계를 한 칸 옮긴다(보고 한 번에 한 단계). <b>가정(A-PRG)</b>: order 의 pick/drop 액션 상태를
      * 아직 모르므로 위치(lastNodeId)·주행 여부·order 완료 여부로 추정한다.
      * ASSIGNED→TO_PICKUP(order 수락) → LOADING(출발지 노드 도착·정지) → TO_DROPOFF(주행 시작) →

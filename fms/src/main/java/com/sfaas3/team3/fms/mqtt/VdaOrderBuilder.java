@@ -57,6 +57,45 @@ public final class VdaOrderBuilder {
         return build(agvId, taskId, nodePath, 0);
     }
 
+    /**
+     * 취소 뒤 같은 AGV 에서 이어가는 order(interface.md §3.9 규칙 3). 첫 노드는 AGV 의 현재 노드이고
+     * 그 sequenceId 는 state 의 lastNodeSequenceId, 이후 간선 +1, 노드 +2 로 이어간다(0 으로 되돌리지 않는다).
+     */
+    public synchronized String buildResume(String agvId, String taskId, List<String> nodePath, long orderUpdateId,
+            int firstSequenceId) {
+        if (nodePath.isEmpty()) {
+            throw new IllegalArgumentException("경로가 비어 있다");
+        }
+        long headerId = headerIds.merge(agvId, 1L, Long::sum);
+        ObjectNode o = JsonSupport.newObject();
+        o.put("headerId", headerId);
+        o.put("timestamp", TS.format(clock.instant()));
+        o.put("version", version);
+        o.put("manufacturer", manufacturer);
+        o.put("serialNumber", agvId);
+        o.put("orderId", taskId);
+        o.put("orderUpdateId", orderUpdateId);
+        ArrayNode nodes = o.putArray("nodes");
+        ArrayNode edges = o.putArray("edges");
+        for (int i = 0; i < nodePath.size(); i++) {
+            ObjectNode n = nodes.addObject();
+            n.put("nodeId", nodePath.get(i));
+            n.put("sequenceId", firstSequenceId + 2 * i);
+            n.put("released", true);
+            n.putArray("actions");
+            if (i > 0) {
+                ObjectNode e = edges.addObject();
+                e.put("edgeId", nodePath.get(i - 1) + "->" + nodePath.get(i));
+                e.put("sequenceId", firstSequenceId + 2 * i - 1);
+                e.put("released", true);
+                e.put("startNodeId", nodePath.get(i - 1));
+                e.put("endNodeId", nodePath.get(i));
+                e.putArray("actions");
+            }
+        }
+        return o.toString();
+    }
+
     /** @param orderUpdateId 재배정이면 기존 시도보다 큰 값(0 은 첫 시도) */
     public synchronized String build(String agvId, String taskId, List<String> nodePath, long orderUpdateId) {
         if (nodePath.isEmpty()) {
