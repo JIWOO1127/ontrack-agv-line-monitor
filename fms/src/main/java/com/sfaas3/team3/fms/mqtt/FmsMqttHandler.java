@@ -754,6 +754,10 @@ public final class FmsMqttHandler {
             fleet.quarantine(prev);
         }
         Assignment a = plan.get();
+        if (prev != null && fleet.snapshot(prev).map(s -> s.link() != Link.LOST).orElse(false)) {
+            trafficRelease(prev, t.taskId()); // 취소가 끝난 이전 AGV: 옛 앞길 예약을 놓는다(끊긴 AGV 는 취소가 확인될 때까지 유지)
+        }
+        trafficForget(a.agvId());
         bus.publish(Topics.agvOrder(a.agvId()),
                 orders.buildResume(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(), firstSeq));
         RemainingTime rt = messages.remaining(a);
@@ -854,6 +858,7 @@ public final class FmsMqttHandler {
         board.redirectToCell(t.taskId(), CellFaultPolicy.FALLBACK_CELL, loaded ? TaskStatus.TO_DROPOFF : null);
         Assignment a = plan.get();
         Integer seq = lastSeqByAgv.get(agv);
+        trafficForget(agv);
         bus.publish(Topics.agvOrder(agv), orders.buildResume(agv, t.taskId(), a.nodePath(), t.orderUpdateId(),
                 seq == null ? 0 : seq));
         RemainingTime rt = messages.remaining(a);
@@ -1129,6 +1134,18 @@ public final class FmsMqttHandler {
      * task 가 끝났거나 취소되어 AGV 의 앞길 점유를 놓는다(서 있는 노드의 점유는 남는다). 그 AGV 가 이미 다른 task 의
      * order 를 받았으면(같은 라운드에 새로 배정) 새 점유를 지우지 않도록 task 가 같을 때만 놓는다.
      */
+    /**
+     * 취소 뒤 이어 보내는 order(수동·셀 고장 재배정)는 점유의 horizon 제어 밖이다(전 구간 확정으로 나간다). 옛 경로의 예약과
+     * 갱신 기록을 지워, 옛 경로의 suffix 갱신이 새 order 위에 나가지 않게 한다(서 있는 노드의 점유는 남는다).
+     */
+    private void trafficForget(String agvId) {
+        if (traffic == TrafficManager.NONE) {
+            return;
+        }
+        sentOrders.remove(agvId);
+        applyGrants(traffic.release(agvId));
+    }
+
     private void trafficRelease(String agvId, String taskId) {
         if (traffic == TrafficManager.NONE || agvId == null) {
             return;

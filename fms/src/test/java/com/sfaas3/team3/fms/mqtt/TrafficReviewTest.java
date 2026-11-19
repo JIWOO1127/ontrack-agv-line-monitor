@@ -105,4 +105,21 @@ class TrafficReviewTest {
         f.advance(5);
         assertEquals(0, f.orders(TrafficHandlerTest.BLOCKER).size());
     }
+
+    // ---- #107 병합 뒤: 취소 뒤 이어 보내는 order(셀 고장 재경로)는 점유 켠 경우에도 옛 경로 갱신·예약을 남기지 않는다 ----
+    @Test
+    void aCellFaultResumeOrderDropsTheOldReservationAndNeverGetsAnOldPathUpdate() throws Exception {
+        CellFaultReassignTest f = new CellFaultReassignTest();
+        f.setUp();
+        TrafficHandlerTest.Recording rec = new TrafficHandlerTest.Recording();
+        f.handler.setTraffic(rec);
+        f.toDropoff();
+        f.equip("S1-EQ1", "FAULT", null);
+        f.cancelFinishes("J2", 6, true);
+        assertEquals(2, f.ordersTo(CellFaultReassignTest.AGV).size(), "취소 뒤 이어 보내는 order 하나");
+        assertTrue(rec.calls.contains("release:" + CellFaultReassignTest.AGV),
+                "취소가 확인됐으니 옛 앞길 예약을 놓는다: " + rec.calls);
+        f.report(CellFaultReassignTest.st(CellFaultReassignTest.TASK, "J2", 6, true, true, List.of("N_S4"), ""));
+        assertEquals(2, f.ordersTo(CellFaultReassignTest.AGV).size(), "옛 경로의 갱신 order 는 더 나가지 않는다");
+    }
 }
