@@ -2,10 +2,13 @@
 // 관리 화면 (/admin, ADMIN만. docs/api/master-data-admin.md 6장)
 // 탭: 기준정보 · AGV · 설비 · 사용자. 고른 탭은 주소(?tab=)에 남긴다.
 // 기준정보와 버전을 여기서 한 번 읽고 탭에 나눠 준다. 탭이 바꾸면(applied) 다시 읽고 "vN 적용됨"을 보여 준다.
+// 가짜 모드에는 서버 알림(/topic/master-data)이 없으므로, 적용이 성공하면 3D 쪽(plant 스토어)에 직접 다시 받으라고 알린다.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchMasterSheets } from '@/api/masterData'
 import { fetchVersions } from '@/api/masterAdmin'
+import { isFakeMode } from '@/api/mode'
+import { usePlantStore } from '@/stores/plant'
 import MasterSheetsTab from '@/components/admin/MasterSheetsTab.vue'
 import RowsTab from '@/components/admin/RowsTab.vue'
 import UsersTab from '@/components/admin/UsersTab.vue'
@@ -20,6 +23,7 @@ const TABS = [
 
 const route = useRoute()
 const router = useRouter()
+const plant = usePlantStore()
 const tab = computed(() =>
   TABS.some((t) => t.id === route.query.tab) ? route.query.tab : 'master',
 )
@@ -60,6 +64,7 @@ async function load() {
 async function onApplied(r) {
   const v = r?.version != null ? `v${r.version} 적용됨` : '적용됨'
   applied.value = r?.text ? `${r.text} · ${v}` : v
+  if (isFakeMode()) plant.reloadMaster() // 서버 모드는 WebSocket 알림으로 다시 받는다
   await load()
 }
 

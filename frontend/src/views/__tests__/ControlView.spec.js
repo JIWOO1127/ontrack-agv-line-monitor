@@ -17,10 +17,11 @@ beforeEach(() => {
   setActivePinia(pinia)
 })
 
-function setup({ role = 'OPERATOR', masterError = null } = {}) {
+function setup({ role = 'OPERATOR', masterError = null, masterEmpty = false } = {}) {
   const plant = usePlantStore()
   plant.start = vi.fn(async () => {
     plant.masterError = masterError
+    plant.masterEmpty = masterEmpty
   })
   plant.stop = vi.fn()
   const session = useSessionStore()
@@ -70,6 +71,30 @@ describe('ControlView', () => {
     expect(t).toContain('틀린 곳이 2개')
     expect(t).toContain('간선 · 2행 · to_node')
     expect(t).toContain('없는 노드: N_NOPE')
+  })
+
+  it('기준정보가 비었으면 관리자에게 올리라는 안내, 오류 아님', async () => {
+    const { w } = setup({ role: 'ADMIN', masterEmpty: true })
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    const t = w.find('[role="status"]').text()
+    expect(t).toContain('기준정보를 올려 주세요(관리 → 기준정보)')
+    expect(t).not.toContain('확인해 주세요')
+  })
+
+  it('기준정보가 비었으면 관제 요원에게는 기다리라는 안내', async () => {
+    const { w } = setup({ masterEmpty: true })
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.find('[role="status"]').text()).toContain('관리자에게 알려 주세요')
+  })
+
+  it('기준정보가 생기면(masterEmpty 해제) 빈 화면 안내가 사라진다', async () => {
+    const { w, plant } = setup({ role: 'ADMIN', masterEmpty: true })
+    await flushPromises()
+    plant.masterEmpty = false
+    await flushPromises()
+    expect(w.find('[role="status"]').exists()).toBe(false)
   })
 
   it('start가 실패하면 알림', async () => {

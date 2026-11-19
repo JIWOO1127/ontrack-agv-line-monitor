@@ -4,6 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { createAppRouter } from '@/router'
 import { useSessionStore } from '@/stores/session'
+import { usePlantStore } from '@/stores/plant'
 import * as auth from '@/api/auth'
 import { resetFakeMasterAdmin } from '@/api/masterAdmin'
 import { resetFakeUsers } from '@/api/users'
@@ -73,6 +74,27 @@ describe('AdminView', () => {
     expect(w.find('[data-test="applied"]').text()).toBe('AGV AGV-B05 추가 · v2 적용됨')
     expect(w.findAll('[data-test="row"]')).toHaveLength(7)
     expect(w.find('[data-test="row-form"]').exists()).toBe(false)
+  })
+
+  it('가짜 모드: 적용이 성공하면 plant.reloadMaster로 3D를 바로 다시 그린다 (실패하면 부르지 않음)', async () => {
+    const { w } = await setup('/admin?tab=agvs')
+    const reload = vi.spyOn(usePlantStore(), 'reloadMaster').mockImplementation(() => {})
+    // 실패: 폼 검사에서 막힘 → 적용 없음
+    await w.find('[data-test="row-add"]').trigger('click')
+    await w.find('[data-test="row-form"] form').trigger('submit')
+    await flushPromises()
+    expect(reload).not.toHaveBeenCalled()
+    // 성공: v2 적용 → 한 번
+    await fill(w, 'agv_id', 'AGV-B05')
+    await fill(w, 'agv_kind', '차체')
+    await fill(w, 'home_station', 'ST-WAIT-B')
+    await fill(w, 'charge_zone', 'CH-B')
+    await fill(w, 'battery_low_pct', '20')
+    await fill(w, 'battery_full_pct', '80')
+    await w.find('[data-test="row-form"] form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test="applied"]').text()).toContain('v2 적용됨')
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('폼에서 알 수 있는 오류는 보내기 전에 필드 옆에', async () => {
