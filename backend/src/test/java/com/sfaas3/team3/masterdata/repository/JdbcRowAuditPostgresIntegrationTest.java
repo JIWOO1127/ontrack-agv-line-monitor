@@ -15,10 +15,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 행 편집 버전과 감사 상세가 같은 PostgreSQL 트랜잭션에 남는지 확인한다. */
@@ -35,10 +33,6 @@ class JdbcRowAuditPostgresIntegrationTest {
         db = MasterDataTestDb.create("it_ma");
         jdbc = new JdbcTemplate(db.dataSource());
         tx = new TransactionTemplate(new DataSourceTransactionManager(db.dataSource()));
-        try (var connection = db.dataSource().getConnection()) {
-            ScriptUtils.executeSqlScript(connection,
-                    new FileSystemResource("../docs/design/master-data-audit-schema.sql"));
-        }
         real = new MasterDataFileReader().read(MasterDataFixture.REAL_DIR).data();
     }
 

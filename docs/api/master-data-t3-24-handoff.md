@@ -53,7 +53,7 @@
 
 ## DB 리뷰 및 전환
 
-- [ ] **버전 표 승인.** [버전 스키마 변경안](../design/master-data-version-schema.sql)을 사람이 리뷰한 뒤 `V6__create_master_data_version.sql`로 반영한다. 감사 조회·행 감사 기록에 필요한 [감사 상세 스키마 변경안](../design/master-data-audit-schema.sql)도 함께 검토하고, 버전 표 뒤에 적용한다. 승인 전 배포 기본값은 `MASTER_DATA_LOAD_TO_DB=false`이며, 메모리 반영값은 서버 재시작 시 초기화된다.
+- [x] **버전 표 승인.** [버전 스키마](../design/master-data-version-schema.sql)와 [감사 상세 스키마](../design/master-data-audit-schema.sql)를 11/18 승인, `V7__create_master_data_version.sql` 한 파일로 반영했다. 배포 기본값은 아직 `MASTER_DATA_LOAD_TO_DB=false`(메모리, 재시작하면 초기화)다. 기본값을 true로 바꾸는 것은 별도 결정이다.
 - [ ] **기존 행 테이블 전환.** `master_data_row` 변경안 철회를 확인한다. 이를 사용한 환경은 [전환 절차 §10](../design/master-data-load.md)에 따라 백업·이관·검증한 후 담당자가 기존 테이블 정리를 결정한다.
 - [ ] **보관 정책.** 이전 버전 보관 개수와 정리 기준을 정한다. 버전 행은 감사 조회에도 사용하므로, 보관 정책이 감사 이력에 미치는 영향을 함께 검토한다.
 

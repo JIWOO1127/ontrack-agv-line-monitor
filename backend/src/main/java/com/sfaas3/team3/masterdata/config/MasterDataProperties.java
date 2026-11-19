@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param enabled  시작할 때 기준정보를 검사하는가. 끄면 검사·적재를 모두 건너뛴다(경고 로그)
  * @param dir      기준정보 JSON 폴더. 상대 경로는 프로세스 작업 폴더 기준이다
- * @param loadToDb 기준정보를 DB(master_data_version)에 버전으로 두는가. 표 변경안이 반영되기 전에는 false(메모리)
+ * @param loadToDb 기준정보를 DB(master_data_version)에 버전으로 두는가. 기본 false(메모리). 표는 마이그레이션 V7
  */
 @ConfigurationProperties(prefix = "ontrack.master-data")
 public record MasterDataProperties(boolean enabled, String dir, boolean loadToDb) {

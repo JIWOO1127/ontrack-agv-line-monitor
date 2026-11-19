@@ -1,3 +1,5 @@
+-- [V7로 반영됨, 11/18] 이 파일은 리뷰 기록용 원본이다. 실제 표는 backend/src/main/resources/db/migration/V7__create_master_data_version.sql.
+-- 표를 바꾸려면 이 파일이 아니라 새 마이그레이션(V8 이후)을 추가한다(AGENTS.md §6).
 -- 기준정보 버전 저장 변경안 (T3-24 C04 Excel 반영) — 사람 리뷰 후 반영 (AGENTS.md §6, §10)
 -- Flyway 후보: 리뷰한 사람이 backend/src/main/resources/db/migration/V6__create_master_data_version.sql 로 옮긴다
 -- (번호는 그때 마지막 번호 + 1. 이 주석 블록만 뺀다). 여러 번 실행해도 결과가 같다(IF NOT EXISTS).
