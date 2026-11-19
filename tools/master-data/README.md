@@ -1,22 +1,35 @@
 # 기준정보 JSON 변환기
 
-팀 기준정보 시트(.xlsx)를 시트마다 JSON 파일 하나로 바꿔 `docs/design/master-data/`에 둔다.
+기준정보 엑셀(.xlsx)을 시트마다 JSON 파일 하나로 바꿔 `docs/design/master-data/`에 둔다.
 시뮬레이터, 백엔드 시험 데이터, 3D 화면 배치가 같은 기준정보를 읽게 하려는 것이다.
+
+> **원본은 저장소 JSON(`docs/design/master-data/`)이다** (11/18 PM 결정, #3조-ontrack에 공유). 따로 관리하는 엑셀 원본은 없다.
+> 엑셀은 보기·편집용으로 JSON에서 내보내 쓰고(관리 화면 [Excel 내보내기]), 엑셀로 고쳤으면 이 변환기로 JSON에 다시 반영한다.
 
 ## 갱신 순서
 
-1. 기준정보 시트를 고친다(원본은 시트다. JSON을 손으로 고치지 않는다).
-2. 시트를 .xlsx로 내려받는다.
-3. 변환하고 시험한다.
+**JSON을 직접 고칠 때 (기본)**
+
+1. `docs/design/master-data/<시트>.json`을 고친다.
+2. 가짜 모드 복사본 `frontend/src/api/fake/master-data/<시트>.json`도 같은 내용으로 고친다(`masterData.spec.js`가 두 곳이 같은지 검사한다).
+3. 시험하고 PR로 올린다. 시트별 행 수를 고정한 테스트(예: `MasterDataQueryServiceTest`)가 있으면 기대값도 맞춘다.
+
+```bash
+python -m unittest discover -s tools/master-data -v                # 형식·참조 시험
+cd frontend && npx vitest run src/api/__tests__/masterData.spec.js  # 가짜 복사본 일치
+```
+
+**엑셀로 고칠 때**
+
+1. 관리 화면 [Excel 내보내기] 또는 지금 JSON에서 만든 .xlsx를 받아 고친다.
+2. 변환하고 시험한다. 변환 결과(JSON)와 가짜 복사본을 PR로 올린다.
 
 ```bash
 pip install -r tools/master-data/requirements.txt
-python tools/master-data/xlsx2json.py 내려받은파일.xlsx           # JSON 갱신
-python tools/master-data/xlsx2json.py 내려받은파일.xlsx --check   # 바뀔 파일만 확인 (쓰지 않음)
-python -m unittest discover -s tools/master-data -v                # 형식·참조 시험
+python tools/master-data/xlsx2json.py 고친파일.xlsx --check   # 바뀔 파일만 확인 (쓰지 않음)
+python tools/master-data/xlsx2json.py 고친파일.xlsx           # JSON 갱신
+python -m unittest discover -s tools/master-data -v
 ```
-
-4. 바뀐 JSON을 PR로 올린다.
 
 ## 파일
 
