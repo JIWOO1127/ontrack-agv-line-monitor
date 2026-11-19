@@ -92,7 +92,7 @@ const full = () =>
   )
 
 describe('관제 근무 정리 Markdown', () => {
-  it('머리: 제목·조회 범위·생성 시각·데이터 최신 시각, 빈 데이터면 요약 없음', () => {
+  it('머리: 제목·조회 범위·생성 시각·데이터 최신 시각, 빈 데이터면 요약 없음과 AI 만들지 않음', () => {
     const md = reportToMarkdown(buildReport(base(), period))
     expect(md.startsWith('# OnTrack 관제 근무 정리\n')).toBe(true)
     expect(md).toContain(
@@ -101,7 +101,7 @@ describe('관제 근무 정리 Markdown', () => {
     expect(md).toContain('- 생성 시각: 2026-11-18 10:30 (KST)')
     expect(md).toContain('- 데이터 최신 시각: - (KST)')
     expect(md).toContain('- 기간 안에 요약할 수 있는 수치가 없습니다.')
-    expect(md).not.toContain('AI 해석')
+    expect(md).toMatch(/## AI 해석 \(검토용 초안\)\n\n- 만들지 않았습니다\./)
     expect(md).toContain('## 데이터 출처와 한계')
     expect(md).toContain('| 차량 GET /api/vehicles | 정상 | 0 |')
     expect(md).not.toContain('가짜 모드')
@@ -140,9 +140,28 @@ describe('관제 근무 정리 Markdown', () => {
   it('조회 실패한 원천은 그 섹션에 조회 실패만 쓰고 출처 표에 적는다, 가짜 모드 표시', () => {
     const r = buildReport(base({ vehicles: { ok: false, error: '끊김' } }), period)
     const md = reportToMarkdown(r, { mode: 'fake' })
-    expect(md).toMatch(/## 차량 흐름\n\n상태: 조회 실패\n조회 실패: 끊김\n\n## 데이터 출처와 한계/)
+    expect(md).toMatch(/## 차량 흐름\n\n상태: 조회 실패\n조회 실패: 끊김\n\n## AI/)
     expect(md).toContain('| 차량 GET /api/vehicles | 실패: 끊김 | - |')
     expect(md).toContain('가짜 모드')
+  })
+
+  it('AI 해석이 있으면 모델·생성 시각·문장 그대로, 실패면 이유', () => {
+    const r = buildReport(base(), period)
+    const ok = reportToMarkdown(r, {
+      ai: {
+        status: 'ok',
+        model: 'llama3.2:latest',
+        text: '운영상 의미: 모델 문장',
+        generatedAt: NOW,
+        unverifiedNumbers: ['7'],
+      },
+    })
+    expect(ok).toContain('> 모델 llama3.2:latest · 생성 2026-11-18 10:30 (KST)')
+    expect(ok).toContain('\n운영상 의미: 모델 문장\n')
+    expect(ok).toContain('검토가 필요합니다')
+    expect(ok).toContain('> 요약에 없는 숫자: 7')
+    const bad = reportToMarkdown(r, { ai: { status: 'error', error: '연결 안 됨' } })
+    expect(bad).toContain('- 만들지 못했습니다: 연결 안 됨')
   })
 
   it('파일 이름은 생성 시각(KST)', () => {

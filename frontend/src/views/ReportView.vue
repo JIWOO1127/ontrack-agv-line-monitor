@@ -1,12 +1,19 @@
 <script setup>
 // 관제 근무 정리 보고서 (/report, T3-72). 실제 조회 API 응답만 기간으로 걸러 집계한다(domain/report.js).
-// 순서: 요약 → 경보·정지 권고 → 설비 → 차량 흐름 → (접힘) 데이터 출처와 한계.
-// 값이 없으면 '집계 없음', 표본이 적으면 '표본 부족'.
+// 순서: 요약 → 경보·정지 권고 → 설비 → 차량 흐름 → AI 해석 → (접힘) 데이터 출처와 한계.
+// 값이 없으면 '집계 없음', 표본이 적으면 '표본 부족'. AI 해석은 서버가 로컬 Ollama를 불러 만든다(실패해도 집계·내려받기는 그대로).
 import { computed, onMounted, ref } from 'vue'
 import { apiMode } from '@/api/mode'
-import { fetchReportSources } from '@/api/report'
+import { fetchReportSources, requestInterpretation } from '@/api/report'
 import { downloadText } from '@/components/plans/planTemplate'
-import { PERIOD_PRESETS, buildReport, formatKst, resolvePeriod, toKstInput } from '@/domain/report'
+import {
+  PERIOD_PRESETS,
+  buildReport,
+  formatKst,
+  reportForAi,
+  resolvePeriod,
+  toKstInput,
+} from '@/domain/report'
 import {
   REPORT_LABELS as L,
   STATUS_TEXT,
@@ -29,6 +36,9 @@ const customTo = ref(toKstInput(Date.now()))
 const loading = ref(false)
 const periodError = ref('')
 const report = ref(null)
+// AI 해석: {status: 'idle'|'loading'|'ok'|'error', model, text, generatedAt, error}
+const ai = ref({ status: 'idle' })
+let aiCtl = null
 
 async function run() {
   loading.value = true
@@ -44,8 +54,26 @@ async function run() {
       return
     }
     report.value = buildReport(data, p)
+    // 보고서가 바뀌면 옛 해석은 버린다 (다른 수치에 대한 문장이므로)
+    aiCtl?.abort()
+    ai.value = { status: 'idle' }
   } finally {
     loading.value = false
+  }
+}
+
+async function interpret() {
+  if (!report.value || ai.value.status === 'loading') return
+  aiCtl = new AbortController()
+  const ctl = aiCtl
+  ai.value = { status: 'loading' }
+  try {
+    const out = await requestInterpretation(reportForAi(report.value), { signal: ctl.signal })
+    if (ctl.signal.aborted) return
+    ai.value = { status: 'ok', ...out }
+  } catch (e) {
+    if (ctl.signal.aborted || e?.name === 'AbortError') return
+    ai.value = { status: 'error', error: e?.message || 'AI 해석을 만들지 못했습니다.' }
   }
 }
 
@@ -53,7 +81,7 @@ function exportMarkdown() {
   if (!report.value) return
   downloadText(
     reportFileName(report.value),
-    reportToMarkdown(report.value, { mode }),
+    reportToMarkdown(report.value, { mode, ai: ai.value }),
     'text/markdown;charset=utf-8',
   )
 }
@@ -440,7 +468,45 @@ onMounted(run)
         </template>
       </section>
 
-      <!-- 5. 데이터 출처와 한계 (접힘) -->
+      <!-- 5. AI 해석 -->
+      <section class="card" data-test="ai">
+        <h2>AI 해석 <span class="st">검토용 초안 · 로컬 모델이 만든 문장</span></h2>
+        <p class="muted">
+          위 집계 수치와 데이터 한계만 서버의 로컬 모델(Ollama)에 보냅니다. 차체 번호·사번·설비 ID는
+          보내지 않습니다. 원인을 확정하는 문장이 아니니 검토해서 쓰세요.
+        </p>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="ai.status === 'loading'"
+          data-test="ai-run"
+          @click="interpret"
+        >
+          {{
+            ai.status === 'loading'
+              ? 'AI 해석 만드는 중… (최대 1~2분)'
+              : ai.status === 'ok'
+                ? 'AI 해석 다시 만들기'
+                : 'AI 해석 만들기'
+          }}
+        </button>
+        <template v-if="ai.status === 'ok'">
+          <p class="ai-meta" data-test="ai-meta">
+            모델 {{ ai.model }} · 생성 {{ formatKst(ai.generatedAt) }} (KST)
+          </p>
+          <div class="ai-text" data-test="ai-text">{{ ai.text }}</div>
+          <p v-if="ai.unverifiedNumbers?.length" class="ai-warn" data-test="ai-unverified">
+            요약에 없는 숫자: {{ ai.unverifiedNumbers.join(', ') }} — 모델이 만든 값일 수 있으니 위
+            집계와 대조해 확인하세요.
+          </p>
+        </template>
+        <p v-else-if="ai.status === 'error'" class="err" role="alert" data-test="ai-error">
+          AI 해석을 만들지 못했습니다: {{ ai.error }} 집계 보고서와 내려받기는 그대로 쓸 수
+          있습니다.
+        </p>
+      </section>
+
+      <!-- 6. 데이터 출처와 한계 (접힘) -->
       <details class="card" data-test="limits">
         <summary>데이터 출처와 한계</summary>
         <table class="tbl" data-test="coverage">
@@ -668,6 +734,22 @@ onMounted(run)
 }
 .err {
   color: var(--critical);
+}
+.ai-meta {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.ai-warn {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  color: var(--warning);
+}
+.ai-text {
+  white-space: pre-wrap;
+  background: var(--surface-2);
+  border-left: 3px solid var(--line-strong);
+  padding: 8px 12px;
+  margin-top: 6px;
 }
 details.card summary {
   cursor: pointer;

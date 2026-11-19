@@ -46,6 +46,13 @@ ontrack:
     # FAULT를 INV_TRIP으로 볼 인버터 설비. 가정: 인버터 trip 수집(T3-13)이 들어오면 바꾼다 (decision D-059)
     inverter-equipment-ids:
       - Q-CV1
+  # 운영 보고서 AI 해석(T3-74). 서버가 로컬 Ollama를 부른다. 주소가 비면 해석 API는 503(AI_UNAVAILABLE).
+  # 클라우드 모델(이름이 :cloud로 끝남)은 쓰지 않는다
+  report:
+    # 따로 주지 않으면 경보 음성 안내(T3-70)와 같은 Ollama 주소·모델을 쓴다
+    ollama-url: ${ONTRACK_REPORT_OLLAMA_URL:${ONTRACK_ALERT_OLLAMA_URL:}}
+    ollama-model: ${ONTRACK_REPORT_OLLAMA_MODEL:${ONTRACK_ALERT_OLLAMA_MODEL:qwen3:4b}}
+    ollama-timeout-seconds: ${ONTRACK_REPORT_OLLAMA_TIMEOUT_SECONDS:90}
 
 server:
   port: 8080

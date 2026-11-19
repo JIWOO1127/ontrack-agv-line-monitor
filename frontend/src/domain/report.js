@@ -477,3 +477,66 @@ function findingsOf(s) {
     out.push(`머문 시간이 가장 긴 공정 ${fl.steps[0].stepId}(중앙값 ${fl.steps[0].median}분).`)
   return out
 }
+
+/* ───────── AI 해석에 보낼 요약 ───────── */
+const isoKst = (ms) => (isTime(ms) ? `${toKstInput(ms)}:00+09:00` : null)
+const hourRows = (rows) => rows.map((h) => ({ hour: formatKst(h.hour).slice(11), count: h.count }))
+const errOnly = (sec) => (sec.status === 'error' ? { status: 'error' } : null)
+
+/**
+ * 서버 AI 해석에 보낼 요약 (docs/api/report-frontend.md 요청 B). 집계 수치·종류 이름·데이터 한계만 담는다.
+ * 차체 번호·사번·설비/AGV ID(경보 대상 포함)·원시 기록은 넣지 않는다. 시각은 KST ISO.
+ * @param {ReturnType<typeof buildReport>} report
+ */
+export function reportForAi(report) {
+  const { alerts: al, equipment: eq, flow: fl } = report.sections
+  return {
+    period: {
+      from: isoKst(report.period.from),
+      to: isoKst(report.period.to),
+      hours: round1((report.period.to - report.period.from) / HOUR),
+    },
+    alerts: errOnly(al) ?? {
+      status: al.status,
+      opened: al.count,
+      critical: al.critical,
+      per_hour: al.perHour,
+      hourly: hourRows(al.hourly),
+      repeat_top: al.repeat.map((r) => ({
+        kind: ALERT_KIND_LABEL[r.kind] ?? r.kind,
+        count: r.count,
+        pct: r.pct,
+      })),
+      ack_sec: al.ackSec,
+      clear_min: al.clearMin,
+    },
+    equipment: errOnly(eq) ?? {
+      status: eq.status,
+      down_total_min: eq.downTotalMin,
+      down_equipment_count: eq.downEquip,
+      down_events: eq.downCount,
+      top_share_pct: eq.downTop[0]?.pct ?? null,
+      comm_lost_events: eq.commLost,
+    },
+    vehicle_flow: errOnly(fl) ?? {
+      status: fl.status,
+      completed: fl.completed,
+      lead_time_min: fl.lead,
+      outlier_count: fl.outliers.length,
+      step_dwell_min: fl.steps.map((x) => ({
+        step: x.stepId,
+        median: x.median,
+        p90: x.p90,
+        n: x.n,
+      })),
+      rework_total: fl.reworkTotal,
+    },
+    now_snapshot: {
+      unacked_alerts: al.status === 'error' ? null : al.unackedNow,
+      standing_alerts: al.status === 'error' ? null : al.standing.length,
+      vehicles_in_progress: fl.status === 'error' ? null : fl.wipNow,
+    },
+    // findings는 설비 ID·경보 대상을 담으므로 보내지 않는다 (수치는 위에 다 있다)
+    limits: report.limits,
+  }
+}

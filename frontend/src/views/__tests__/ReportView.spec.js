@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mapAlert, mapEquipment, mapVehicle } from '@/api/mappers'
 
-// 원천 조회만 가짜로 바꾼다. 집계(domain/report.js)는 진짜를 쓴다
-const api = vi.hoisted(() => ({ fetchReportSources: vi.fn() }))
+// 원천 조회·AI 요청만 가짜로 바꾼다. 집계(domain/report.js)는 진짜를 쓴다
+const api = vi.hoisted(() => ({ fetchReportSources: vi.fn(), requestInterpretation: vi.fn() }))
 vi.mock('@/api/report', () => api)
 const dl = vi.hoisted(() => ({ downloadText: vi.fn() }))
 vi.mock('@/components/plans/planTemplate', async (orig) => ({
@@ -72,6 +72,7 @@ const sources = (over = {}) => ({
 describe('ReportView (관제 근무 정리)', () => {
   beforeEach(() => {
     api.fetchReportSources.mockReset()
+    api.requestInterpretation.mockReset()
     dl.downloadText.mockClear()
   })
 
@@ -94,6 +95,7 @@ describe('ReportView (관제 근무 정리)', () => {
     // 10시간 전 완료 차량은 기간 밖 → 완료 1대
     expect(w.get('[data-test=sec-flow]').text()).toContain('완료 1대')
     expect(w.get('[data-test=sec-flow]').text()).toContain('표본 부족')
+    expect(api.requestInterpretation).not.toHaveBeenCalled() // 누를 때만 부른다
   })
 
   it('생산 실적·운송 작업·AGV 칸은 없고, 출처와 한계는 접혀 있다', async () => {
@@ -135,15 +137,58 @@ describe('ReportView (관제 근무 정리)', () => {
     expect(w.get('[data-test=meta]').text()).toContain('최근 8시간')
   })
 
-  it('Markdown 내려받기는 화면과 같은 보고서를 쓴다', async () => {
+  it('AI 해석: 식별자 없는 요약을 보내고, 서버 문장·모델을 보여 주며 내려받기에도 넣는다', async () => {
     api.fetchReportSources.mockResolvedValue(sources())
+    api.requestInterpretation.mockResolvedValue({
+      model: 'llama3.2:latest',
+      text: '운영상 의미: 모델이 만든 문장',
+      generatedAt: NOW,
+      unverifiedNumbers: ['4.2'],
+    })
     const w = mount(ReportView)
     await flushPromises()
+    await w.get('[data-test=ai-run]').trigger('click')
+    await flushPromises()
+    const summary = JSON.stringify(api.requestInterpretation.mock.calls[0][0])
+    expect(summary).not.toContain('PV5-261118')
+    expect(summary).not.toContain('S2-EQ1')
+    expect(w.get('[data-test=ai-text]').text()).toBe('운영상 의미: 모델이 만든 문장')
+    expect(w.get('[data-test=ai-meta]').text()).toContain('llama3.2:latest')
+    expect(w.get('[data-test=ai-unverified]').text()).toContain('4.2')
     await w.get('[data-test=export]').trigger('click')
     const [name, text, type] = dl.downloadText.mock.calls[0]
     expect(name).toBe('ontrack-report-20261118-1030.md')
     expect(type).toContain('markdown')
-    expect(text).toContain('# OnTrack 관제 근무 정리')
-    expect(text).not.toContain('AI 해석')
+    expect(text).toContain('운영상 의미: 모델이 만든 문장')
+    expect(text).toContain('요약에 없는 숫자: 4.2')
+  })
+
+  it('AI 해석 실패: 오류를 알리고 집계·내려받기는 그대로', async () => {
+    api.fetchReportSources.mockResolvedValue(sources())
+    api.requestInterpretation.mockRejectedValue(new Error('AI 해석 서버에 연결하지 못했습니다.'))
+    const w = mount(ReportView)
+    await flushPromises()
+    await w.get('[data-test=ai-run]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=ai-error]').text()).toContain('연결하지 못했습니다')
+    expect(w.find('[data-test=ai-text]').exists()).toBe(false)
+    expect(w.get('[data-test=tile-alerts]').text()).toContain('2건')
+    await w.get('[data-test=export]').trigger('click')
+    expect(dl.downloadText.mock.calls[0][1]).toContain(
+      '- 만들지 못했습니다: AI 해석 서버에 연결하지 못했습니다.',
+    )
+  })
+
+  it('보고서를 다시 만들면 옛 AI 해석은 지운다', async () => {
+    api.fetchReportSources.mockResolvedValue(sources())
+    api.requestInterpretation.mockResolvedValue({ model: 'm', text: '옛 문장', generatedAt: NOW })
+    const w = mount(ReportView)
+    await flushPromises()
+    await w.get('[data-test=ai-run]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test=ai-text]').exists()).toBe(true)
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test=ai-text]').exists()).toBe(false)
   })
 })

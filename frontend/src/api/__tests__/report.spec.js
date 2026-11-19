@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchReportSources } from '../report'
+import { fetchReportSources, requestInterpretation } from '../report'
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -54,5 +54,56 @@ describe('보고서 원천 조회 (주입)', () => {
       sources: { a: async () => [1, 2], b: async () => Promise.reject(new Error('끊김')) },
     })
     expect(r.sources).toEqual({ a: { ok: true, items: [1, 2] }, b: { ok: false, error: '끊김' } })
+  })
+})
+
+describe('AI 해석 요청', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('server 모드: POST /api/reports/interpretations {summary} → 모델 문장 그대로', async () => {
+    vi.stubEnv('VITE_API_MODE', 'server')
+    document.cookie = 'XSRF-TOKEN=t1'
+    let sent
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      sent = { url: String(url), init }
+      return json({
+        model: 'llama3.2:latest',
+        text: '  운영상 의미: 문장  ',
+        generated_at: '2026-11-18T10:30:00+09:00',
+        unverified_numbers: ['4.2'],
+      })
+    })
+    const out = await requestInterpretation({ production: { status: 'ok' } })
+    expect(sent.url).toBe('/api/reports/interpretations')
+    expect(sent.init.method).toBe('POST')
+    expect(JSON.parse(sent.init.body)).toEqual({ summary: { production: { status: 'ok' } } })
+    expect(out).toEqual({
+      model: 'llama3.2:latest',
+      text: '운영상 의미: 문장',
+      generatedAt: Date.parse('2026-11-18T10:30:00+09:00'),
+      unverifiedNumbers: ['4.2'],
+    })
+  })
+
+  it('server 모드: 503이면 서버 메시지로 실패한다', async () => {
+    vi.stubEnv('VITE_API_MODE', 'server')
+    document.cookie = 'XSRF-TOKEN=t1'
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      json({ status: 503, code: 'AI_UNAVAILABLE', message: '연결하지 못했습니다.' }, 503),
+    )
+    await expect(requestInterpretation({ a: 1 })).rejects.toMatchObject({
+      status: 503,
+      code: 'AI_UNAVAILABLE',
+      message: '연결하지 못했습니다.',
+    })
+  })
+
+  it('가짜 모드: 문장을 만들지 않고 실패한다', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch')
+    await expect(requestInterpretation({ a: 1 })).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' })
+    expect(spy).not.toHaveBeenCalled()
   })
 })

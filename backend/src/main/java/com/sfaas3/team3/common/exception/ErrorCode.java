@@ -20,6 +20,7 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED("허용되지 않은 요청 방식입니다."),
     NOT_IMPLEMENTED("아직 사용할 수 없는 기능입니다."),
     MQTT_UNAVAILABLE("MQTT 발행을 확인하지 못했습니다."),
+    AI_UNAVAILABLE("AI 해석을 만들지 못했습니다."),
     PAYLOAD_TOO_LARGE("업로드 파일은 5 MiB(5,242,880바이트) 이하여야 합니다."),
     INTERNAL_ERROR("서버 오류가 발생했습니다.");
 

@@ -163,9 +163,29 @@ function flowPart(fl) {
   return out
 }
 
+function aiPart(ai) {
+  const out = ['## AI 해석 (검토용 초안)', '']
+  if (ai?.status === 'ok')
+    out.push(
+      '> 서버의 로컬 모델이 위 집계 수치만 보고 만든 문장입니다. 원인을 확정하지 않으며 검토가 필요합니다.',
+      `> 모델 ${ai.model} · 생성 ${formatKst(ai.generatedAt)} (KST)`,
+      '',
+      ai.text,
+    )
+  if (ai?.status === 'ok' && ai.unverifiedNumbers?.length)
+    out.push(
+      '',
+      `> 요약에 없는 숫자: ${ai.unverifiedNumbers.join(', ')} — 모델이 만든 값일 수 있으니 집계와 대조해 확인`,
+    )
+  else if (ai?.status === 'error') out.push(`- 만들지 못했습니다: ${ai.error}`)
+  else out.push('- 만들지 않았습니다.')
+  return out
+}
+
 /**
  * @param {ReturnType<import('./report').buildReport>} report
- * @param {{mode?: string}} [opts] mode: 'server' | 'fake' (가짜 모드면 표시)
+ * @param {{mode?: string, ai?: {status: string, model?: string, text?: string, generatedAt?: number, error?: string}}} [opts]
+ *   mode: 'server' | 'fake' (가짜 모드면 표시), ai: 화면의 AI 해석 상태
  */
 export function reportToMarkdown(report, opts = {}) {
   const { period, sections: s } = report
@@ -186,6 +206,7 @@ export function reportToMarkdown(report, opts = {}) {
   out.push('', ...alertsPart(s.alerts))
   out.push('', ...equipmentPart(s.equipment))
   out.push('', ...flowPart(s.flow))
+  out.push('', ...aiPart(opts.ai))
 
   out.push('', '## 데이터 출처와 한계', '', '| 원천 | 상태 | 받은 건수 |', '| --- | --- | ---: |')
   for (const c of report.coverage)

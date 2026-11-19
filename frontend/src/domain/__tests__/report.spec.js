@@ -11,6 +11,7 @@ import {
   pareto,
   parseKstInput,
   quantile,
+  reportForAi,
   resolvePeriod,
   startOfKstDay,
   upperFence,
@@ -386,6 +387,7 @@ group('부분·오류 응답과 빈 데이터', () => {
     )
     for (const k of ['alerts', 'equipment', 'flow']) expect(r.sections[k].status).toBe('error')
     expect(r.findings).toEqual([])
+    expect(reportForAi(r).alerts).toEqual({ status: 'error' })
   })
   it('모두 비면 집계 없음, 요약 없음, 최신·처음 시각 없음', () => {
     const r = buildReport(data({}), period1h())
@@ -451,6 +453,51 @@ group('요약(findings)', () => {
     expect(f).toContain('설비 고장 정지 합계 6분(1대), 가장 긴 설비 S2-EQ1 6분.')
     expect(f).toContain('차량 리드타임 중앙값 7분(p90 8.6분), 이상치 0대.')
     expect(f).toContain('머문 시간이 가장 긴 공정 S2(중앙값 4분).')
+  })
+})
+
+group('AI 해석에 보낼 요약', () => {
+  it('수치·종류 이름·한계만 담고 차체 번호·설비 ID·경보 대상·8자리 숫자는 없다', () => {
+    const t = iso('2026-11-18T10:05:00') // 25분 전: 아직 '오래 열린 경보' 아님
+    const al = [
+      alert('1', { opened: t, target: 'S2-EQ1' }),
+      alert('2', { opened: t, target: 'AGV-B01', type: 'COMM_LOST' }),
+      alert('3', { status: 'ACKED', opened: iso('2026-11-18T09:00:00'), target: 'M4-EQ2' }),
+    ]
+    const e = equip('M3-EQ1', [
+      ['RUN', 'FAULT', '2026-11-18T10:00:00'],
+      ['FAULT', 'RUN', '2026-11-18T10:06:00'],
+    ])
+    const vs = [5, 6, 7, 8, 25].map((m, i) => done(`PV5-261118-000${i}`, m))
+    const r = buildReport(
+      data({ alerts: ok(al), equipments: ok([e]), vehicles: ok(vs) }),
+      period1h(),
+    )
+    const ai = reportForAi(r)
+    const text = JSON.stringify(ai)
+    for (const id of ['PV5-261118', 'S2-EQ1', 'AGV-B01', 'M4-EQ2', 'M3-EQ1'])
+      expect(text).not.toContain(id)
+    expect(text).not.toMatch(/(?<!\d)\d{8}(?!\d)/)
+    expect(ai).not.toHaveProperty('findings')
+    expect(ai.period).toEqual({
+      from: '2026-11-18T09:30:00+09:00',
+      to: '2026-11-18T10:30:00+09:00',
+      hours: 1,
+    })
+    expect(ai.alerts.repeat_top.map((x) => x.kind)).toEqual(['통신 끊김', '설비 고장'])
+    expect(ai.equipment).toMatchObject({ down_total_min: 6, down_equipment_count: 1 })
+    expect(ai.vehicle_flow).toMatchObject({ completed: 5, outlier_count: 1 })
+    expect(ai.now_snapshot).toEqual({
+      unacked_alerts: 2,
+      standing_alerts: 1,
+      vehicles_in_progress: 0,
+    })
+    expect(ai.limits).toEqual(r.limits)
+  })
+  it('조회 실패한 영역은 status만, 현재 값은 null', () => {
+    const ai = reportForAi(buildReport(data({ vehicles: fail('끊김') }), period1h()))
+    expect(ai.vehicle_flow).toEqual({ status: 'error' })
+    expect(ai.now_snapshot.vehicles_in_progress).toBeNull()
   })
 })
 
