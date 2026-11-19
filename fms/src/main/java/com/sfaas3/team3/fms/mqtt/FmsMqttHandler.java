@@ -2,6 +2,9 @@ package com.sfaas3.team3.fms.mqtt;
 
 import com.sfaas3.team3.fms.cell.domain.CellSelector.CellStatus;
 import com.sfaas3.team3.fms.command.domain.InstantActionTracker;
+import com.sfaas3.team3.fms.charge.domain.ChargeManager;
+import com.sfaas3.team3.fms.charge.domain.ChargeRouting;
+import com.sfaas3.team3.fms.charge.domain.ChargeState;
 import com.sfaas3.team3.fms.command.domain.InstantActionTracker.ActionType;
 import com.sfaas3.team3.fms.command.domain.InstantActionTracker.Command;
 import com.sfaas3.team3.fms.command.domain.InstantActionTracker.Status;
@@ -109,6 +112,12 @@ public final class FmsMqttHandler {
     private final Map<String, SentOrder> sentOrders = new HashMap<>();
     /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
     private final Map<String, String> trafficBlocked = new HashMap<>();
+    /** 충전 관리(T3-44). 켜지 않으면 null 이고 기존과 똑같이 동작한다. */
+    private ChargeManager charge;
+    private ChargeRouting chargeRouting;
+    private int chargeSeq;
+    /** AGV 별로 지금 가는 중인 충전 order 의 orderId(MOVING 인 동안만). 실패·취소를 한 번만 처리하려고 쓴다. */
+    private final Map<String, String> chargeOrderByAgv = new HashMap<>();
     private int duplicates = 0;
     private int malformed = 0;
     private int ignored = 0;
@@ -170,6 +179,12 @@ public final class FmsMqttHandler {
     /** 점유 관리자를 붙인다(기본은 {@link TrafficManager#NONE} = 아무것도 막지 않음, order 도 지금과 같다). */
     public synchronized void setTraffic(TrafficManager traffic) {
         this.traffic = traffic == null ? TrafficManager.NONE : traffic;
+    }
+
+    /** 충전 관리를 켠다. 배터리 낮은 AGV 의 충전 order 를 내고 충전 중에는 배차에서 뺀다(배차 제외는 Dispatcher 에 따로 건다). */
+    public synchronized void enableCharge(ChargeManager manager, ChargeRouting routing) {
+        this.charge = manager;
+        this.chargeRouting = routing;
     }
 
     public void start() {
@@ -235,6 +250,7 @@ public final class FmsMqttHandler {
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
         releaseIfCleared(agvId, report);
+        reportToCharge(report);
         // 취소가 끝나지 않았거나 방금 성공한 보고는 order 진행(배송 완료 추정)으로 읽지 않는다.
         // 취소가 끝난 AGV 의 state 는 정상 완료와 같은 모양(orderId 유지, 남은 경로 없음)이라 구분할 수 없다.
         if (!cancelSucceeded && actions.openCancel(agvId).isEmpty()) {
@@ -497,6 +513,9 @@ public final class FmsMqttHandler {
     private void applyLinkChanges() {
         for (LinkChange c : fleet.sweep()) {
             if (c.to() == Link.LOST) {
+                if (charge != null) {
+                    charge.release(c.agvId()); // 끊긴 AGV 의 충전기 자리를 돌려준다. 돌아오면 배터리로 다시 판정한다
+                }
                 board.block(c.agvId(), AGV_LOST);
             } else if (c.from() == Link.LOST && c.to() == Link.ONLINE) {
                 if (staleAgvs.containsKey(c.agvId())) {
@@ -561,7 +580,68 @@ public final class FmsMqttHandler {
     }
 
     // ------------------------------------------------------------------ 나가는 것
+    /** AGV state 를 충전 관리에 알린다. task 가 있거나 정리(취소) 중인 AGV 는 "일하는 중"으로 알린다. */
+    private void reportToCharge(AgvReport r) {
+        if (charge == null) {
+            return;
+        }
+        String chargeOrder = chargeOrderByAgv.get(r.agvId());
+        if (chargeOrder != null && charge.state(r.agvId()) == ChargeState.MOVING && chargeOrderFailed(r, chargeOrder)) {
+            chargeOrderByAgv.remove(r.agvId()); // 같은 order 의 실패는 한 번만
+            // 상태를 푼다. 실제로 그 충전기 노드에 서 있으면 자리는 유지하고, 아니면 돌려준다. 이 보고는 판정에 쓰지 않는다
+            charge.fail(r.agvId(), chargeRouting.chargerStationAt(r.lastNodeId()).orElse(null));
+            return;
+        }
+        // 오류가 있는 AGV 는 충전 order 도 받지 못한다(배차에서도 빠진다). 오류가 풀려야 다시 낸다
+        boolean busy = board.activeTaskOf(r.agvId()).isPresent() || fleet.isQuarantined(r.agvId())
+                || r.errorCount() > 0;
+        String station = chargeRouting.chargerStationAt(r.lastNodeId()).orElse(null);
+        charge.onReport(r.agvId(), r.batteryPct(), busy, station, r.driving());
+        if (charge.state(r.agvId()) != ChargeState.MOVING) {
+            chargeOrderByAgv.remove(r.agvId());
+        }
+    }
+
+    /**
+     * 충전 order 가 실패·취소됐는가. VdaParser 가 이미 읽는 값만 쓴다.
+     * (1) 거절: 아직 이 order 를 받은 것이 아닌데(state.orderId 가 다르다) 오류가 생겼다(errors 가 있다. orderError·
+     * orderUpdateError 의 종류는 읽지 않는다).
+     * (2) 충전소에 못 닿은 채 끝남: 이 order 를 받았는데(orderId 같음) 남은 경로가 없고 멈췄으며, 서 있는 곳이 이 AGV 에게
+     * 잡아 준 충전기 노드가 아니다(cancelOrder 로 끝난 경우 포함).
+     * 아직 order 를 받기 전(orderId 가 다르고 오류 없음)이나 도착(충전기 노드에서 멈춤)은 실패가 아니다.
+     * 받지 않은 채 아무 반응이 없는 경우는 시간 규칙이 필요해 다루지 않는다.
+     */
+    private boolean chargeOrderFailed(AgvReport r, String chargeOrderId) {
+        if (!chargeOrderId.equals(r.orderId())) {
+            return r.errorCount() > 0;
+        }
+        if (!r.routeEmpty() || r.driving()) {
+            return false;
+        }
+        String held = charge.pool().chargerOf(r.agvId()).map(c -> c.stationId()).orElse(null);
+        String at = chargeRouting.chargerStationAt(r.lastNodeId()).orElse(null);
+        return held == null || !held.equals(at);
+    }
+
+    /** 충전이 필요한 쉬는 AGV 에게 충전소로 가는 order 를 낸다. task·assignment 메시지는 내지 않는다(내부 처리). */
+    private void issueChargeOrders() {
+        if (charge == null) {
+            return;
+        }
+        for (ChargeManager.ChargeOrder o : charge.decide(chargeRouting)) {
+            Optional<List<String>> path = chargeRouting.path(o.agvId(), o.stationId());
+            if (path.isEmpty()) {
+                charge.release(o.agvId()); // 갈 길이 없다: 자리를 돌려주고 다음 보고에서 다시 본다
+                continue;
+            }
+            String orderId = "CHG-" + o.agvId() + "-" + clock().toEpochMilli() + "-" + (++chargeSeq);
+            chargeOrderByAgv.put(o.agvId(), orderId);
+            bus.publish(Topics.agvOrder(o.agvId()), orders.build(o.agvId(), orderId, path.get()));
+        }
+    }
+
     private void afterChange() {
+        issueChargeOrders();
         Round round = dispatcher.dispatch(board, fleet, this::effectiveCell);
         for (Assignment a : round.assignments()) {
             if (a.reason() == Dispatcher.AssignmentReason.REASSIGN_AGV_LOST && a.task().prevAgvId() != null) {
