@@ -140,3 +140,27 @@ T3-42 확인:
 - 구버전 e5f4e6a(#89 이전)는 MOVING/DWELL/취소 중 주문 교체를 거절했고 같은 update 재전송은 실행하지 않았다. HARD 노드 액션과 released 기반 실행을 지원하지 않았으므로 T3-42 시험에는 사용하지 않는다. 구버전 D_Q1 중첩 로그만으로 각 작업의 완료·정체 원인을 단정하지 않는다.
 
 검증: 신규 legacy 회귀 6개를 먼저 실행해 셀 출발·다른 셀 픽업·충전 이동에서 실패(하위 사례 포함 7건)한 뒤 최소 수정했다. 전체 `python -B -m unittest discover -s simulators -q`: **228개 PASS, 117.571초**, 실패·건너뜀 0. 실제 임시 브로커에서 셀 하역→새 BF 픽업→검사 하역 State, auto horizon 확정 후 재개를 포함한다. 위치 진행 측정 구분과 기본 auto의 HARD/horizon 종단 확인을 추가한 뒤 native MQTT 시험 7개도 최종 재실행해 PASS(22.793초)했다. 실제 FMS T3-42 공동 실행과 PM의 20분 시연 재시험은 **실행하지 못함**. 기존 실행 중인 앱·PLC·인버터는 변경하지 않았다.
+
+## 11/19 Jira TO_PICKUP 고착 제보 후속
+
+제보 기준 main `673802f`는 위 오적재 수정 PR #103 이전이다. 수정은 main `da6b0af`에 squash 반영됐다. **실제로 AGV를 실행하는 checkout**이 이 수정을 포함하는지 확인하고 AGV 프로세스를 재시작해야 한다. 파일만 갱신해도 이미 실행 중인 Python 모듈은 교체되지 않는다. 생산 `--output mqtt`/`opcua` 선택은 AGV 픽업 판단과 별개이며 이번 수정은 생산·DAS·프론트를 변경하지 않는다.
+
+별도 원인으로 legacy auto의 정지/출발 State가 큰 tick 안에서 덮이는 문제도 재현했다. 주기 State는 실제 1초, 기본 취급은 시뮬레이션 5초여서 5배속 취급은 실제 1초이고, 짧은 취급 또는 큰 dt에서는 정지 보고를 놓칠 수 있다. 명시적 HARD 액션은 기존 전이 캡처를 사용했지만 legacy 취급은 최종 State만 남기는 경우가 있었다.
+
+기존 State 캡처 콜백을 legacy에도 적용해 다음 순서를 유지한다. 가상 tick 중간의 값이며 MQTT 발행은 기존 runner가 순서대로 처리한다.
+
+1. 픽업 도착·정지(진행 중 nodeStates).
+2. 적재 완료(loads 반영).
+3. 적재 상태로 출발(driving=true, 다음 간선의 방향/속도).
+4. 하역지 도착·정지(loads 유지, order 미완료).
+5. 하역 완료(loads 제거, nodeStates/edgeStates 비움).
+
+모든 메시지는 기존 VDA State이며 headerId가 증가한다. legacy `actionStates`는 빈 배열로 유지하고 가짜 pick/drop 액션을 만들지 않는다. 주기·QoS 0·토픽·필드, 실제 이동/취급 시간과 FMS task 발행 책임은 그대로다. 0초 취급과 한 tick에서 전체 운송이 끝나는 경우에도 전이 경계가 유지된다. QoS 0의 네트워크 유실까지 보장하는 변경은 아니다.
+
+FMS 보완은 담당자에게 별도로 요청한다. `loads`가 있다는 이유만으로 잘못 적재한 작업을 성공으로 처리하면 기존 출발 셀 오적재를 감추므로, 현재 orderId/AGV·정확한 body_no/loadId·순번·픽업/액션 근거를 함께 확인해야 한다. HARD 주문은 대응 actionId의 FINISHED와 loads를 기준으로, legacy는 누락된 중간 보고의 정합성을 검사해 단조롭게 진행하는 정책을 FMS가 결정한다. 시뮬레이터가 task를 강제로 TO_DROPOFF/COMPLETED로 발행하지 않는다.
+
+재시험은 고착된 이전 작업의 처리 방안을 FMS 담당과 정리한 뒤 새 계획/작업 ID로 진행한다. 로그는 orderId·orderUpdateId·headerId·lastNodeId·driving·nodeStates·loads와 fms/task 상태를 함께 수집한다. BF에서 첫 적재, source 정지→적재 출발→목적지 정지→완료, fms/task TO_DROPOFF 시 BF 감소를 각각 확인한다. 검증을 위해 기존 DB/MQTT 보존 상태를 자동 삭제하지 않는다.
+
+신규 `agv.test_legacy_states` 4개 중 3개가 기존 코드에서 먼저 실패했다. 큰 tick의 BF 픽업·현재 셀에서 출발하는 leg2·5배속 취급·충전 빈 이동을 확인한다. native MQTT 시험은 0초 취급으로 BF→셀과 셀→Q1 전이들이 순서대로 실제 수신되는지 검사한다. 실제 Java FMS/프론트와 Jira의 계획을 재실행한 종단 시험은 **실행하지 못함**.
+
+실행 결과: 전체 simulators **233개 PASS, 125.838초**, 실패·건너뜀 0. 출발 State의 방향 계산 순서를 정리한 뒤 최종 AGV 전체 **113개 PASS, 28.543초**(native MQTT 8개 포함)도 재확인했다. 기존 앱·DAS·실물 장비를 실행/재시작하거나 DB를 초기화하지 않았다.

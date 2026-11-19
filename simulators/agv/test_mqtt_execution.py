@@ -261,6 +261,33 @@ class MqttExecutionTest(unittest.TestCase):
         print('AUTO_HORIZON_PUBLISH_TO_MOVEMENT_MS=%.3f; PUBLISH_TO_DRIVING_STATE_MS=%.3f '
               '(localhost, tick=0.1s, scale=1)' % (movement_ms, elapsed_ms), flush=True)
 
+    def test_legacy_zero_dwell_reports_pickup_departure_and_drop_in_order(self):
+        runner = self.robot(dwell=0)
+        runner.node.v.handling_mode = 'auto'
+        first = cargo('ZERO-BF', cell='D_S4')
+        for n in first['nodes']:
+            n['actions'] = []
+        self.publish(runner, first)
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-BF' and s['lastNodeId'] == 'D_BF'
+                        and not s['driving'] and bool(s['nodeStates']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-BF' and s['lastNodeId'] == 'D_BF'
+                        and s['driving'] and bool(s['loads']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-BF' and s['lastNodeId'] == 'D_S4'
+                        and not s['driving'] and bool(s['loads']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-BF' and s['lastNodeId'] == 'D_S4'
+                        and not s['loads'] and not s['nodeStates'])
+        second = vda_order('AGV-B01', 'ZERO-L2', shortest_path(M, 'D_S4', 'D_Q1'))
+        self.publish(runner, second)
+        # The source is the initial node: pickup completion must remain visible after the order ACK.
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-L2' and s['lastNodeId'] == 'D_S4'
+                        and not s['driving'] and bool(s['loads']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-L2' and s['lastNodeId'] == 'D_S4'
+                        and s['driving'] and bool(s['loads']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-L2' and s['lastNodeId'] == 'D_Q1'
+                        and not s['driving'] and bool(s['loads']))
+        self.wait_state(lambda s: s['orderId'] == 'ZERO-L2' and s['lastNodeId'] == 'D_Q1'
+                        and not s['loads'] and not s['nodeStates'])
+
 
 if __name__ == "__main__":
     unittest.main()

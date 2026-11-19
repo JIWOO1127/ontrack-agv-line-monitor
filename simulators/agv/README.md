@@ -86,3 +86,5 @@ task 매핑 없이 `CHG-...` order를 받는다. 충전소 station ID(ST-CHA-*/S
 `cd simulators; python -m unittest agv.test_charge_integration -v`: 3개 PASS, 기준정보의 충전소 4곳을 포함한다. 실제 FMS PR #100 프로세스와 MQTT 공동 시험은 실행하지 못함. 시험 작성 초기 AgvSpec 속성명을 kind로 잘못 사용해 오류가 났고, 실제 속성 agv_kind로 수정한 뒤 통과했다.
 
 11/19 auto 픽업 회귀 수정·교차로 연동 확인: [주문 실행 계약의 확인 결과](../../docs/design/agv-order-execution.md#1119-auto-픽업-회귀와-t3-42-연동-확인)를 따른다. AGV 간 점유·충돌 방지는 시뮬레이터가 수행하지 않는다.
+
+11/19 Jira TO_PICKUP 고착 후속: 오적재 수정은 main `da6b0af`(#103)에 반영됐으므로 실행 checkout 갱신 후 AGV 프로세스를 재시작한다. 배속·짧은 취급에서 legacy 중간 State가 덮이는 경우에는 도착·적재·출발·하역 전이를 순서대로 캡처하는 추가 보완을 적용한다. [상세 원인·재시험 절차](../../docs/design/agv-order-execution.md#1119-jira-to_pickup-고착-제보-후속)를 따른다. legacy 액션 결과를 임의 생성하거나 FMS task를 대신 발행하지 않는다.

@@ -263,9 +263,14 @@ class AgvVehicle:
         if self.battery <= 0:  # 가던 중 배터리가 바닥나면 선다
             self.speed = 0.0
             return 0.0
+        was_stopped = self.speed == 0.0
         self.speed = v
         na, nb = self.master.nodes[a], self.master.nodes[b]
         self.theta = math.atan2(nb.y - na.y, nb.x - na.x)
+        if was_stopped and not self.explicit_handling:
+            # legacy 위치 추정에서도 다음 노드 도착 전에 출발 State를 보존한다.
+            self.dirty = True
+            self.action_changed()
         need = (length - self.progress) / v
         if dt < need:
             self.progress += v * dt
@@ -319,6 +324,7 @@ class AgvVehicle:
             self.phase = Phase.DONE  # order 끝. orderId 는 그대로 둔다
             self.speed = 0.0
         self.dwell_kind = None
+        self.action_changed()  # legacy 적재/하역 완료도 큰 tick에서 중간 State를 보존한다.
         return dt - use
 
     def _arrived(self):
@@ -369,6 +375,8 @@ class AgvVehicle:
         self.dwell_left = self.dwell_sec
         self.speed = 0.0
         self.dirty = True
+        if not self.explicit_handling:
+            self.action_changed()  # 도착·정지 상태를 같은 tick의 취급 완료보다 먼저 보존한다.
 
     def _is_load_node(self, node_id):
         # Legacy FMS path = current position -> pickup -> final drop.
