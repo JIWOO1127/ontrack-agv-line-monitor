@@ -53,10 +53,16 @@ public class LineStopMarginCalculator {
     }
 
     private boolean blocked(String zoneId) {
+        if (zoneId == null) {
+            return false; // 빈 기준정보(BF 없음)
+        }
         return store.getLine(zoneId).map(l -> l.state() == LineCondition.BLOCKED).orElse(false);
     }
 
     public Optional<MarginResult> calculate(Instant now) {
+        if (master.bfZone() == null) {
+            return Optional.empty(); // 빈 기준정보(BF 없음): 판단하지 않는다
+        }
         Optional<LineState> bf = store.getLine(master.bfZone());
         if (bf.isEmpty() || bf.get().state() == LineCondition.COMM_LOST) {
             return Optional.empty(); // BF 점유를 모르면 판단하지 않는다

@@ -10,42 +10,74 @@
   ],
   "rows": [
     {
-      "from_node": "D_WH",
-      "to_node": "N_WH",
+      "from_node": "N_P2",
+      "to_node": "D_P2",
       "network": "부품",
-      "length_m": 2.4,
+      "length_m": 3.6,
       "direction": "양방향",
       "traffic_zone": null
     },
     {
-      "from_node": "N_W1",
+      "from_node": "N_P2",
       "to_node": "N_WH",
       "network": "부품",
-      "length_m": 7,
+      "length_m": 4.5,
       "direction": "양방향",
       "traffic_zone": null
     },
     {
       "from_node": "N_WH",
-      "to_node": "N_P2",
+      "to_node": "D_WH",
       "network": "부품",
-      "length_m": 4,
+      "length_m": 3.6,
       "direction": "양방향",
       "traffic_zone": null
     },
     {
-      "from_node": "N_P2",
-      "to_node": "D_P2",
+      "from_node": "N_WH",
+      "to_node": "P_S1",
       "network": "부품",
-      "length_m": 2.8,
+      "length_m": 3.1,
       "direction": "양방향",
       "traffic_zone": null
     },
     {
-      "from_node": "N_P2",
+      "from_node": "P_S1",
+      "to_node": "D_S1S",
+      "network": "부품",
+      "length_m": 3.4,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S1",
+      "to_node": "P_S2",
+      "network": "부품",
+      "length_m": 18.9,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S2",
+      "to_node": "D_S2S",
+      "network": "부품",
+      "length_m": 3.4,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S2",
+      "to_node": "N_KT_W",
+      "network": "부품",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "N_KT_W",
       "to_node": "N_KT",
       "network": "부품",
-      "length_m": 18.7,
+      "length_m": 3,
       "direction": "양방향",
       "traffic_zone": "INT-01"
     },
@@ -53,15 +85,55 @@
       "from_node": "N_KT",
       "to_node": "D_KT",
       "network": "부품",
-      "length_m": 2.4,
+      "length_m": 3.6,
       "direction": "양방향",
       "traffic_zone": "INT-01"
     },
     {
       "from_node": "N_KT",
+      "to_node": "N_KT_E",
+      "network": "부품",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": "INT-01"
+    },
+    {
+      "from_node": "N_KT_E",
+      "to_node": "P_S3",
+      "network": "부품",
+      "length_m": 9.9,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S3",
+      "to_node": "D_S3S",
+      "network": "부품",
+      "length_m": 3.4,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S3",
+      "to_node": "P_S4",
+      "network": "부품",
+      "length_m": 19,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S4",
+      "to_node": "D_S4S",
+      "network": "부품",
+      "length_m": 3.4,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "P_S4",
       "to_node": "N_CH1",
       "network": "부품",
-      "length_m": 74.3,
+      "length_m": 19.1,
       "direction": "양방향",
       "traffic_zone": null
     },
@@ -69,7 +141,7 @@
       "from_node": "N_CH1",
       "to_node": "D_CHA1",
       "network": "부품",
-      "length_m": 5.5,
+      "length_m": 3.6,
       "direction": "양방향",
       "traffic_zone": null
     },
@@ -85,79 +157,7 @@
       "from_node": "N_CH2",
       "to_node": "D_CHA2",
       "network": "부품",
-      "length_m": 5.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "N_W1",
-      "to_node": "N_W2",
-      "network": "부품",
-      "length_m": 41.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "N_W2",
-      "to_node": "P_S1",
-      "network": "부품",
-      "length_m": 10.1,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S1",
-      "to_node": "P_S2",
-      "network": "부품",
-      "length_m": 18.9,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S2",
-      "to_node": "P_S3",
-      "network": "부품",
-      "length_m": 18.9,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S3",
-      "to_node": "P_S4",
-      "network": "부품",
-      "length_m": 19,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S1",
-      "to_node": "D_S1S",
-      "network": "부품",
-      "length_m": 2.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S2",
-      "to_node": "D_S2S",
-      "network": "부품",
-      "length_m": 2.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S3",
-      "to_node": "D_S3S",
-      "network": "부품",
-      "length_m": 2.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "P_S4",
-      "to_node": "D_S4S",
-      "network": "부품",
-      "length_m": 2.5,
+      "length_m": 3.6,
       "direction": "양방향",
       "traffic_zone": null
     },

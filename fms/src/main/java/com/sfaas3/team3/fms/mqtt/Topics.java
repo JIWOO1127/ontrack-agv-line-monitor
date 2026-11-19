@@ -14,10 +14,14 @@ public final class Topics {
     public static final String LINE_BF_STATUS = "ontrack/v1/line/BF/status";         
     public static final String AGV_STATE_FILTER = "uagv/v2/ontrack/+/state";
     public static final String AGV_CONNECTION_FILTER = "uagv/v2/ontrack/+/connection";
+    /** 수동 재배정 요청(interface.md §3.10, 제안). */
+    public static final String REASSIGN_REQUEST = "ontrack/v1/fms/reassign-request";
 
     // 나가는 것
     public static final String FMS_TASK = "ontrack/v1/fms/task";
     public static final String FMS_ASSIGNMENT = "ontrack/v1/fms/assignment";
+    /** 수동 재배정 거절 결과(성공은 FMS_ASSIGNMENT 로 알린다). */
+    public static final String FMS_REASSIGN_RESULT = "ontrack/v1/fms/reassign-result";
 
     public static String equipStatus(String equipId) {
         return "ontrack/v1/equip/" + equipId + "/status";

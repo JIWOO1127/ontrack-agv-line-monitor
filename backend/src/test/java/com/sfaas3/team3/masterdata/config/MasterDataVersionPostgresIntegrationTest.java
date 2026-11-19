@@ -63,8 +63,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * T3-24 기준정보 DB 영속화(load-to-db=true)를 실제 PostgreSQL로 확인한다. 버전 표는 사람 리뷰 전 변경안
- * docs/design/master-data-version-schema.sql을 일회용 schema에 직접 실행해 만든다(Flyway에 넣지 않음, AGENTS.md §10).
+ * T3-24 기준정보 DB 영속화(load-to-db=true)를 실제 PostgreSQL로 확인한다. 버전 표는 마이그레이션 V7을
+ * 일회용 schema에 직접 실행해 만든다(MasterDataTestDb).
  *
  * <p>"앱 시작"은 실제 빈 메서드(MasterDataConfig.masterDataReader)를 부르는 작은 스프링 컨텍스트다. 매번 새로 띄우면 재시작이다.
  * @Transactional 프록시와 @TransactionalEventListener(커밋 후 알림)가 실제로 동작한다.
@@ -150,7 +150,7 @@ class MasterDataVersionPostgresIntegrationTest {
 
         @Bean
         MasterDataReader masterDataReader(MasterDataValidator validator, JdbcTemplate jdbc) {
-            return new MasterDataConfig().masterDataReader(new MasterDataProperties(true, startDir, true),
+            return new MasterDataConfig().masterDataReader(new MasterDataProperties(true, startDir, true, false),
                     new MasterDataStartupService(validator), jdbc);
         }
 

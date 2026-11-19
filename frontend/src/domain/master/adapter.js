@@ -43,6 +43,7 @@ const SETTING_KEYS = {
   '차 1대당 AGV 이동': 'movesPerVehicle',
   'AGV 가용률': 'agvAvailability',
   'AGV 목표 가동률': 'agvTargetUtil',
+  '직행률 목표': 'fpyTarget', // T3-67, #79 (0.95)
   'AGV 무적재 속도': 'speedEmpty',
   'AGV 적재 속도': 'speedLoaded',
   '교차로 저속': 'speedZone',

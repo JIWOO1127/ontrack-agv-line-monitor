@@ -1,0 +1,4046 @@
+[
+  {
+    "id": "2a4d7c6c865192a5",
+    "type": "tab",
+    "label": "OnTrack DAS — 생산·PLC·인버터 통합",
+    "disabled": true,
+    "info": "기존 시뮬레이터 Flow + PM 실물 수집부 + 인버터 수동 운전/정지 통합. INTEGRATED-IMPORT.md 참고. 쓰기는 Inject 버튼을 수동으로 눌렀을 때만 동작한다.",
+    "env": [
+      {
+        "name": "DAS_MQTT_HOST",
+        "value": "127.0.0.1",
+        "type": "str"
+      },
+      {
+        "name": "DAS_MQTT_PORT",
+        "value": "1883",
+        "type": "str"
+      },
+      {
+        "name": "DAS_PLC_STALE_MS",
+        "value": "5000",
+        "type": "str"
+      },
+      {
+        "name": "DAS_PLC_WRITE_ENABLED",
+        "value": "false",
+        "type": "str"
+      }
+    ]
+  },
+  {
+    "id": "300dd88e3d686391",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S2-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 680,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "d4b742a93a9b5f43",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S2-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S2-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 680,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "2652a694fcf4c5a7",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S2-EQ2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 760,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "7466038e026607fc",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S2-EQ2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S2-EQ2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 760,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "bd049cab1ce893c3",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "changed_debug",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1240,
+    "y": 1300,
+    "wires": []
+  },
+  {
+    "id": "c0c68354498facdb",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S3-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 840,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "f33885b44e942087",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S3-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S3-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 840,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "4c9d430b8de35a1f",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S3-EQ2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 920,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "b7e8fefe7d60a297",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S3-EQ2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S3-EQ2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 920,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "45373cc6ff1a3474",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Server.Heartbeat",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 3160,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "9708ec4939c7955b",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Server_heartbeat",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Server.Heartbeat;datatype=UInt32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 3160,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "a9805ee226a28858",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Events.Buffer",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 3020,
+    "wires": [
+      [
+        "895590085f96e943"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "f367073cdf142733",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "사건 읽기 (1초)",
+    "props": [
+      {
+        "p": "dasPoll",
+        "v": "true",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 2860,
+    "wires": [
+      [
+        "895590085f96e943"
+      ]
+    ]
+  },
+  {
+    "id": "e6245bd8b4bec97d",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Events.RunId",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2860,
+    "wires": [
+      [
+        "895590085f96e943"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "6cab89a570d59192",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Events.LastSeq",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2940,
+    "wires": [
+      [
+        "895590085f96e943"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "79bd0fe763c19494",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M1-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M1-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 120,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "f64bc8aaabf49a1c",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "BF-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.BF-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 600,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "d0579566f4bb566f",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Q1-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.Q1-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 1160,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "8939f7c313e113c9",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M1-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 120,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "c6e702985db6012b",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.BF-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 600,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "731a92dbab5ebe93",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.Q1-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1160,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "167e0db1eb0922e3",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "변경 시만 Debug (헤더 제외)",
+    "func": "if (typeof msg.topic!=='string' || msg.payload===undefined) return null;\n// 상태 재전송마다 바뀌는 헤더는 변경 비교에서 제외한다. 사건은 각각 표시한다.\nconst p=msg.payload;\nif (!msg.topic.endsWith('/event')) {\n    let value=p;\n    if (p && typeof p==='object' && !Array.isArray(p)) {\n        value={...p};delete value.msg_id;delete value.ts;delete value.t;delete value.rev;\n    }\n    const previous=context.get('previous')||{};\n    const serialized=JSON.stringify(value);\n    if (previous[msg.topic]===serialized) return null;\n    previous[msg.topic]=serialized;context.set('previous',previous);\n}\nif (p && typeof p==='object' && !Array.isArray(p)) {\n    msg.payload=Object.entries(p).filter(([k])=>!['msg_id','ts'].includes(k))\n        .map(([k,v])=>k+'='+(v===null?'없음':typeof v==='object'?JSON.stringify(v):String(v))).join(' | ');\n}\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1050,
+    "y": 1300,
+    "wires": [
+      [
+        "bd049cab1ce893c3"
+      ]
+    ]
+  },
+  {
+    "id": "3a9d6be3d57326dc",
+    "type": "mqtt out",
+    "z": "2a4d7c6c865192a5",
+    "name": "공통 MQTT Out (status/data)",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "ca0c6e894918a514",
+    "x": 1260,
+    "y": 1380,
+    "wires": []
+  },
+  {
+    "id": "3a305b479bb891e1",
+    "type": "mqtt in",
+    "z": "2a4d7c6c865192a5",
+    "name": "브로커 실제 수신 확인",
+    "topic": "ontrack/v1/#",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "ca0c6e894918a514",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 830,
+    "y": 1460,
+    "wires": [
+      [
+        "d653a90ccc8d5996"
+      ]
+    ]
+  },
+  {
+    "id": "d653a90ccc8d5996",
+    "type": "json",
+    "z": "2a4d7c6c865192a5",
+    "name": "",
+    "property": "payload",
+    "action": "obj",
+    "pretty": false,
+    "x": 990,
+    "y": 1460,
+    "wires": [
+      [
+        "6dcdd4fc3989b1ca",
+        "0e7a5028e05901d4"
+      ]
+    ]
+  },
+  {
+    "id": "1979757dad71f597",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "MQTT_received",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1290,
+    "y": 1460,
+    "wires": []
+  },
+  {
+    "id": "ba1033b8711cd4b1",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S4-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1000,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "550082f166388d6e",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S4-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S4-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 1000,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "a2febda47db9e1b6",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S4-EQ2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1080,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "0fcf49a19f25ee45",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S4-EQ2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S4-EQ2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 1080,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "76392f3c99284010",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M2-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M2-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 200,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "90f9b796437e2bce",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M2-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 200,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "af8ec0b9182f0c02",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M3-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M3-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 280,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "87ae4b6d12b14210",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M3-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 280,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "ddc2df081b817460",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M3-EQ2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M3-EQ2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 360,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "a48e7c0d0b535104",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M3-EQ2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 360,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "963c8dc7b4431131",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M4-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M4-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 440,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "a09c817567900ec9",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M4-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 440,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "34177db2b301a769",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M5-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.M5-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 520,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "5bc7820d62060dfe",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.M5-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 520,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "6bb4fb9493bdeb7b",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Q2-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.Q2-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 1240,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "5e6551abb8f8dda2",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.Q2-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1240,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "98e1226f68395381",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Q3-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.Q3-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 1320,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "980617632dc9fda3",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.Q3-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1320,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "84ee86b9b68177d8",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "IN-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.IN-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 40,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "c76214e7924d3c34",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.IN-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 40,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "a866ec4743f40dd0",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.IN.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1440,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "00c9bb4ff7246d58",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "IN",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.IN.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1440,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "5a73e5810c80137d",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.M1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1520,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "4fd59be7cf1f6ca4",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.M1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1520,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "d0d97b05c1c8fa54",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M4",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.M4.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1760,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "bcb2a25abf665a48",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.M4.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1760,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "1014c5f3a59c2971",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.M2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1600,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "d42a6d96e7ad5770",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.M2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1600,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "3cd0c95506d70ff7",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.M3.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1680,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "7bb0bc8b0746d155",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M3",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.M3.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1680,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "59a4305054f026a1",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "M5",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.M5.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1840,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "1456841d780fc356",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.M5.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1840,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "f11e99e96645007c",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "BF",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Line.BF.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 90,
+    "y": 1920,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "fc8ac813a2a8fa66",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Line.BF.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 1920,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "b4cf65cf9edb1b1b",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S1.Kits.KIT-S1.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2040,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "8ee59317c054619e",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "KIT-S1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S1.Kits.KIT-S1.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 2040,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "bc9e9c228d2adabf",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S4-KIT-S1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S4.Kits.KIT-S1.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 110,
+    "y": 2280,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "deb2ce2638b46dad",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S4.Kits.KIT-S1.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2280,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "4652369a484ebfaa",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S2.Kits.KIT-S2.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2120,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "c9de2b6c603ca77a",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "KIT-S2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S2.Kits.KIT-S2.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 2120,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "a0be978dd389b266",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S3.Kits.KIT-S3.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2200,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "4130e877f357411e",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "KIT-S3",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S3.Kits.KIT-S3.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 2200,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "1b203ceca8356d64",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S4-KIT-S2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S4.Kits.KIT-S2.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 110,
+    "y": 2360,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "cd9e788d6b688c3c",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S4.Kits.KIT-S2.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2360,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "dd69196f2466b49a",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S4-KIT-S3",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Cells.S4.Kits.KIT-S3.Stock;datatype=Int32",
+    "payload": "",
+    "payloadType": "date",
+    "x": 110,
+    "y": 2440,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "14e9d54e66d3530a",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Cells.S4.Kits.KIT-S3.Stock",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2440,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "0b4ca9abddf520b9",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Factory-OutCount",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Factory.OutCount;datatype=UInt64",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 2560,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "e2770a0dcf95049e",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Factory.OutCount",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2560,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "af7ab7f27d676ea1",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "Factory-SimTime",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Factory.SimTime;datatype=Double",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 2640,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "5a35ca1822b1906a",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Factory.SimTime",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2640,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "e3242a2ebc730ab2",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "PreviewOnly",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Server.PreviewOnly;datatype=Boolean",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 2720,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "ea461019e535b87a",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Server.PreviewOnly",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 2720,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "b2c3179aefcb9d62",
+    "type": "json",
+    "z": "2a4d7c6c865192a5",
+    "name": "항상 JSON 문자열",
+    "property": "payload",
+    "action": "str",
+    "pretty": false,
+    "x": 1050,
+    "y": 1380,
+    "wires": [
+      [
+        "3a9d6be3d57326dc"
+      ]
+    ]
+  },
+  {
+    "id": "82d459557f98fbd8",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "공통 정식 상태 변환·S1 합치기",
+    "func": "// 출력 1: 정식 MQTT 상태 / 출력 2: MQTT로 보내지 않는 로컬 점검 값\nconst equipment = new Set(['IN-EQ1','M1-EQ1','M2-EQ1','M3-EQ1','M3-EQ2',\n    'M4-EQ1','M5-EQ1','BF-EQ1','S1-EQ1','S1-EQ2','S2-EQ1','S2-EQ2',\n    'S3-EQ1','S3-EQ2','S4-EQ1','S4-EQ2','Q1-EQ1','Q2-EQ1','Q3-EQ1']);\nconst zones = new Set(['IN','M1','M2','M3','M4','M5','BF']);\nconst now = Date.now();\nconst hb = flow.get('dasHeartbeat');\nconst alive = () => hb && now-hb.changedAt < 2000;\nconst timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && /(?:Z|[+-]\\d{2}:\\d{2})$/.test(value);\nconst nullableString = value => value === null || typeof value === 'string';\nconst diagnostic = (key,payload) => [null,{topic:'das-local/'+key,payload}];\nconst kst = t => new Date(Date.parse(t)+9*3600000).toISOString().replace('Z','+09:00');\nconst make = (topic,payload) => ({topic,payload:{msg_id:crypto.randomUUID(),...payload,ts:kst(payload.ts)},qos:1,retain:true});\nfunction s1Status(id,snapshot) {\n    const plc = flow.get('dasPlc');\n    const maxAge = Number(env.get('DAS_PLC_STALE_MS') || 5000);\n    if (!alive() || !plc || now-plc.receivedAt >= maxAge || now-snapshot.receivedAt >= 2000) return null;\n    const p=plc.payload, s=snapshot.payload;\n    return make('ontrack/v1/equip/'+id+'/status',{\n        ts:Date.parse(p.ts)>Date.parse(s.t)?p.ts:s.t,equip_id:id,state:p.state,\n        current_body_no:s.current_body_no,alarm_code:p.alarm_code,source:'MC_3E'\n    });\n}\n// 실제 PLC는 읽기 전용 구독. retained는 과거 상태이므로 신규 수신 전에는 합치지 않는다.\nif (msg.topic === 'ontrack/v1/equip/S1-PLC1/status') {\n    if (msg.retain === true) return null;\n    try {\n        const p = typeof msg.payload==='string'?JSON.parse(msg.payload):msg.payload;\n        if (!p || !['RUN','IDLE','STOP','FAULT'].includes(p.state) || !nullableString(p.alarm_code) || !timestamp(p.ts)) throw Error('PLC 상태 형식 오류');\n        flow.set('dasPlc',{payload:p,receivedAt:now});\n        const cache=flow.get('dasS1')||{};\n        const messages=Object.entries(cache).map(([id,s])=>s1Status(id,s)).filter(Boolean);\n        return messages.length?[messages,null]:null;\n    } catch(err) {\n        flow.set('dasPlc',undefined);\n        node.warn(err.message);\n        return null;\n    }\n}\nif (msg.dasPlcStatus) {\n    if (msg.status?.fill !== 'green') flow.set('dasPlc',undefined);\n    return null;\n}\nif (msg.payload === undefined) return null;\nif ((msg.statusCode?.value ?? 0) !== 0) return null;\nconst match=String(msg.topic||'').match(/^ns=(\\d+);s=([^;]+)/);\nif (!match || Number(match[1]) !== flow.get('dasNs')) return null;\nconst id=match[2];\nif (id==='Server.Heartbeat') {\n    if (!Number.isInteger(msg.payload) || msg.payload<0 || msg.payload>0xffffffff) return null;\n    if (!hb || hb.value !== msg.payload) flow.set('dasHeartbeat',{value:msg.payload,changedAt:now});\n    node.status({fill:alive()?'green':'yellow',shape:'dot',text:'Heartbeat '+msg.payload});\n    return diagnostic(id,msg.payload);\n}\nif (/^Cells\\.S[1-4]\\.Kits\\.KIT-S[1-3]\\.Stock$/.test(id) ||\n    ['Factory.OutCount','Factory.SimTime','Server.PreviewOnly'].includes(id)) return diagnostic(id,msg.payload);\ntry {\n    const p=typeof msg.payload==='string'?JSON.parse(msg.payload):msg.payload;\n    if (!p || Array.isArray(p) || !Number.isInteger(p.rev) || p.rev<0 || !timestamp(p.t)) throw Error('Snapshot rev/t 오류');\n    let m;\n    if ((m=id.match(/^Equip\\.([^\\.]+)\\.Snapshot$/))) {\n        const equipId=m[1];\n        if (!equipment.has(equipId)) return null;\n        if (!['RUN','IDLE','STOP','FAULT'].includes(p.state) || !nullableString(p.current_body_no) || !nullableString(p.alarm_code)) throw Error('설비 Snapshot 필드 오류');\n        if (equipId==='S1-EQ1' || equipId==='S1-EQ2') {\n            const cache=flow.get('dasS1')||{};\n            cache[equipId]={payload:p,receivedAt:now};flow.set('dasS1',cache);\n            const result=s1Status(equipId,cache[equipId]);return result?[result,null]:null;\n        }\n        if (!alive()) return null;\n        return [make('ontrack/v1/equip/'+equipId+'/status',{\n            ts:p.t,equip_id:equipId,state:p.state,current_body_no:p.current_body_no,alarm_code:p.alarm_code,source:'OPC_UA'\n        }),null];\n    }\n    if ((m=id.match(/^Line\\.([^\\.]+)\\.Snapshot$/))) {\n        const zone=m[1];if (!zones.has(zone)) return null;\n        if (!['RUN','STOP','BLOCKED'].includes(p.state) || !nullableString(p.stop_reason)) throw Error('라인 Snapshot 필드 오류');\n        const payload={ts:p.t,zone_id:zone,state:p.state,stop_reason:p.stop_reason};\n        if (zone==='BF') {\n            if (!Number.isInteger(p.occupied) || !Number.isInteger(p.capacity) || p.occupied<0 || p.capacity<1 || p.occupied>p.capacity) throw Error('BF 점유/용량 오류');\n            payload.occupied=p.occupied;payload.capacity=p.capacity;\n        }\n        return alive()?[make('ontrack/v1/line/'+zone+'/status',payload),null]:null;\n    }\n} catch(err) { node.warn(id+': '+err.message); }\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "flow.set('dasHeartbeat',undefined);flow.set('dasS1',{});flow.set('dasPlc',undefined);",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      }
+    ],
+    "x": 840,
+    "y": 1360,
+    "wires": [
+      [
+        "b2c3179aefcb9d62",
+        "167e0db1eb0922e3",
+        "8f4e562c0cc40945"
+      ],
+      [
+        "40baff677bc38579"
+      ]
+    ]
+  },
+  {
+    "id": "6dcdd4fc3989b1ca",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "변경 시만 Debug (헤더 제외)",
+    "func": "if (typeof msg.topic!=='string' || msg.payload===undefined) return null;\n// 상태 재전송마다 바뀌는 헤더는 변경 비교에서 제외한다. 사건은 각각 표시한다.\nconst p=msg.payload;\nif (!msg.topic.endsWith('/event')) {\n    let value=p;\n    if (p && typeof p==='object' && !Array.isArray(p)) {\n        value={...p};delete value.msg_id;delete value.ts;delete value.t;delete value.rev;\n    }\n    const previous=context.get('previous')||{};\n    const serialized=JSON.stringify(value);\n    if (previous[msg.topic]===serialized) return null;\n    previous[msg.topic]=serialized;context.set('previous',previous);\n}\nif (p && typeof p==='object' && !Array.isArray(p)) {\n    msg.payload=Object.entries(p).filter(([k])=>!['msg_id','ts'].includes(k))\n        .map(([k,v])=>k+'='+(v===null?'없음':typeof v==='object'?JSON.stringify(v):String(v))).join(' | ');\n}\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1130,
+    "y": 1460,
+    "wires": [
+      [
+        "1979757dad71f597"
+      ]
+    ]
+  },
+  {
+    "id": "8f4e562c0cc40945",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "raw_debug",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1070,
+    "y": 1240,
+    "wires": []
+  },
+  {
+    "id": "d082f3e827dc1ac5",
+    "type": "OpcUa-Endpoint",
+    "name": "opc_ua_test",
+    "endpoint": "opc.tcp://127.0.0.1:4840/ontrack/",
+    "secpol": "None",
+    "secmode": "None",
+    "none": true,
+    "login": false,
+    "usercert": false,
+    "usercertificate": "",
+    "userprivatekey": ""
+  },
+  {
+    "id": "ca0c6e894918a514",
+    "type": "mqtt-broker",
+    "name": "OnTrack 공통 MQTT (탭 환경변수)",
+    "broker": "${DAS_MQTT_HOST}",
+    "port": "${DAS_MQTT_PORT}",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": 4,
+    "keepalive": 60,
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": "",
+    "z": "2a4d7c6c865192a5"
+  },
+  {
+    "id": "dac2b1e940da5d40",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S1-EQ1",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S1-EQ1.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 3340,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "e503cd7976a7bc7f",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S1-EQ1.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 3340,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "21ddb2478561ceac",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "S1-EQ2",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "ns=2;s=Equip.S1-EQ2.Snapshot;datatype=String",
+    "payload": "",
+    "payloadType": "date",
+    "x": 100,
+    "y": 3420,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ]
+    ]
+  },
+  {
+    "id": "c4ebc86f24a98a15",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "name": "Equip.S1-EQ2.Snapshot",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 3420,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "895590085f96e943",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "사건 일관 읽기",
+    "func": "// 단일 순차 읽기: RunId → LastSeq → Buffer → LastSeq → RunId.\n// 출력 1=다음 읽기 요청, 2=일관된 사건 묶음, 3=점검 메시지.\nlet state=context.get('readState');\nconst now=Date.now();\nconst requests={runBefore:'Events.RunId;datatype=String',seqBefore:'Events.LastSeq;datatype=UInt32',\n    buffer:'Events.Buffer;datatype=StringArray',seqAfter:'Events.LastSeq;datatype=UInt32',runAfter:'Events.RunId;datatype=String'};\nfunction request(phase) {\n    state.phase=phase;context.set('readState',state);\n    return [{topic:'ns='+flow.get('dasNs')+';s='+requests[phase],dasRead:{token:state.token,phase}},null,null];\n}\nfunction reject(reason) {\n    context.set('readState',undefined);\n    return [null,null,{topic:'das-local/events-read',payload:reason}];\n}\nif (msg.dasBatchDone) {\n    if (state?.token===msg.dasBatchToken) context.set('readState',undefined);\n    return null;\n}\nif (msg.dasPoll) {\n    if (state && (state.phase==='publish' || now-state.startedAt<5000)) return null;\n    if (flow.get('dasNs')===undefined) return null;\n    if (state) node.warn('사건 OPC 읽기 시간 초과: 재시도');\n    const counter=(context.get('readCounter')||0)+1;context.set('readCounter',counter);\n    state={token:counter,startedAt:now,namespace:flow.get('dasNs')};\n    return request('runBefore');\n}\nif (!state || !msg.dasRead || state.token!==msg.dasRead.token || state.phase!==msg.dasRead.phase) return null;\nif (state.namespace!==flow.get('dasNs')) return reject('namespace 변경: 다시 읽음');\nif (msg.payload===undefined || (msg.statusCode?.value??0)!==0) return reject('OPC 읽기 실패: 다시 읽음');\nconst p=msg.payload;\nswitch(state.phase) {\ncase 'runBefore':\n    if (typeof p!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p)) return reject('RunId UUID 오류');\n    state.runId=p;return request('seqBefore');\ncase 'seqBefore':\n    if (!Number.isInteger(p)||p<0||p>0xffffffff) return reject('LastSeq 오류');\n    state.lastSeq=p;return request('buffer');\ncase 'buffer':\n    if (!Array.isArray(p)) return reject('Buffer가 String[]가 아님');\n    try {state.rows=p.map(row=>typeof row==='string'?JSON.parse(row):row);}\n    catch(err){return reject('Buffer JSON 오류: '+err.message);}\n    return request('seqAfter');\ncase 'seqAfter':\n    if (p!==state.lastSeq) return reject('LastSeq 변경: 다음 주기에 재시도');\n    return request('runAfter');\ncase 'runAfter':\n    if (p!==state.runId) return reject('RunId 변경: 다음 주기에 재시도');\n    state.phase='publish';context.set('readState',state);\n    return [null,{dasBatchToken:state.token,payload:{runId:state.runId,lastSeq:state.lastSeq,rows:state.rows}},null];\n}\nreturn null;\n",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 780,
+    "y": 2940,
+    "wires": [
+      [
+        "2ce950b70660cb98"
+      ],
+      [
+        "3eb7d652c7f5332d"
+      ],
+      [
+        "40baff677bc38579"
+      ]
+    ]
+  },
+  {
+    "id": "2ce950b70660cb98",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "URI 주소 적용 → 개별 Client",
+    "outputs": 39,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 560,
+    "y": 2100,
+    "func": "const routes=[\"Equip.S2-EQ1.Snapshot\",\"Equip.S2-EQ2.Snapshot\",\"Equip.S3-EQ1.Snapshot\",\"Equip.S3-EQ2.Snapshot\",\"Server.Heartbeat\",\"Equip.M1-EQ1.Snapshot\",\"Equip.BF-EQ1.Snapshot\",\"Equip.Q1-EQ1.Snapshot\",\"Equip.S4-EQ1.Snapshot\",\"Equip.S4-EQ2.Snapshot\",\"Equip.M2-EQ1.Snapshot\",\"Equip.M3-EQ1.Snapshot\",\"Equip.M3-EQ2.Snapshot\",\"Equip.M4-EQ1.Snapshot\",\"Equip.M5-EQ1.Snapshot\",\"Equip.Q2-EQ1.Snapshot\",\"Equip.Q3-EQ1.Snapshot\",\"Equip.IN-EQ1.Snapshot\",\"Line.IN.Snapshot\",\"Line.M1.Snapshot\",\"Line.M4.Snapshot\",\"Line.M2.Snapshot\",\"Line.M3.Snapshot\",\"Line.M5.Snapshot\",\"Line.BF.Snapshot\",\"Cells.S1.Kits.KIT-S1.Stock\",\"Cells.S4.Kits.KIT-S1.Stock\",\"Cells.S2.Kits.KIT-S2.Stock\",\"Cells.S3.Kits.KIT-S3.Stock\",\"Cells.S4.Kits.KIT-S2.Stock\",\"Cells.S4.Kits.KIT-S3.Stock\",\"Factory.OutCount\",\"Factory.SimTime\",\"Server.PreviewOnly\",\"Equip.S1-EQ1.Snapshot\",\"Equip.S1-EQ2.Snapshot\",\"Events.RunId\",\"Events.LastSeq\",\"Events.Buffer\"];\nconst ns=flow.get('dasNs');if(ns===undefined)return null;\nconst match=String(msg.topic||'').match(/^ns=\\d+;s=([^;]+)/);if(!match)return null;\nconst i=routes.indexOf(match[1]);if(i<0)return null;\nmsg.topic=String(msg.topic).replace(/^ns=\\d+;/,'ns='+ns+';');\nconst out=Array(routes.length).fill(null);out[i]=msg;return out;",
+    "wires": [
+      [
+        "300dd88e3d686391"
+      ],
+      [
+        "2652a694fcf4c5a7"
+      ],
+      [
+        "c0c68354498facdb"
+      ],
+      [
+        "4c9d430b8de35a1f"
+      ],
+      [
+        "45373cc6ff1a3474"
+      ],
+      [
+        "8939f7c313e113c9"
+      ],
+      [
+        "c6e702985db6012b"
+      ],
+      [
+        "731a92dbab5ebe93"
+      ],
+      [
+        "ba1033b8711cd4b1"
+      ],
+      [
+        "a2febda47db9e1b6"
+      ],
+      [
+        "90f9b796437e2bce"
+      ],
+      [
+        "87ae4b6d12b14210"
+      ],
+      [
+        "a48e7c0d0b535104"
+      ],
+      [
+        "a09c817567900ec9"
+      ],
+      [
+        "5bc7820d62060dfe"
+      ],
+      [
+        "5e6551abb8f8dda2"
+      ],
+      [
+        "980617632dc9fda3"
+      ],
+      [
+        "c76214e7924d3c34"
+      ],
+      [
+        "a866ec4743f40dd0"
+      ],
+      [
+        "5a73e5810c80137d"
+      ],
+      [
+        "bcb2a25abf665a48"
+      ],
+      [
+        "1014c5f3a59c2971"
+      ],
+      [
+        "3cd0c95506d70ff7"
+      ],
+      [
+        "1456841d780fc356"
+      ],
+      [
+        "fc8ac813a2a8fa66"
+      ],
+      [
+        "b4cf65cf9edb1b1b"
+      ],
+      [
+        "deb2ce2638b46dad"
+      ],
+      [
+        "4652369a484ebfaa"
+      ],
+      [
+        "a0be978dd389b266"
+      ],
+      [
+        "cd9e788d6b688c3c"
+      ],
+      [
+        "14e9d54e66d3530a"
+      ],
+      [
+        "e2770a0dcf95049e"
+      ],
+      [
+        "5a35ca1822b1906a"
+      ],
+      [
+        "ea461019e535b87a"
+      ],
+      [
+        "e503cd7976a7bc7f"
+      ],
+      [
+        "c4ebc86f24a98a15"
+      ],
+      [
+        "e6245bd8b4bec97d"
+      ],
+      [
+        "6cab89a570d59192"
+      ],
+      [
+        "a9805ee226a28858"
+      ]
+    ]
+  },
+  {
+    "id": "1f42655918966bdd",
+    "type": "OpcUa-Client",
+    "z": "2a4d7c6c865192a5",
+    "endpoint": "d082f3e827dc1ac5",
+    "action": "read",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 10,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 0,
+    "maxMessageSize": 4194304,
+    "receiveBufferSize": 65536,
+    "sendBufferSize": 65536,
+    "setstatusandtime": false,
+    "keepsessionalive": false,
+    "name": "NamespaceArray 읽기",
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 320,
+    "y": 3560,
+    "wires": [
+      [
+        "dfbbde75c983b6c2"
+      ],
+      [],
+      []
+    ]
+  },
+  {
+    "id": "3c3b65a03cf3ef50",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "namespace 확인 (5초)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.5,
+    "topic": "ns=0;i=2255;datatype=StringArray",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 3560,
+    "wires": [
+      [
+        "1f42655918966bdd"
+      ]
+    ]
+  },
+  {
+    "id": "dfbbde75c983b6c2",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "namespace URI → index",
+    "func": "// ns=2를 가정하지 않고 표준 NamespaceArray(ns=0;i=2255)에서 찾는다.\nif (msg.payload === undefined) return null;\nconst code = msg.statusCode?.value ?? 0;\nif (code !== 0 || !Array.isArray(msg.payload)) return null;\nconst idx = msg.payload.indexOf('urn:ontrack:production-sim');\nif (idx < 1) {\n    flow.set('dasNs', undefined);\n    flow.set('dasHeartbeat', undefined);\n    node.status({fill:'red', shape:'ring', text:'생산 namespace 없음'});\n    return null;\n}\nif (flow.get('dasNs') !== idx) {\n    flow.set('dasHeartbeat', undefined);\n    flow.set('dasS1', {});\n    flow.set('dasPlc', undefined);\n}\nflow.set('dasNs', idx);\nnode.status({fill:'green', shape:'dot', text:'namespace index = '+idx});\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "flow.set('dasNs',undefined);flow.set('dasHeartbeat',undefined);flow.set('dasPlc',undefined);flow.set('dasS1',{});",
+    "finalize": "",
+    "libs": [],
+    "x": 600,
+    "y": 3560,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "40baff677bc38579",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "점검 값 변경 시만",
+    "func": "if (typeof msg.topic!=='string' || msg.payload===undefined) return null;\n// 상태 재전송마다 바뀌는 헤더는 변경 비교에서 제외한다. 사건은 각각 표시한다.\nconst p=msg.payload;\nif (!msg.topic.endsWith('/event')) {\n    let value=p;\n    if (p && typeof p==='object' && !Array.isArray(p)) {\n        value={...p};delete value.msg_id;delete value.ts;delete value.t;delete value.rev;\n    }\n    const previous=context.get('previous')||{};\n    const serialized=JSON.stringify(value);\n    if (previous[msg.topic]===serialized) return null;\n    previous[msg.topic]=serialized;context.set('previous',previous);\n}\nif (p && typeof p==='object' && !Array.isArray(p)) {\n    msg.payload=Object.entries(p).filter(([k])=>!['msg_id','ts'].includes(k))\n        .map(([k,v])=>k+'='+(v===null?'없음':typeof v==='object'?JSON.stringify(v):String(v))).join(' | ');\n}\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1050,
+    "y": 1630,
+    "wires": [
+      [
+        "250433b674f36f62"
+      ]
+    ]
+  },
+  {
+    "id": "250433b674f36f62",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "local_diagnostics (MQTT 발행 안 함)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 1360,
+    "y": 1630,
+    "wires": []
+  },
+  {
+    "id": "7cd6e2390b7a85fd",
+    "type": "mqtt in",
+    "z": "2a4d7c6c865192a5",
+    "name": "실물 S1-PLC1 읽기 전용",
+    "topic": "ontrack/v1/equip/S1-PLC1/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "ca0c6e894918a514",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 740,
+    "y": 1740,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ]
+    ]
+  },
+  {
+    "id": "ffb83929da433d14",
+    "type": "status",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 구독 연결 상태",
+    "scope": [
+      "7cd6e2390b7a85fd"
+    ],
+    "x": 740,
+    "y": 1800,
+    "wires": [
+      [
+        "135d30e03b9eade8"
+      ]
+    ]
+  },
+  {
+    "id": "135d30e03b9eade8",
+    "type": "change",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 연결 알림",
+    "rules": [
+      {
+        "t": "set",
+        "p": "dasPlcStatus",
+        "pt": "msg",
+        "to": "true",
+        "tot": "bool"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 1020,
+    "y": 1800,
+    "wires": [
+      [
+        "82d459557f98fbd8"
+      ]
+    ]
+  },
+  {
+    "id": "3eb7d652c7f5332d",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "사건 QoS1 발행 → PUBACK → 파일 커서",
+    "func": "// 일반 MQTT Out은 PUBACK을 다음 노드로 전달하지 않으므로, 사건만 mqtt.js 콜백을 사용한다.\nconst runtime=context.get('runtime');\nconst finish=()=>node.send([null,{dasBatchDone:true,dasBatchToken:msg.dasBatchToken}]);\nif (!runtime || runtime.closed || runtime.busy || !runtime.client.connected) {finish();return null;}\nruntime.busy=true;\nfunction uuid5(namespace,seq) {\n    const bytes=Buffer.from(namespace.replace(/-/g,''),'hex');\n    const digest=crypto.createHash('sha1').update(bytes).update(String(seq),'utf8').digest();\n    digest[6]=(digest[6]&15)|80;digest[8]=(digest[8]&63)|128;\n    const h=digest.subarray(0,16).toString('hex');\n    return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);\n}\nfunction validate(row) {\n    const b=row?.body;\n    if (!Number.isInteger(row?.seq)||row.seq<1 || typeof row.t!=='string' || !Number.isFinite(Date.parse(row.t)) || !/(?:Z|[+-]\\d{2}:\\d{2})$/.test(row.t) || !b || typeof b!=='object' || Array.isArray(b)) throw Error('사건 seq/t/body 오류');\n    const str=k=>typeof b[k]==='string';\n    const nullable=k=>b[k]===null||str(k);\n    let body;\n    if (row.topic==='vehicle/event') {\n        if (b.event_type==='BODY_REGISTERED' && ['body_no','spec','plan_id'].every(str) && ['CARGO','PASSENGER','WAV','CHASSIS'].includes(b.spec) && Number.isInteger(b.plan_seq)) {\n            body={event_type:b.event_type,body_no:b.body_no,spec:b.spec,plan_id:b.plan_id,plan_seq:b.plan_seq};\n        } else if (b.event_type==='STEP' && str('body_no') && ['M1','M2','M3','M4','M5','BF','S1','S2','S3','S4','Q1','Q2','Q3','OUT'].includes(b.step_id) && ['ARRIVE','START','END'].includes(b.phase) && [null,'OK','NG'].includes(b.result) && nullable('ng_code')) {\n            body={event_type:b.event_type,body_no:b.body_no,step_id:b.step_id,phase:b.phase,result:b.result,ng_code:b.ng_code};\n        }\n    } else {\n        const m=String(row.topic).match(/^equip\\/((?:IN|M[1-5]|BF|S[1-4]|Q[1-3])-EQ[12])\\/event$/);\n        const ids=['IN-EQ1','M1-EQ1','M2-EQ1','M3-EQ1','M3-EQ2','M4-EQ1','M5-EQ1','BF-EQ1','S1-EQ1','S1-EQ2','S2-EQ1','S2-EQ2','S3-EQ1','S3-EQ2','S4-EQ1','S4-EQ2','Q1-EQ1','Q2-EQ1','Q3-EQ1'];\n        if (!m || b.equip_id!==m[1] || !ids.includes(b.equip_id)) throw Error('사건 토픽/설비 ID 오류');\n        const common={equip_id:b.equip_id,event_type:b.event_type};\n        if (b.event_type==='JUDGMENT' && str('body_no') && ['OK','NG'].includes(b.result) && nullable('ng_code')) body={...common,body_no:b.body_no,result:b.result,ng_code:b.ng_code};\n        if (b.event_type==='FAULT' && str('alarm_code')) body={...common,alarm_code:b.alarm_code};\n        if (b.event_type==='RECOVER' && b.alarm_code===null) body={...common,alarm_code:null};\n        if (b.event_type==='KIT_CONSUMED' && str('body_no') && /^KIT-S[1-3]$/.test(b.kit_code) && Number.isInteger(b.stock)) body={...common,body_no:b.body_no,kit_code:b.kit_code,stock:b.stock};\n        if (b.event_type==='KIT_SUPPLIED' && /^KIT-S[1-3]$/.test(b.kit_code) && Number.isInteger(b.stock) && Number.isInteger(b.qty) && b.qty>0) body={...common,kit_code:b.kit_code,qty:b.qty,stock:b.stock};\n    }\n    if (!body) throw Error('사건 필수 필드 오류: '+row.topic);\n    return {...row,body};\n}\ntry {\n    const batch=msg.payload;\n    if (!batch || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batch.runId) || !Number.isInteger(batch.lastSeq) || batch.lastSeq<0 || !Array.isArray(batch.rows)) throw Error('사건 묶음 형식 오류');\n    const rows=batch.rows.map(validate);\n    for(let i=1;i<rows.length;i++) if(rows[i].seq!==rows[i-1].seq+1) throw Error('Buffer 순번 중복/역전/중간 누락');\n    const old=context.get('cursor','file');\n    let last=old?.runId===batch.runId?old.lastSeq:0;\n    if (!Number.isInteger(last)||last<0||last>batch.lastSeq) throw Error('저장 커서와 LastSeq 불일치');\n    const pending=rows.filter(r=>r.seq>last&&r.seq<=batch.lastSeq);\n    if (batch.lastSeq>last && (!pending.length || pending[pending.length-1].seq!==batch.lastSeq)) throw Error('watermark까지 사건이 없음: 다시 읽음');\n    if (pending.length && pending[0].seq>last+1) node.warn('EVENT GAP: '+(last+1)+'~'+(pending[0].seq-1)+' 누락. 남은 Buffer부터 이어 보냄');\n    for(const row of pending) {\n        if (runtime.closed) break;\n        const topic='ontrack/v1/'+row.topic;\n        const ts=new Date(Date.parse(row.t)+9*3600000).toISOString().replace('Z','+09:00');\n        const payload={msg_id:uuid5(batch.runId,row.seq),ts,...row.body};\n        await new Promise((resolve,reject)=>runtime.client.publish(topic,JSON.stringify(payload),{qos:1,retain:false},err=>err?reject(err):resolve()));\n        if (runtime.closed) break;\n        context.set('cursor',{runId:batch.runId,lastSeq:row.seq},'file');\n        node.send([{topic,payload,qos:1,retain:false,dasAck:true},null]);\n        last=row.seq;\n    }\n    node.status({fill:'green',shape:'dot',text:'PUBACK seq '+last});\n} catch(err) {\n    node.warn('사건 발행 보류: '+err.message);\n    node.send([{topic:'das-local/events-error',payload:err.message},null]);\n} finally {\n    runtime.busy=false;\n    if (!runtime.closed) finish();\n}\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "// Function 외부 모듈: crypto(내장), mqtt@5.15.2. 새 커스텀 노드는 쓰지 않는다.\ntry {\n    // Node-RED는 없는 저장소 이름도 기본 저장소로 조용히 대체하므로 get만으로 검사할 수 없다.\n    const probe=crypto.randomUUID();\n    context.set('__das_file_probe',probe,'file');\n    const fallback=context.get('__das_file_probe');\n    context.set('__das_file_probe',undefined,'file');\n    if(fallback===probe) throw Error('file 저장소가 기본 memory와 구분되지 않음');\n    context.get('cursor','file');\n    const host=env.get('DAS_MQTT_HOST')||'127.0.0.1';\n    const port=Number(env.get('DAS_MQTT_PORT')||1884);\n    const client=mqtt.connect('mqtt://'+host+':'+port,{\n        clientId:'das-events-'+crypto.randomBytes(5).toString('hex'),\n        protocolVersion:4,clean:true,keepalive:30,reconnectPeriod:1000,connectTimeout:4000\n    });\n    const runtime={client,busy:false,closed:false};context.set('runtime',runtime);\n    client.on('error',err=>node.status({fill:'red',shape:'ring',text:err.message}));\n    client.on('connect',()=>node.status({fill:'green',shape:'dot',text:'사건 MQTT 연결'}));\n    client.on('offline',()=>node.status({fill:'yellow',shape:'ring',text:'사건 MQTT 재접속 대기'}));\n} catch(err) {\n    node.error('사건 발행 시작 실패. settings.js의 file 컨텍스트를 확인: '+err.message);\n}\n",
+    "finalize": "const runtime=context.get('runtime');\nif (runtime) {\n    runtime.closed=true;\n    runtime.client.end(true);\n    context.set('runtime',undefined);\n}\n",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "mqtt",
+        "module": "mqtt"
+      }
+    ],
+    "x": 1130,
+    "y": 2940,
+    "wires": [
+      [
+        "167e0db1eb0922e3",
+        "8f4e562c0cc40945"
+      ],
+      [
+        "895590085f96e943"
+      ]
+    ]
+  },
+  {
+    "id": "0e7a5028e05901d4",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "mqtt_raw_debug",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 1300,
+    "y": 1550,
+    "wires": []
+  },
+  {
+    "id": "6824e60c0d099d44",
+    "type": "comment",
+    "z": "2a4d7c6c865192a5",
+    "name": "먼저 IMPORT.md 설정 → 기존 시험 Flow 끄기 → 이 탭 활성화",
+    "info": "실물 PLC/INV 수집부는 포함하지 않는다. 기존 PM 하드웨어 Flow가 원천 토픽을 발행한다. 시뮬레이터에는 실물 상태를 되먹임하지 않는다. 사건 Function의 mqtt 모듈은 PUBACK 확인을 위해 필요하다.",
+    "x": 1080,
+    "y": 1100,
+    "wires": []
+  },
+  {
+    "id": "31cfa714082c94c5",
+    "type": "modbus-read",
+    "z": "2a4d7c6c865192a5",
+    "name": "인버터 40005~40010 읽기",
+    "topic": "",
+    "showStatusActivities": false,
+    "logIOActivities": false,
+    "showErrors": false,
+    "showWarnings": true,
+    "unitid": "1",
+    "dataType": "HoldingRegister",
+    "adr": "4",
+    "quantity": "6",
+    "rate": "1",
+    "rateUnit": "s",
+    "delayOnStart": false,
+    "enableDeformedMessages": false,
+    "startDelayTime": "",
+    "server": "3a7713450401ad02",
+    "useIOFile": false,
+    "ioFile": "",
+    "useIOForPayload": false,
+    "emptyMsgOnFail": false,
+    "x": 1760,
+    "y": 460,
+    "wires": [
+      [
+        "a3f67104998d1903"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "a2f288545f446716",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "설정 주파수 50 Hz",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 1740,
+    "y": 820,
+    "wires": [
+      [
+        "524386b18148c23d"
+      ]
+    ]
+  },
+  {
+    "id": "524386b18148c23d",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "function 1",
+    "func": "msg.payload = [5000];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1910,
+    "y": 820,
+    "wires": [
+      [
+        "59e9334efcf64c18"
+      ]
+    ]
+  },
+  {
+    "id": "f315a522721cebb0",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "debug 2",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 2290,
+    "y": 820,
+    "wires": []
+  },
+  {
+    "id": "039229b77a893176",
+    "type": "modbus-write",
+    "z": "2a4d7c6c865192a5",
+    "name": "설정 주파수 쓰기 (0 Hz)",
+    "showStatusActivities": false,
+    "showErrors": false,
+    "showWarnings": true,
+    "unitid": "1",
+    "dataType": "MHoldingRegisters",
+    "adr": "4",
+    "quantity": "1",
+    "server": "3a7713450401ad02",
+    "emptyMsgOnFail": false,
+    "keepMsgProperties": false,
+    "delayOnStart": false,
+    "startDelayTime": "",
+    "x": 2090,
+    "y": 880,
+    "wires": [
+      [
+        "b81d24ab55f6b815"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "c88fb14530e878c9",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "설정 주파수 0 Hz",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 1740,
+    "y": 880,
+    "wires": [
+      [
+        "e810275fb44ae424"
+      ]
+    ]
+  },
+  {
+    "id": "e810275fb44ae424",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "function 2",
+    "func": "msg.payload = [0];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1910,
+    "y": 880,
+    "wires": [
+      [
+        "039229b77a893176"
+      ]
+    ]
+  },
+  {
+    "id": "b81d24ab55f6b815",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "debug 3",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 2290,
+    "y": 880,
+    "wires": []
+  },
+  {
+    "id": "d081ea556691063e",
+    "type": "modbus-write",
+    "z": "2a4d7c6c865192a5",
+    "name": "운전 지령 쓰기 (정지)",
+    "showStatusActivities": false,
+    "showErrors": false,
+    "showWarnings": true,
+    "unitid": "1",
+    "dataType": "MHoldingRegisters",
+    "adr": "5",
+    "quantity": "1",
+    "server": "3a7713450401ad02",
+    "emptyMsgOnFail": false,
+    "keepMsgProperties": false,
+    "delayOnStart": false,
+    "startDelayTime": "",
+    "x": 2090,
+    "y": 960,
+    "wires": [
+      [
+        "75959873b01fc7c9"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "87c5077d7bd1f6dd",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "검사 컨베이어 정지",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 1740,
+    "y": 960,
+    "wires": [
+      [
+        "aefb636bcd585a39"
+      ]
+    ]
+  },
+  {
+    "id": "aefb636bcd585a39",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "function 3",
+    "func": "msg.payload = [5057];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1910,
+    "y": 960,
+    "wires": [
+      [
+        "d081ea556691063e"
+      ]
+    ]
+  },
+  {
+    "id": "75959873b01fc7c9",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "debug 4",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 2290,
+    "y": 960,
+    "wires": []
+  },
+  {
+    "id": "caf2b2192d3ed9ac",
+    "type": "modbus-write",
+    "z": "2a4d7c6c865192a5",
+    "name": "운전 지령 쓰기 (운전)",
+    "showStatusActivities": false,
+    "showErrors": false,
+    "showWarnings": true,
+    "unitid": "1",
+    "dataType": "MHoldingRegisters",
+    "adr": "5",
+    "quantity": "1",
+    "server": "3a7713450401ad02",
+    "emptyMsgOnFail": false,
+    "keepMsgProperties": false,
+    "delayOnStart": false,
+    "startDelayTime": "",
+    "x": 2090,
+    "y": 1020,
+    "wires": [
+      [
+        "93d1688ad71d4dba"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "6bbf1f5b44ab9841",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "검사 컨베이어 운전",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 1740,
+    "y": 1020,
+    "wires": [
+      [
+        "e8c236994346feda"
+      ]
+    ]
+  },
+  {
+    "id": "e8c236994346feda",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "function 4",
+    "func": "msg.payload = [5058];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1910,
+    "y": 1020,
+    "wires": [
+      [
+        "caf2b2192d3ed9ac"
+      ]
+    ]
+  },
+  {
+    "id": "93d1688ad71d4dba",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "name": "debug 5",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 2290,
+    "y": 1020,
+    "wires": []
+  },
+  {
+    "id": "59e9334efcf64c18",
+    "type": "modbus-write",
+    "z": "2a4d7c6c865192a5",
+    "name": "설정 주파수 쓰기 (50 Hz)",
+    "showStatusActivities": false,
+    "showErrors": false,
+    "showWarnings": true,
+    "unitid": "1",
+    "dataType": "MHoldingRegisters",
+    "adr": "4",
+    "quantity": "1",
+    "server": "3a7713450401ad02",
+    "emptyMsgOnFail": false,
+    "keepMsgProperties": false,
+    "delayOnStart": false,
+    "startDelayTime": "",
+    "x": 2090,
+    "y": 820,
+    "wires": [
+      [
+        "f315a522721cebb0"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "332771a665cea143",
+    "type": "Ind MC Read",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC D200 heartbeat 읽기",
+    "topic": "",
+    "connection": "d8df4376af7e8e14",
+    "address": "D200",
+    "addressType": "str",
+    "outputFormat": 0,
+    "errorHandling": "throw",
+    "outputs": 1,
+    "x": 1980,
+    "y": 200,
+    "wires": [
+      [
+        "5d11199fdc74a7db"
+      ]
+    ]
+  },
+  {
+    "id": "4265b61e8196e420",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 읽기 (1초)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 1760,
+    "y": 200,
+    "wires": [
+      [
+        "332771a665cea143"
+      ]
+    ]
+  },
+  {
+    "id": "5d11199fdc74a7db",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC D200 검증 → 상태 읽기",
+    "func": "// 같은 주기의 D200 읽기가 성공한 뒤에만 D3000,3을 읽는다.\nconst p=msg.payload;\nconst values=p && typeof p==='object' && !Array.isArray(p)?Object.values(p):null;\nconst raw=Array.isArray(p)?p.length===1?p[0]:undefined:values?values.length===1?values[0]:undefined:p;\nif(!Number.isInteger(raw)||raw<-32768||raw>65535){flow.set('dasHardwarePLC',undefined);flow.set('dasPlc',undefined);return null;}\n// MC 노드는 기본 INT16으로 반환한다. 동일 WORD의 unsigned 표현으로 정규화한다.\nconst value=raw&0xffff;\nconst now=Date.now(),last=flow.get('dasHardwarePLC');\nconst same=last?.d200===value?(last.same+1):0;\nconst hb={d200:value,same,receivedAt:now,changedAt:last?.d200===value?last.changedAt:now};\nflow.set('dasHardwarePLC',hb);\nif(same>=3 || now-hb.changedAt>=3000){flow.set('dasPlc',undefined);node.status({fill:'yellow',shape:'ring',text:'D200 고정 → PLC 발행 중단'});return null;}\nnode.status({fill:'green',shape:'dot',text:'D200 '+value});\nreturn {payload:Date.now(),dasPlcHeartbeatAt:now};\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "flow.set('dasHardwarePLC',undefined);",
+    "finalize": "",
+    "libs": [],
+    "x": 2290,
+    "y": 200,
+    "wires": [
+      [
+        "5d8655c2904828d5"
+      ]
+    ]
+  },
+  {
+    "id": "a3f67104998d1903",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "인버터 → 정식 status/data",
+    "func": "// PM의 기존 40005~40010 매핑을 보존. r[4] 출력전류 주소·스케일은 실물에서 추가 확인.\nconst r=msg.payload;\nif(!Array.isArray(r)||r.length!==6||!r.every(v=>Number.isInteger(v)&&v>=0&&v<=65535))return null;\nconst ts=new Date(Date.now()+9*3600000).toISOString().replace('Z','+09:00');\nconst outputHz=r[5]/100,state=outputHz>0?'RUN':'STOP';\nconst make=(kind,payload,retain)=>({topic:'ontrack/v1/equip/Q-CV1/'+kind,qos:1,retain,payload:{msg_id:crypto.randomUUID(),ts,equip_id:'Q-CV1',...payload}});\nreturn [[make('status',{state,current_body_no:null,alarm_code:null,source:'MODBUS_TCP'},true),\n    make('data',{values:{set_hz:r[0]/100,output_hz:outputHz,run_cmd:r[1],output_a:r[4]/10,run:state==='RUN'}},false)]];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      }
+    ],
+    "x": 2190,
+    "y": 460,
+    "wires": [
+      [
+        "b2c3179aefcb9d62",
+        "167e0db1eb0922e3",
+        "8f4e562c0cc40945"
+      ]
+    ]
+  },
+  {
+    "id": "5d8655c2904828d5",
+    "type": "Ind MC Read",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC D3000~D3002 상태 읽기",
+    "topic": "",
+    "connection": "d8df4376af7e8e14",
+    "address": "D3000,3",
+    "addressType": "str",
+    "outputFormat": "1",
+    "errorHandling": "throw",
+    "outputs": 1,
+    "x": 1990,
+    "y": 280,
+    "wires": [
+      [
+        "6122e17fd5ce5d71"
+      ]
+    ]
+  },
+  {
+    "id": "6122e17fd5ce5d71",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC → 정식 status/data",
+    "func": "const raw=msg.payload,hb=flow.get('dasHardwarePLC'),now=Date.now();\nif(!hb || hb.same>=3 || now-hb.receivedAt>=2000 || now-hb.changedAt>=3000)return null;\nif(!Array.isArray(raw)||raw.length!==3||!raw.every(v=>Number.isInteger(v)&&v>=-32768&&v<=65535)){flow.set('dasPlc',undefined);return null;}\nconst d=raw.map(v=>v&0xffff);\nconst state=['STOP','IDLE','RUN','FAULT'][d[0]];if(!state){flow.set('dasPlc',undefined);return null;}\nconst ts=new Date(now+9*3600000).toISOString().replace('Z','+09:00');\nconst make=(kind,payload,retain)=>({topic:'ontrack/v1/equip/S1-PLC1/'+kind,qos:1,retain,payload:{msg_id:crypto.randomUUID(),ts,equip_id:'S1-PLC1',...payload}});\nreturn [[make('status',{state,current_body_no:null,alarm_code:d[1]?String(d[1]):null,source:'MC_3E'},true),\n    make('data',{values:{d200:hb.d200,count:d[2]}},false)]];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      }
+    ],
+    "x": 2260,
+    "y": 280,
+    "wires": [
+      [
+        "b2c3179aefcb9d62",
+        "167e0db1eb0922e3",
+        "8f4e562c0cc40945"
+      ]
+    ]
+  },
+  {
+    "id": "3a7713450401ad02",
+    "type": "modbus-client",
+    "name": "실물 인버터 Modbus TCP (PM 주소)",
+    "clienttype": "tcp",
+    "bufferCommands": true,
+    "stateLogEnabled": false,
+    "queueLogEnabled": false,
+    "failureLogEnabled": true,
+    "tcpHost": "192.168.0.100",
+    "tcpPort": 502,
+    "tcpType": "DEFAULT",
+    "serialPort": "/dev/ttyUSB",
+    "serialType": "RTU-BUFFERD",
+    "serialBaudrate": 9600,
+    "serialDatabits": 8,
+    "serialStopbits": 1,
+    "serialParity": "none",
+    "serialConnectionDelay": 100,
+    "serialAsciiResponseStartDelimiter": "0x3A",
+    "unit_id": 1,
+    "commandDelay": 1,
+    "clientTimeout": 1000,
+    "reconnectOnTimeout": true,
+    "reconnectTimeout": 2000,
+    "parallelUnitIdsAllowed": true,
+    "showErrors": false,
+    "showWarnings": true,
+    "showLogs": true
+  },
+  {
+    "id": "d8df4376af7e8e14",
+    "type": "Ind MC Protocol Connection",
+    "name": "실물 PLC MC 3E (PM 주소)",
+    "host": "192.168.0.50",
+    "port": "8003",
+    "protocol": "TCP",
+    "frame": "3E",
+    "plcType": "Q",
+    "ascii": false,
+    "PLCStation": "",
+    "PCStation": "",
+    "PLCModuleNo": "",
+    "network": "",
+    "octalInputOutput": false,
+    "timeout": 1000,
+    "autoConnect": true
+  },
+  {
+    "id": "3a706bd7515fce33",
+    "type": "comment",
+    "z": "2a4d7c6c865192a5",
+    "name": "검사 컨베이어 수동 제어 — 버튼을 눌렀을 때만 쓰기",
+    "info": "PM 원본 레지스터/명령값 유지. 주파수 주소 4, 운전 지령 주소 5, slave/unit 1. 0 Hz는 STOP으로 수집하며 FAULT로 위장하지 않는다.",
+    "x": 1930,
+    "y": 760,
+    "wires": []
+  },
+  {
+    "id": "9820bca2e720ae9e",
+    "type": "catch",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 읽기 오류",
+    "scope": [
+      "332771a665cea143",
+      "5d8655c2904828d5"
+    ],
+    "uncaught": false,
+    "x": 1730,
+    "y": 520,
+    "wires": [
+      [
+        "3c1e08dad607d4d4"
+      ]
+    ]
+  },
+  {
+    "id": "3c1e08dad607d4d4",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 오류 → 원천 캐시 폐기",
+    "func": "flow.set('dasHardwarePLC',undefined);\nflow.set('dasPlc',undefined);\nnode.status({fill:'red',shape:'ring',text:'PLC 읽기 실패 → 발행 중단'});\nreturn {topic:'das-local/plc-read-error',payload:msg.error?.message||'PLC read failed'};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2020,
+    "y": 520,
+    "wires": [
+      [
+        "40baff677bc38579"
+      ]
+    ]
+  },
+  {
+    "id": "e7c05399fd8862f4",
+    "type": "catch",
+    "z": "2a4d7c6c865192a5",
+    "name": "인버터 읽기 오류",
+    "scope": [
+      "31cfa714082c94c5"
+    ],
+    "uncaught": false,
+    "x": 1730,
+    "y": 600,
+    "wires": [
+      [
+        "849a135b95d43c50"
+      ]
+    ]
+  },
+  {
+    "id": "849a135b95d43c50",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "name": "인버터 오류 → 점검 출력",
+    "func": "return {topic:'das-local/inverter-read-error',payload:msg.error?.message||'Modbus read failed'};",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2020,
+    "y": 600,
+    "wires": [
+      [
+        "40baff677bc38579"
+      ]
+    ]
+  },
+  {
+    "id": "e62fc63a5edfe450",
+    "type": "comment",
+    "z": "2a4d7c6c865192a5",
+    "name": "PM 실물 수집: D200 → D3000,3 / 인버터 40005~40010",
+    "info": "S1-PLC1/Q-CV1 원천 토픽은 여기에서만 발행. S1-EQ1/2 필드 합치기는 기존 MQTT 구독 경로에서 처리. 실제 PLC 상태를 시뮬레이터에 되먹임하지 않는다.",
+    "x": 1950,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "815377cff1dabdb8",
+    "type": "global-config",
+    "env": [],
+    "modules": {
+      "node-red-contrib-opcua": "0.2.355",
+      "node-red-contrib-modbus": "5.62.1",
+      "node-red-tienho-mcprotocol": "2.0.0"
+    }
+  },
+  {
+    "id": "plc-demo-group",
+    "type": "group",
+    "z": "2a4d7c6c865192a5",
+    "name": "PLC 수동 쓰기 (시연용·기본 차단)",
+    "style": {
+      "label": true,
+      "stroke": "#cc0000"
+    },
+    "nodes": [
+      "plc-demo-STOP",
+      "plc-demo-IDLE",
+      "plc-demo-RUN",
+      "plc-demo-FAULT",
+      "plc-demo-RESTORE",
+      "plc-demo-control",
+      "plc-demo-read",
+      "plc-demo-write",
+      "plc-demo-debug",
+      "plc-demo-help"
+    ],
+    "x": 54,
+    "y": 3799,
+    "w": 1112,
+    "h": 402
+  },
+  {
+    "id": "plc-demo-STOP",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC STOP",
+    "props": [
+      {
+        "p": "demoAction",
+        "v": "STOP",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 180,
+    "y": 3900,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-IDLE",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC IDLE",
+    "props": [
+      {
+        "p": "demoAction",
+        "v": "IDLE",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 180,
+    "y": 3960,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-RUN",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC RUN",
+    "props": [
+      {
+        "p": "demoAction",
+        "v": "RUN",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 180,
+    "y": 4020,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-FAULT",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC FAULT",
+    "props": [
+      {
+        "p": "demoAction",
+        "v": "FAULT",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 180,
+    "y": 4080,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-RESTORE",
+    "type": "inject",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC 원래 값으로 복원",
+    "props": [
+      {
+        "p": "demoAction",
+        "v": "RESTORE",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "x": 180,
+    "y": 4140,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-control",
+    "type": "function",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC 시연 — 원본 저장·쓰기·재조회",
+    "func": "// Outputs: dedicated read, dedicated write, local audit. Never publishes MQTT.\nconst KEY='dasPlcDemoOriginal', LOCK='dasPlcDemoPending';\nconst audit=(result,reason,extra={})=>({topic:'das-local/plc-manual',payload:{t:new Date().toISOString(),result,reason,...extra}});\nconst values={STOP:[0,0],IDLE:[1,0],RUN:[2,0],FAULT:[3,1]};\nlet pending=context.get(LOCK);\nfunction finish(result,reason,extra={}){\n if(pending){clearTimeout(pending.timer);context.set(LOCK,undefined);}\n node.status({fill:result==='VERIFIED'?'green':'red',shape:'dot',text:reason});\n return [null,null,audit(result,reason,{action:pending?.action,values:pending?.values,...extra})];\n}\nfunction read(stage){\n return [{demoToken:pending.token,demoStage:stage},null,null];\n}\nfunction write(){\n return [null,{demoToken:pending.token,demoStage:'write',demoAddress:'D3000,2',payload:pending.values},null];\n}\nfunction words(raw){\n if(!Array.isArray(raw)||raw.length!==3||!raw.every(v=>Number.isInteger(v)&&v>=-32768&&v<=65535))return null;\n const d=raw.map(v=>v&65535);return d[0]<=3?d:null;\n}\nif(!msg.demoStage){\n if(env.get('DAS_PLC_WRITE_ENABLED')!=='true')return [null,null,audit('REJECTED','manual write disabled')];\n const action=msg.demoAction;\n if(!Object.hasOwn(values,action)&&action!=='RESTORE')return [null,null,audit('REJECTED','unknown action')];\n if(pending)return [null,null,audit('REJECTED','another request is in progress')];\n let original;\n try{\n  // Node-RED silently falls back to default memory for an unknown store name.\n  const probe='plc-demo:'+Date.now();flow.set('dasPlcDemoFileProbe',probe,'file');\n  const fallback=flow.get('dasPlcDemoFileProbe');flow.set('dasPlcDemoFileProbe',undefined,'file');\n  if(fallback===probe)throw Error('file store falls back to default context');\n  original=flow.get(KEY,'file');\n }catch(e){return [null,null,audit('FAILED','file context unavailable: '+e.message)];}\n if(action==='RESTORE'&&!original)return [null,null,audit('REJECTED','no saved original')];\n if(original&&(!Array.isArray(original.values)||original.values.length!==2||!original.values.every(v=>Number.isInteger(v)&&v>=0&&v<=65535)||original.values[0]>3))return [null,null,audit('FAILED','invalid saved original')];\n const counter=(context.get('demoCounter')||0)+1;context.set('demoCounter',counter);\n pending={token:Date.now()+':'+counter,action,values:action==='RESTORE'?original.values:values[action]};\n const token=pending.token;\n pending.timer=setTimeout(()=>{\n  const active=context.get(LOCK);if(active?.token!==token)return;\n  context.set(LOCK,undefined);\n  node.send([null,null,audit('FAILED','timeout; write outcome may be unknown; backup retained',{action:active.action,values:active.values})]);\n },8000);\n context.set(LOCK,pending);\n return original?write():read('save');\n}\n// Late replies from a timed-out request cannot initiate further writes.\nif(!pending||pending.token!==msg.demoToken)return null;\nif(msg.error||msg.problem||msg.mcReadDetails?.errorMsg||msg.mcReadDetails?.isGood===false||msg.mcWriteDetails?.isGood===false){\n return finish('FAILED','MC request failed; backup retained',{error:String(msg.error?.message||msg.mcReadDetails?.errorMsg||'bad quality')});\n}\nif(msg.demoStage==='save'){\n const d=words(msg.payload);if(!d)return finish('FAILED','invalid initial read');\n try{flow.set(KEY,{values:d.slice(0,2),count:d[2],savedAt:new Date().toISOString()},'file');}\n catch(e){return finish('FAILED','cannot save original: '+e.message);}\n node.send([null,null,audit('SAVED','original saved',{values:d.slice(0,2)})]);\n return write();\n}\nif(msg.demoStage==='write'){\n if(msg.payload!==true)return finish('FAILED','write not acknowledged; backup retained');\n return read('verify');\n}\nif(msg.demoStage==='verify'){\n const d=words(msg.payload);\n if(!d||d[0]!==pending.values[0]||d[1]!==pending.values[1])return finish('FAILED','readback mismatch; backup retained',{readback:d});\n if(pending.action==='RESTORE'){\n  try{flow.set(KEY,undefined,'file');}catch(e){return finish('FAILED','restore verified but backup clear failed');}\n }\n return finish('VERIFIED',pending.action==='RESTORE'?'original restored':'test write verified',{readback:d});\n}\nreturn finish('FAILED','unknown response stage');\n",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 4020,
+    "wires": [
+      [
+        "plc-demo-read"
+      ],
+      [
+        "plc-demo-write"
+      ],
+      [
+        "plc-demo-debug"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-read",
+    "type": "Ind MC Read",
+    "z": "2a4d7c6c865192a5",
+    "name": "시연 전후 D3000~D3002 확인",
+    "topic": "",
+    "connection": "d8df4376af7e8e14",
+    "address": "D3000,3",
+    "addressType": "str",
+    "outputFormat": "1",
+    "errorHandling": "msg",
+    "outputs": 1,
+    "x": 910,
+    "y": 3940,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ],
+    "g": "plc-demo-group"
+  },
+  {
+    "id": "plc-demo-write",
+    "type": "Ind MC Write",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "시연 D3000/D3001 2워드 쓰기",
+    "connection": "d8df4376af7e8e14",
+    "address": "demoAddress",
+    "addressType": "msg",
+    "data": "payload",
+    "dataType": "msg",
+    "errorHandling": "msg",
+    "outputs": 1,
+    "x": 910,
+    "y": 4020,
+    "wires": [
+      [
+        "plc-demo-control"
+      ]
+    ]
+  },
+  {
+    "id": "plc-demo-debug",
+    "type": "debug",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "PLC_manual_write_result",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 930,
+    "y": 4120,
+    "wires": []
+  },
+  {
+    "id": "plc-demo-help",
+    "type": "comment",
+    "z": "2a4d7c6c865192a5",
+    "g": "plc-demo-group",
+    "name": "수동 전용 — 기본 차단, 담당자 입회·원복 필수",
+    "info": "DAS_PLC_WRITE_ENABLED=true에서만 동작. 실제 PLC 시험은 담당자 입회. D200/D3002 미변경. 최초 원본은 file context, 원복 재조회 성공 후 삭제. 자동 쓰기/재시도 없음.",
+    "x": 510,
+    "y": 3840,
+    "wires": []
+  }
+]

@@ -1,27 +1,20 @@
 # KIT_SUPPLY 완료 수신과 생산 재고 보충
 
-2026-11-18. 예림님 DM과 [FMS PR #86](https://github.com/sfaas3-team3/sfaas3-team3/pull/86)의 FmsMessages·Task·FmsMqttHandler 코드를 대조한 시뮬레이터 연동 명세다. FMS 코드는 수정하지 않는다. 공급 작업 생성·부품 AGV 배정·공급량 결정은 FMS 담당이다.
+2026-11-18. 메시지 필드·형식의 정본은 [interface.md §3.7 FMS task](interface.md#37-fms-task-fmstask)의 KIT_SUPPLY 계약이다([FMS PR #86](https://github.com/sfaas3-team3/sfaas3-team3/pull/86)에서 main 반영). 이 문서는 생산 시뮬레이터의 검증·재고 반영 동작을 설명한다. FMS 코드는 수정하지 않는다. 공급 작업 생성·부품 AGV 배정·공급량 결정은 FMS 담당이다.
 
 ## 실제 입력
 
 토픽 `ontrack/v1/fms/task`. 별도 개발용 설정 파일이나 활성화 옵션 없이 받는다.
 
-| 필드 | 수신 조건 |
-|---|---|
-| task_id | 비어 있지 않은 문자열. 멱등 키 |
-| type | KIT_SUPPLY |
-| status | COMPLETED일 때만 재고 반영 |
-| to_station | 기준정보의 부품 AGV 키트 하역 스테이션 |
-| kit_code | 해당 zone_id와 inventory_policy에 등록된 조합 |
-| qty | FMS가 보낸 양의 정수(1~2147483647). bool/문자열/소수 거절 |
-| body_no, plan_id, plan_seq, unit, leg | 이 작업에는 필요 없음. FMS는 차량·계획·leg를 null로 보낼 수 있음 |
-| revision, msg_id, ts 등 | 기존 task 공통 필드. 생산 보충 멱등 기준은 task_id/status |
+필드표·task_id 형식·계획 필드 null·ST-KT→ST-S*-S 매핑은 [공식 계약 §3.7](interface.md#37-fms-task-fmstask)을 따른다. 별도 계약을 중복 정의하지 않는다.
+
+생산 수신에서는 type=KIT_SUPPLY와 status=COMPLETED, 비어 있지 않은 task_id, 하역 스테이션과 셀·키트 조합을 검증한다. qty는 양의 Int32 정수(1~2147483647)만 허용하며 bool/문자열/소수는 거절한다. 멱등 키는 task_id/status다. 차량·계획 필드는 재고 보충의 입력으로 사용하지 않는다.
 
 ```json
 {"msg_id":"kit-supply-1","ts":"2026-11-18T18:30:00+09:00","task_id":"SUP-S2-KIT-S2-1794994200000","type":"KIT_SUPPLY","status":"COMPLETED","from_station":"ST-KT","to_station":"ST-S2-S","kit_code":"KIT-S2","qty":5,"body_no":null,"plan_id":null,"plan_seq":null,"unit":null,"leg":null,"agv_id":"AGV-P01","revision":7}
 ```
 
-FMS는 supply_qty를 기준정보에서 정해 qty로 보낸다. 생산 시뮬레이터는 qty가 없을 때 supply_qty나 임의 수량으로 대체하지 않는다. 실제 메시지 수량만 사용한다. 공식 interface.md §3.7에 KIT 전용 필드를 옮기는 작업은 FMS 담당과 조율한다.
+FMS는 supply_qty를 기준정보에서 정해 qty로 보낸다. 생산 시뮬레이터는 qty가 없을 때 supply_qty나 임의 수량으로 대체하지 않는다. 실제 메시지 수량만 사용한다. KIT 전용 필드는 공식 interface.md §3.7에 이미 반영돼 있다.
 
 ## 셀·스테이션 매핑
 

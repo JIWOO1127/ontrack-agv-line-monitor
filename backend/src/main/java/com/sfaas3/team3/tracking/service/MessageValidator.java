@@ -156,6 +156,14 @@ class MessageValidator {
                 atLeast("eta_s", m.etaS(), 0);
                 atLeast("plan_seq", m.planSeq(), 1);
                 atLeast("leg", m.leg(), 1);
+                if ("KIT_SUPPLY".equals(m.type())) {
+                    require("kit_code", m.kitCode());
+                    require("qty", m.qty());
+                }
+                if (m.kitCode() != null) {
+                    known("kit_code", m.kitCode(), masterData.kitCodes());
+                }
+                atLeast("qty", m.qty(), 1);
                 yield parseTs(m.ts());
             }
             case FmsAssignmentMessage m -> {

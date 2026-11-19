@@ -2,6 +2,7 @@
 // 관제 화면: 전체 화면 3D + 그 위에 뜨는 서랍·카드 층(ControlOverlay).
 // 들어오면 기준정보 → REST 처음 값 → 실시간 연결(plant.start), 나가면 연결을 끊는다(plant.stop).
 // 기준정보가 틀리면 빈 바닥 + "기준정보를 확인해 주세요" (관리자에게는 틀린 곳을 더 보여 줌).
+// 기준정보가 비었으면(서버 버전 0) 오류가 아니라 "올려 주세요" 안내. 올리면 알림을 받아 새로고침 없이 공장이 나타난다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import FactoryScene from '@/components/scene/FactoryScene.vue'
 import ControlOverlay from '@/components/control/ControlOverlay.vue'
@@ -53,6 +54,13 @@ onUnmounted(() => plant.stop())
       </template>
       <p v-else class="notice-text">3D 배치를 그릴 수 없습니다. 관리자에게 알려 주세요.</p>
     </section>
+    <section v-else-if="plant.masterEmpty" class="notice notice-empty" role="status">
+      <h2 class="notice-title">기준정보가 없습니다</h2>
+      <p v-if="session.isAdmin" class="notice-text">기준정보를 올려 주세요(관리 → 기준정보).</p>
+      <p v-else class="notice-text">
+        기준정보가 올라오면 공장이 나타납니다. 관리자에게 알려 주세요.
+      </p>
+    </section>
     <p v-else-if="plant.loading && !plant.layout" class="loading">기준정보를 불러오는 중입니다</p>
     <p v-if="startError" class="notice notice-small" role="alert">{{ startError }}</p>
   </div>
@@ -84,6 +92,9 @@ onUnmounted(() => plant.stop())
   border-left: 3px solid var(--warning);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+}
+.notice-empty {
+  border-left-color: var(--line-strong);
 }
 .notice-small {
   top: auto;

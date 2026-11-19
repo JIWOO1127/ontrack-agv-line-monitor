@@ -8,6 +8,7 @@ import { usePlantStore } from '@/stores/plant'
 import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
 import { hms } from '@/components/control/format'
 import { agvFeed, ageText, equipFeed } from '@/domain/feedStatus'
+import { FAKE_START_OPTIONS, getFakeStart, setFakeStart } from '@/api/fake/runtime'
 
 const session = useSessionStore()
 const plant = usePlantStore()
@@ -15,6 +16,18 @@ const route = useRoute()
 const router = useRouter()
 
 const isFake = apiMode() !== 'server'
+// 가짜 모드 시작 시각 (T3-67): 고르면 새로 고쳐서 그 시각부터 미리 돌린 상태로 다시 시작한다
+const fakeStart = getFakeStart()
+const fakeMenu = ref(false)
+const fakeStartLabel = computed(
+  () => FAKE_START_OPTIONS.find((o) => o.id === fakeStart)?.label ?? '',
+)
+function chooseFakeStart(id) {
+  fakeMenu.value = false
+  if (id === fakeStart) return
+  setFakeStart(id)
+  window.location.reload()
+}
 // 기준정보에 공장 이름 칸이 없어 목업 문구를 둔다 (빌드 때 VITE_SITE_NAME으로 바꿀 수 있음)
 const SITE_NAME = import.meta.env.VITE_SITE_NAME || 'EVO East 의장 · PV5'
 
@@ -125,6 +138,9 @@ async function onLogout() {
         <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history"
           >이력</RouterLink
         >
+        <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report"
+          >보고서</RouterLink
+        >
         <RouterLink
           v-if="session.can('admin')"
           to="/admin"
@@ -151,12 +167,33 @@ async function onLogout() {
     </div>
 
     <div class="hdr-right">
-      <span
-        v-if="isFake"
-        class="badge"
-        title="서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)"
-        >가짜 데이터</span
-      >
+      <div v-if="isFake" class="fake">
+        <button
+          type="button"
+          class="badge"
+          :aria-expanded="fakeMenu"
+          :title="`서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake) · ${fakeStartLabel}`"
+          data-test="fake-badge"
+          @click="fakeMenu = !fakeMenu"
+        >
+          가짜 데이터<template v-if="fakeStart !== '5m'"> · {{ fakeStartLabel }}</template> ▾
+        </button>
+        <div v-if="fakeMenu" class="fake-menu" role="menu" data-test="fake-menu">
+          <p class="fake-hint">시작 시각을 고르면 그때부터 지금까지 미리 돌려 다시 시작합니다</p>
+          <button
+            v-for="o in FAKE_START_OPTIONS"
+            :key="o.id"
+            type="button"
+            role="menuitemradio"
+            :aria-checked="o.id === fakeStart"
+            :class="{ on: o.id === fakeStart }"
+            :data-test="`fake-start-${o.id}`"
+            @click="chooseFakeStart(o.id)"
+          >
+            {{ o.label }}
+          </button>
+        </div>
+      </div>
       <span v-if="live && line.state" class="item line" :class="lineCls" data-test="line">
         라인 <b>{{ LINE_TEXT[line.state] }}</b>
         <template v-if="line.bfCapacity != null">
@@ -306,6 +343,53 @@ async function onLogout() {
   gap: 6px;
   color: var(--text-2);
   white-space: nowrap;
+}
+.fake {
+  position: relative;
+}
+.fake-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+}
+.fake-hint {
+  margin: 2px 6px 6px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.fake-menu button {
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.fake-menu button:hover {
+  background: var(--surface-2);
+}
+.fake-menu button.on {
+  font-weight: 600;
+}
+.fake-menu button.on::before {
+  content: '✓ ';
+}
+button.badge {
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
 }
 .badge {
   padding: 2px 8px;

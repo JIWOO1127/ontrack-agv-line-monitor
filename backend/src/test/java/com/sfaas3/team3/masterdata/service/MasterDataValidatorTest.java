@@ -116,7 +116,7 @@ class MasterDataValidatorTest {
         assertThat(errors()).anySatisfy(e -> {
             assertThat(e.file()).isEqualTo("edges.json");
             assertThat(e.row()).isEqualTo(1);
-            assertThat(e.key()).isEqualTo("D_WH|N_WH");
+            assertThat(e.key()).isEqualTo("D_P2|N_P2");
             assertThat(e.field()).isEqualTo("length_m");
             assertThat(e.reason()).contains("숫자");
         });
@@ -186,7 +186,7 @@ class MasterDataValidatorTest {
 
         assertThat(errors()).anySatisfy(e -> {
             assertThat(e.file()).isEqualTo("edges.json");
-            assertThat(e.key()).isEqualTo("D_WH|N_WH");
+            assertThat(e.key()).isEqualTo("D_P2|N_P2");
             assertThat(e.reason()).contains("겹친다");
         });
     }

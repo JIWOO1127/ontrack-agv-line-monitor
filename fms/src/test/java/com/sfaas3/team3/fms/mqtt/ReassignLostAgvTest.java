@@ -51,7 +51,7 @@ class ReassignLostAgvTest {
             ns.append(ns.length() == 0 ? "" : ",").append("{\"nodeId\":\"").append(r).append("\"}");
         }
         return "{\"orderId\":\"" + orderId + "\",\"lastNodeId\":\"" + node + "\",\"driving\":" + driving
-                + ",\"loads\":" + (loaded ? "[{\"loadId\":\"L1\"}]" : "[]")
+                + ",\"loads\":" + (loaded ? "[{\"loadId\":\"V1\"}]" : "[]")
                 + ",\"batteryState\":{\"batteryCharge\":80.0},\"errors\":[]"
                 + ",\"nodeStates\":[" + ns + "],\"edgeStates\":" + (remaining.isEmpty() ? "[]" : "[{}]")
                 + ",\"actionStates\":[" + actions + "]}";
@@ -233,9 +233,15 @@ class ReassignLostAgvTest {
         String text = java.nio.file.Files.readString(settings, java.nio.charset.StandardCharsets.UTF_8);
         String marker = "\"item\": \"통신 끊김 판정 시간\"";
         assertTrue(text.contains(marker));
-        java.nio.file.Files.writeString(settings, text.replace(marker,
-                "\"item\": \"재배정 대기 시간\", \"value\": 7, \"unit\": \"초\"},\n    {" + marker),
-                java.nio.charset.StandardCharsets.UTF_8);
+        String row = "\"item\": \"재배정 대기 시간\"";
+        String changed;
+        if (text.contains(row)) { // #81 이후: 이미 있는 행의 값만 7 로 바꾼다(행을 더하면 로더가 나중 값을 읽는다)
+            changed = text.replaceFirst("(" + java.util.regex.Pattern.quote(row) + ",\\s*\"value\":\\s*)\\d+", "$1" + "7");
+            assertTrue(!text.equals(changed));
+        } else { // 과거 형태: 행이 없으면 끼워 넣는다
+            changed = text.replace(marker, row + ", \"value\": 7, \"unit\": \"초\"},\n    {" + marker);
+        }
+        java.nio.file.Files.writeString(settings, changed, java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(Duration.ofSeconds(7),
                 com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader.load(dir).settings().reassignWait());
     }

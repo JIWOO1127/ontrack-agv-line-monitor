@@ -9,7 +9,7 @@ from enum import Enum
 from common.masterdata import MasterData
 from agv.order import OrderPlan, uint32
 
-LOAD_MARK = "적재"  # station_type 에 이 글자가 있는 노드에서 싣는다(예: 차체 적재, 하역·적재)
+LOAD_MARK = "적재"  # legacy 경로에서 적재 후보 station_type(차체 적재, 하역·적재, 키트 적재)
 
 
 class Phase(Enum):
@@ -263,9 +263,14 @@ class AgvVehicle:
         if self.battery <= 0:  # 가던 중 배터리가 바닥나면 선다
             self.speed = 0.0
             return 0.0
+        was_stopped = self.speed == 0.0
         self.speed = v
         na, nb = self.master.nodes[a], self.master.nodes[b]
         self.theta = math.atan2(nb.y - na.y, nb.x - na.x)
+        if was_stopped and not self.explicit_handling:
+            # legacy 위치 추정에서도 다음 노드 도착 전에 출발 State를 보존한다.
+            self.dirty = True
+            self.action_changed()
         need = (length - self.progress) / v
         if dt < need:
             self.progress += v * dt
@@ -319,6 +324,7 @@ class AgvVehicle:
             self.phase = Phase.DONE  # order 끝. orderId 는 그대로 둔다
             self.speed = 0.0
         self.dwell_kind = None
+        self.action_changed()  # legacy 적재/하역 완료도 큰 tick에서 중간 State를 보존한다.
         return dt - use
 
     def _arrived(self):
@@ -369,10 +375,21 @@ class AgvVehicle:
         self.dwell_left = self.dwell_sec
         self.speed = 0.0
         self.dirty = True
+        if not self.explicit_handling:
+            self.action_changed()  # 도착·정지 상태를 같은 tick의 취급 완료보다 먼저 보존한다.
 
     def _is_load_node(self, node_id):
-        s = self.master.station_of_node(node_id)
-        return s is not None and LOAD_MARK in s.station_type
+        # Legacy FMS path = current position -> pickup -> final drop.
+        # A previous drop cell is also '하역·적재'; it must not steal the new pickup.
+        destination = self.master.station_of_node(self.path[-1]) if self.path else None
+        if destination is None or "하역" not in destination.station_type:
+            return False  # Empty reposition/charging orders do not imply a pickup.
+        for index in range(len(self.path)-2, -1, -1):
+            station = self.master.station_of_node(self.path[index])
+            if (station is not None and station.agv_kind == self.spec.agv_kind
+                    and LOAD_MARK in station.station_type):
+                return self.idx == index and node_id == station.node_id
+        return False
 
     # ---- 보고용 ----
     @property

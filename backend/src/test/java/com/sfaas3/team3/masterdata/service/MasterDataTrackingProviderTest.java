@@ -40,6 +40,7 @@ class MasterDataTrackingProviderTest {
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
         assertThat(loaded.equipZones()).isEqualTo(expected.equipZones());   // 설비 → zone_id 23대 (T3-64)
         assertThat(loaded.kitPolicies()).isEqualTo(expected.kitPolicies()); // 재고 기준 6행, 시트 순서 (T3-64)
+        assertThat(loaded.stationZones()).isEqualTo(expected.stationZones()); // 스테이션 → zone_id (T3-71)
     }
 
     @Test
@@ -119,6 +120,27 @@ class MasterDataTrackingProviderTest {
     }
 
     @Test
+    void 기준정보가_모두_비면_빈_구조와_통신_끊김_기본값으로_만든다() { // T3-24 빈 공장 시작 (11/18 결정)
+        reader = FakeMasterDataReader.empty();
+
+        MasterData m = load();
+
+        assertThat(m.equipIds()).isEmpty();
+        assertThat(m.agvIds()).isEmpty();
+        assertThat(m.specCodes()).isEmpty();
+        assertThat(m.zoneIds()).isEmpty();
+        assertThat(m.commLostAfter()).isEqualTo(Duration.ofSeconds(5)); // EmptyMasterDataDefaults
+    }
+
+    @Test
+    void 일부_시트만_비면_빈_구조로_보지_않고_거부한다() {
+        reader.put("routing.json", java.util.List.of());
+
+        assertThatThrownBy(this::load).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("기준정보가 적재되지 않았다").hasMessageContaining("라우팅");
+    }
+
+    @Test
     void AGV_행을_더하면_M8_AGV_목록에도_생긴다() {
         Map<String, Object> agv = new LinkedHashMap<>(reader.findRows("agvs.json").getFirst());
         agv.put("agv_id", "AGV-B05");
@@ -131,16 +153,6 @@ class MasterDataTrackingProviderTest {
     void 셀_구역이_아닌_사양_셀은_공정에_넣지_않는다() {
         // CHASSIS의 셀 칸은 "없음"이다(KNOWN_GAPS specs.cell). 구역 시트에서 zone_type이 "셀"인 것만 셀 공정이 된다
         assertThat(load().steps()).extracting(StepDef::stepId).doesNotContain("없음");
-    }
-
-    @Test
-    void 기준정보가_적재되지_않았으면_빈_목록_대신_분명한_오류로_멈춘다() {
-        MasterDataProvider provider = new MasterDataTrackingProvider(
-                new MasterDataQueryService(FakeMasterDataReader.empty()));
-
-        assertThatThrownBy(provider::load)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("기준정보가 적재되지 않았다");
     }
 
     @Test

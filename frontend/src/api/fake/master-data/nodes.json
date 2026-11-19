@@ -3,18 +3,9 @@
   "columns": ["node_id", "x", "y", "kind", "network", "label", "station_id"],
   "rows": [
     {
-      "node_id": "N_W1",
-      "x": 1,
-      "y": 12,
-      "kind": "aisle",
-      "network": "부품",
-      "label": "서쪽 통로 북단",
-      "station_id": null
-    },
-    {
       "node_id": "N_WH",
       "x": 8,
-      "y": 12,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -22,26 +13,44 @@
     },
     {
       "node_id": "N_P2",
-      "x": 12,
-      "y": 12,
+      "x": 3.5,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
-      "label": null,
+      "label": "부품 통로 서단",
       "station_id": null
     },
     {
       "node_id": "N_KT",
-      "x": 30.7,
-      "y": 12,
+      "x": 36,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": "INT-01 키팅 출구 교차로",
       "station_id": null
     },
     {
+      "node_id": "N_KT_W",
+      "x": 33,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "INT-01 서쪽 입구",
+      "station_id": null
+    },
+    {
+      "node_id": "N_KT_E",
+      "x": 39,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "INT-01 동쪽 입구",
+      "station_id": null
+    },
+    {
       "node_id": "N_CH1",
-      "x": 105,
-      "y": 12,
+      "x": 87,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -49,26 +58,17 @@
     },
     {
       "node_id": "N_CH2",
-      "x": 110.4,
-      "y": 12,
+      "x": 92.4,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
       "station_id": null
     },
     {
-      "node_id": "N_W2",
-      "x": 1,
-      "y": 53.5,
-      "kind": "aisle",
-      "network": "부품",
-      "label": "서쪽 통로 남단",
-      "station_id": null
-    },
-    {
       "node_id": "P_S1",
       "x": 11.1,
-      "y": 53.5,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -77,7 +77,7 @@
     {
       "node_id": "D_S1S",
       "x": 11.1,
-      "y": 51,
+      "y": 36,
       "kind": "dock",
       "network": "부품",
       "label": "S1 남쪽 키트 도킹",
@@ -86,7 +86,7 @@
     {
       "node_id": "P_S2",
       "x": 30,
-      "y": 53.5,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -95,7 +95,7 @@
     {
       "node_id": "D_S2S",
       "x": 30,
-      "y": 51,
+      "y": 36,
       "kind": "dock",
       "network": "부품",
       "label": "S2 남쪽 키트 도킹",
@@ -104,7 +104,7 @@
     {
       "node_id": "P_S3",
       "x": 48.9,
-      "y": 53.5,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -113,7 +113,7 @@
     {
       "node_id": "D_S3S",
       "x": 48.9,
-      "y": 51,
+      "y": 36,
       "kind": "dock",
       "network": "부품",
       "label": "S3 남쪽 키트 도킹",
@@ -122,7 +122,7 @@
     {
       "node_id": "P_S4",
       "x": 67.9,
-      "y": 53.5,
+      "y": 39.4,
       "kind": "aisle",
       "network": "부품",
       "label": null,
@@ -131,7 +131,7 @@
     {
       "node_id": "D_S4S",
       "x": 67.9,
-      "y": 51,
+      "y": 36,
       "kind": "dock",
       "network": "부품",
       "label": "S4 남쪽 키트 도킹",
@@ -140,7 +140,7 @@
     {
       "node_id": "D_WH",
       "x": 8,
-      "y": 9.6,
+      "y": 43,
       "kind": "dock",
       "network": "부품",
       "label": "WH 부품창고 출고",
@@ -148,8 +148,8 @@
     },
     {
       "node_id": "D_KT",
-      "x": 30.7,
-      "y": 9.6,
+      "x": 36,
+      "y": 43,
       "kind": "dock",
       "network": "부품",
       "label": "KT 키트 적재",
@@ -157,8 +157,8 @@
     },
     {
       "node_id": "D_P2",
-      "x": 12,
-      "y": 14.8,
+      "x": 3.5,
+      "y": 43,
       "kind": "park",
       "network": "부품",
       "label": "부품 AGV 대기",
@@ -166,8 +166,8 @@
     },
     {
       "node_id": "D_CHA1",
-      "x": 105,
-      "y": 6.5,
+      "x": 87,
+      "y": 43,
       "kind": "charge",
       "network": "부품",
       "label": "충전소 A 1번",
@@ -175,8 +175,8 @@
     },
     {
       "node_id": "D_CHA2",
-      "x": 110.4,
-      "y": 6.5,
+      "x": 92.4,
+      "y": 43,
       "kind": "charge",
       "network": "부품",
       "label": "충전소 A 2번",
@@ -185,7 +185,7 @@
     {
       "node_id": "V0",
       "x": 3,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -194,7 +194,7 @@
     {
       "node_id": "V_S1",
       "x": 11.1,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -203,7 +203,7 @@
     {
       "node_id": "V_S2",
       "x": 30,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -212,7 +212,7 @@
     {
       "node_id": "V_S3",
       "x": 48.9,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -221,7 +221,7 @@
     {
       "node_id": "V_S4",
       "x": 67.9,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -230,7 +230,7 @@
     {
       "node_id": "V_Q1",
       "x": 90.4,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -239,7 +239,7 @@
     {
       "node_id": "V_BF",
       "x": 112.5,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -248,7 +248,7 @@
     {
       "node_id": "V_CB1",
       "x": 119.5,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -257,7 +257,7 @@
     {
       "node_id": "V_CB2",
       "x": 122.5,
-      "y": 35,
+      "y": 20,
       "kind": "aisle",
       "network": "차체",
       "label": null,
@@ -266,7 +266,7 @@
     {
       "node_id": "D_S1",
       "x": 11.1,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "dock",
       "network": "차체",
       "label": "S1 북쪽 차체 도킹",
@@ -275,7 +275,7 @@
     {
       "node_id": "D_S2",
       "x": 30,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "dock",
       "network": "차체",
       "label": "S2 북쪽 차체 도킹",
@@ -284,7 +284,7 @@
     {
       "node_id": "D_S3",
       "x": 48.9,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "dock",
       "network": "차체",
       "label": "S3 북쪽 차체 도킹",
@@ -293,7 +293,7 @@
     {
       "node_id": "D_S4",
       "x": 67.9,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "dock",
       "network": "차체",
       "label": "S4 북쪽 차체 도킹",
@@ -302,7 +302,7 @@
     {
       "node_id": "D_BF",
       "x": 112.5,
-      "y": 27.2,
+      "y": 12.2,
       "kind": "dock",
       "network": "차체",
       "label": "BF 차체 인수",
@@ -311,7 +311,7 @@
     {
       "node_id": "D_Q1",
       "x": 90.4,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "dock",
       "network": "차체",
       "label": "Q1 검사 투입",
@@ -320,7 +320,7 @@
     {
       "node_id": "D_CHB1",
       "x": 119.5,
-      "y": 31,
+      "y": 16,
       "kind": "charge",
       "network": "차체",
       "label": "충전소 B 1번",
@@ -329,7 +329,7 @@
     {
       "node_id": "D_CHB2",
       "x": 122.5,
-      "y": 31,
+      "y": 16,
       "kind": "charge",
       "network": "차체",
       "label": "충전소 B 2번",
@@ -338,7 +338,7 @@
     {
       "node_id": "D_WB",
       "x": 122.5,
-      "y": 38.8,
+      "y": 23.8,
       "kind": "park",
       "network": "차체",
       "label": "차체 AGV 대기",

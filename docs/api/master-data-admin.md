@@ -16,12 +16,60 @@
 - 정렬: `applied_at DESC, version DESC`(같은 시각에도 순서 고정). 현재 페이지 매개변수 없이 전체 이력을 반환하며 `total`은 `items` 개수다.
 - 비밀번호·토큰·파일 해시·Excel 원본·시트 데이터는 조회하지도 응답하지도 않는다.
 - **메모리 모드는 영속 감사 조회를 지원하지 않는다.** ADMIN 조회는 `{"items":[],"total":0}`이며 Excel 반영 동작은 유지된다. 빈 목록은 이 모드에서 변경이 없었다는 증거가 아니다.
-- DB 모드는 기존 버전 표 SQL과 `docs/design/master-data-audit-schema.sql` 변경안의 사람 리뷰·반영이 필요하다. 운영 Flyway 마이그레이션은 이번 작업에서 추가하지 않는다.
+- DB 모드 표(`master_data_version`, `master_data_audit_detail`)는 Flyway `V7__create_master_data_version.sql`로 만든다(11/18 반영).
 - 이번 API는 기준정보 변경만 연결한다. 계획 발행(T3-11), 권고 확인(T3-19), 재배정(T3-27), 사용자 변경 감사는 연결하지 않았다. 사용자 생성·활성 상태 변경 API는 존재하지만 역할 변경 API는 없다.
 
 > **초안**입니다. 화면(T3-23, 성재원)은 이 문서로 가짜 모드를 먼저 만들고, 서버(T3-24, 조성원)는 구현하면서 바뀐 곳을 이 문서에 고칩니다.
 > 바꾸는 사람은 PR에 "명세 변경"이라고 적어 서로 알 수 있게 합니다.
 > 조회 API는 `docs/api/master-data.md`(이미 있음), Excel 내보내기는 interface.md §4를 따릅니다.
+
+## 빈 기준정보로 시작 (T3-24 시연, 11/18)
+
+시연 장면: 빈 공장 화면 → 관리 화면에서 Excel 업로드·적용 → 3D 공장이 나타남 → 서버를 다시 켜도 남음(DB 모드).
+
+**설정:** `ontrack.master-data.start-empty` (환경 변수 `MASTER_DATA_START_EMPTY`, 기본 `false`).
+
+| 모드 | `start-empty=true`일 때 |
+| --- | --- |
+| 메모리(`MASTER_DATA_LOAD_TO_DB=false`) | JSON 폴더를 읽지 않고 버전 0(빈 기준정보)으로 시작. 재시작하면 다시 버전 0 |
+| DB, `master_data_version` 비었음 | JSON을 넣지 않고 버전 0으로 시작 |
+| DB, 버전 있음 | 최신 버전을 쓴다(재시작해도 적용한 기준정보가 남음) |
+
+`enabled=false`(시작 검사 끄기)는 따로 있는 설정이다. 이것도 빈 기준정보로 뜬다.
+
+**빈 상태 응답**
+
+- `GET /api/master-data/{sheet}`: 200 + 빈 `rows`. 모르는 시트는 그대로 404.
+- `GET /api/master-data/snapshot`: `version: 0` (= 적용된 버전 없음).
+- `POST /api/master-data/imports?dry_run=true`: `current_version: 0`. `If-Match: 0`으로 적용하면 버전 1. 같은 파일을 다시 올리면 버전 1 그대로 `changed:false`. 잘못된 파일은 400이고 버전 0·빈 조회 그대로.
+
+**M8·M9 (기준정보 16개 시트가 모두 빌 때만)**
+
+- M8: 설비·AGV·공정 0개로 뜬다. 들어오는 메시지는 모두 `UNKNOWN_ID`로 거부한다(예외 없음).
+- M9: BF·차체 AGV가 없어 정지 권고를 판단하지 않는다.
+- 적용하면 M8·M9가 새 기준정보로 다시 읽는다(5장과 같은 재적재). 그 뒤 설비·AGV 메시지를 받는다.
+- 일부 시트만 비면 빈 상태로 보지 않는다. 지금처럼 오류다(예: 라우팅만 비면 M8 시작 실패).
+
+**운영 기준 기본값.** 운영 기준 시트에 행이 **하나도 없을 때만** 쓴다. 시트가 있는데 행이 빠지면 지금처럼 오류다. 값은 저장소 `docs/design/master-data/settings.json`의 11/18 값이다. 코드에서는 `EmptyMasterDataDefaults` 한곳에만 둔다(D-076).
+
+| 항목 | 기본값 | 쓰는 곳 |
+| --- | --- | --- |
+| 통신 끊김 판정 시간 | 5초 | M8, M9 |
+| 정격 택트 | 124초 | M9 |
+| BF 버퍼 칸 수 | 2칸 | M9 |
+| 정지 권고 주의 기준 | 124초 | M9 |
+| 정지 권고 기준 | 0초 | M9 |
+| 정지 권고 해제 기준 | 154초 | M9 |
+| 정지 권고 판정 주기 | 1초 | M9 |
+| 충전 진입 기준 | 20% | M9 |
+| 검사 라인 대기 정지 기준·재가동 여유 | 없음(null) | M9. 시트 값도 "결정 필요" |
+
+해제 유지 시간 10초는 시트가 아니라 `application.yml`(`ontrack.alert.clear-hold-seconds`)에서 받는다. 이 기능과 상관없다.
+
+**제약**
+
+- FMS·시뮬레이터는 기준정보 변경 알림을 받지 않는다. 자기 저장소 JSON(`docs/design/master-data/`)을 시작할 때 읽는다. 그래서 시연에서는 **그 JSON과 같은 내용의 Excel**을 올린다. 다르면 OnTrack과 FMS·시뮬레이터의 기준정보가 어긋난다.
+- 시연 순서: OnTrack 시작(빈 공장) → 관리 화면에서 업로드·적용 → 시뮬레이터·FMS 시작.
 
 ## 1. 왜 필요한가
 - 11/13 강사님 피드백: AGV·설비 추가·등록·삭제 관리 페이지가 필요하다.
@@ -183,7 +231,7 @@ FE 요청: `docs/api/BERequest_Master-data_Excel_API.md`. 화면은 **검증 →
 - WebSocket `/topic/master-data` `{"version":2,"applied_at":"...+09:00"}`: 반영 성공(`changed:true`) 뒤에만. 검증·실패·`changed:false`는 보내지 않는다.
 - MQTT 알림(5장 안 A/B)은 아직 정하지 않아 보내지 않는다.
 - 저장 위치는 서버 설정으로 정한다. 두 모드 모두 API·응답 형식은 같다.
-  - **DB 모드**(`MASTER_DATA_LOAD_TO_DB=true`, T3-24): 버전마다 16개 시트 스냅샷을 `master_data_version`에 저장한다(반영자 `applied_by`, 시각 `applied_at`, 출처 `IMPORT`, 파일 SHA-256). **재시작해도 마지막 반영 버전을 유지**한다. 표가 비었을 때만 시작 JSON을 버전 1(`FILE`)로 넣는다. 버전 확인·같은 내용 판정·저장은 한 트랜잭션이고, 알림은 커밋 뒤에만 나간다. 표는 변경안 `docs/design/master-data-version-schema.sql`(사람 리뷰 필요).
+  - **DB 모드**(`MASTER_DATA_LOAD_TO_DB=true`, T3-24): 버전마다 16개 시트 스냅샷을 `master_data_version`에 저장한다(반영자 `applied_by`, 시각 `applied_at`, 출처 `IMPORT`, 파일 SHA-256). **재시작해도 마지막 반영 버전을 유지**한다. 표가 비었을 때만 시작 JSON을 버전 1(`FILE`)로 넣는다. 버전 확인·같은 내용 판정·저장은 한 트랜잭션이고, 알림은 커밋 뒤에만 나간다. 표는 Flyway `V7__create_master_data_version.sql`(11/18 반영).
   - **메모리 모드**(기본, 표 반영 전): 재시작하면 시작 JSON(버전 1)으로 돌아간다.
 - M8·M9는 시작할 때 기준정보를 읽으므로, 반영한 값은 서버를 다시 시작해야 M8·M9에 쓰인다(실시간 재적재는 남은 작업). 조회 API·내보내기·화면 알림에는 바로 반영된다.
 - 감사 조회 API는 위 "감사 이력 조회"를 따른다. 감사 화면은 후속 화면 작업이다.

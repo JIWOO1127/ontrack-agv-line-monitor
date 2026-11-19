@@ -53,6 +53,33 @@ class MasterDataAlertProviderTest {
     }
 
     @Test
+    void 기준정보가_모두_비면_운영_기준_기본값과_빈_계산용_기준정보를_쓴다() { // T3-24 빈 공장 시작 (11/18 결정)
+        MasterDataAlertProvider empty = new MasterDataAlertProvider(
+                new MasterDataQueryService(FakeMasterDataReader.empty()), Duration.ofSeconds(10), Set.of("Q-CV1"));
+
+        AlertSettings s = empty.settings();
+        assertThat(s.takt()).isEqualTo(124);
+        assertThat(s.bfCapacity()).isEqualTo(2);
+        assertThat(s.warnBelow()).isEqualTo(124);
+        assertThat(s.criticalBelow()).isZero();
+        assertThat(s.clearAtOrAbove()).isEqualTo(154);
+        assertThat(s.judgePeriod()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(s.chargeEntryPct()).isEqualTo(20);
+        assertThat(s.inspectionIdleStop()).isNull();
+        assertThat(s.inspectionRestartMargin()).isNull();
+        assertThat(s.clearHold()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(s.commLostAfter()).isEqualTo(Duration.ofSeconds(5));
+
+        AlertMasterData m = empty.master();
+        assertThat(m.bfZone()).isNull();
+        assertThat(m.bfStation()).isNull();
+        assertThat(m.mainZones()).isEmpty();
+        assertThat(m.bodyAgvIds()).isEmpty();
+        assertThat(m.specCells()).isEmpty();
+        assertThat(m.inverterEquipIds()).containsExactly("Q-CV1"); // 설정에서 온 값은 그대로
+    }
+
+    @Test
     void 기준정보에서_계산에_쓰는_값을_만든다() {
         AlertMasterData m = provider().master();
 

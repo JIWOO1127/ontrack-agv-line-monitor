@@ -1,5 +1,6 @@
 package com.sfaas3.team3.masterdata.service;
 
+import com.sfaas3.team3.masterdata.domain.EmptyMasterDataDefaults;
 import com.sfaas3.team3.tracking.domain.KitPolicy;
 import com.sfaas3.team3.tracking.domain.MasterData;
 import com.sfaas3.team3.tracking.domain.StepDef;
@@ -61,8 +62,12 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
     }
 
     private MasterData read() {
+        if (query.isEmpty()) { // 빈 공장 시작: 설비·AGV·공정 0개. 모든 메시지는 UNKNOWN_ID로 거부된다
+            return new MasterData(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), List.of(), commLostAfter());
+        }
         List<Map<String, Object>> routing = query.rows("routing");
         List<Map<String, Object>> equipment = query.rows("equipment");
+        List<Map<String, Object>> stations = query.rows("stations");
         if (routing.isEmpty() || equipment.isEmpty()) {
             throw new IllegalStateException("기준정보가 적재되지 않았다(라우팅·설비 시트가 비었다). "
                     + "ontrack.master-data.enabled·dir 설정과 시작 로그를 확인한다");
@@ -77,7 +82,17 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
                 steps,
                 commLostAfter(),
                 equipZones(equipment),
-                kitPolicies());
+                kitPolicies(),
+                stationZones(stations));
+    }
+
+    /** 스테이션 시트 station_id → zone_id (T3-71). 공급 작업의 to_station을 셀 구역으로 바꾼다. */
+    private static Map<String, String> stationZones(List<Map<String, Object>> stations) {
+        Map<String, String> zones = new LinkedHashMap<>();
+        for (Map<String, Object> row : stations) {
+            zones.put(text(row, "station_id"), text(row, "zone_id"));
+        }
+        return zones;
     }
 
     /**
@@ -160,7 +175,8 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
     }
 
     private Duration commLostAfter() {
-        Map<String, Object> row = query.rows("settings").stream()
+        // 운영 기준 시트에 행이 하나도 없으면 기본값(EmptyMasterDataDefaults, 11/18 결정)
+        Map<String, Object> row = EmptyMasterDataDefaults.settingsOr(query.rows("settings")).stream()
                 .filter(r -> COMM_LOST_ITEM.equals(r.get("item")))
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("운영 기준 시트에 '" + COMM_LOST_ITEM + "' 행이 없다"));

@@ -15,6 +15,17 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/masterData', () => ({
+  REQUIRED_SHEETS: [
+    'zones',
+    'stations',
+    'nodes',
+    'edges',
+    'equipment',
+    'agvs',
+    'specs',
+    'routing',
+    'settings',
+  ],
   OPTIONAL_SHEETS: [
     'kits',
     'inventory_policy',
@@ -54,7 +65,8 @@ vi.mock('@/api/realtime', () => ({
   }),
 }))
 
-import { usePlantStore, FLUSH_MS, compareAlerts } from '../plant'
+import { usePlantStore, FLUSH_MS, MASTER_RELOAD_MS, compareAlerts } from '../plant'
+import { fetchMasterSheets, REQUIRED_SHEETS } from '@/api/masterData'
 
 const GH = loadGithubSheets()
 const agv = (id, x, extra = {}) => ({
@@ -396,5 +408,120 @@ describe('camera', () => {
     s.camera('top')
     s.camera('top')
     expect(s.cameraCommand).toEqual({ seq: 2, name: 'top' })
+  })
+})
+
+// 서버가 빈 기준정보(버전 0)일 때: 필수 시트는 200 + 빈 rows (docs/api/master-data-admin.md)
+function emptySheets() {
+  const out = clone(GH)
+  for (const name of REQUIRED_SHEETS) out[name] = { ...out[name], rows: [] }
+  return out
+}
+const drain = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve() // 가짜 시계: 마이크로태스크만 비운다
+}
+
+describe('reloadMaster — 기준정보 변경 알림(/topic/master-data)', () => {
+  beforeEach(() => vi.useFakeTimers())
+
+  it('알림 1번 → 300ms 뒤 기준정보 다시 받기 1번, 배치 교체', async () => {
+    const s = usePlantStore()
+    await s.start()
+    const before = s.layout
+    fetchMasterSheets.mockClear()
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS - 1)
+    expect(fetchMasterSheets).toHaveBeenCalledTimes(0) // 바로 받지 않는다
+    await vi.advanceTimersByTimeAsync(1)
+    await drain()
+    expect(fetchMasterSheets).toHaveBeenCalledTimes(1)
+    expect(s.layout).not.toBe(before)
+    expect(s.layout.CELL_IDS).toEqual(['S1', 'S2', 'S3', 'S4'])
+  })
+
+  it('300ms 안에 알림 3번 → 다시 받기 1번', async () => {
+    const s = usePlantStore()
+    await s.start()
+    fetchMasterSheets.mockClear()
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(100)
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(100)
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS * 3)
+    await drain()
+    expect(fetchMasterSheets).toHaveBeenCalledTimes(1)
+  })
+
+  it('실시간 연결의 기준정보 알림이 reloadMaster로 이어짐', async () => {
+    const s = usePlantStore()
+    await s.start()
+    fetchMasterSheets.mockClear()
+    api.handlers.onMasterData({ version: 2, appliedAt: '2026-11-18T10:00:00+09:00' })
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS)
+    await drain()
+    expect(fetchMasterSheets).toHaveBeenCalledTimes(1)
+  })
+
+  it('필수 시트가 모두 비면 masterEmpty (오류 아님), layout null', async () => {
+    api.sheets = emptySheets()
+    const s = usePlantStore()
+    await s.start()
+    expect(s.masterEmpty).toBe(true)
+    expect(s.masterError).toBeNull()
+    expect(s.layout).toBeNull()
+    expect(api.connectCalls).toBe(1) // 알림을 받으려면 연결은 연다
+  })
+
+  it('빈 기준정보로 시작 → 알림 → 새로고침 없이 배치가 생기고 masterEmpty 해제', async () => {
+    api.sheets = emptySheets()
+    const s = usePlantStore()
+    await s.start()
+    api.sheets = clone(GH)
+    api.handlers.onMasterData({ version: 1, appliedAt: null })
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS)
+    await drain()
+    expect(s.masterEmpty).toBe(false)
+    expect(s.masterError).toBeNull()
+    expect(s.layout.CELL_IDS).toEqual(['S1', 'S2', 'S3', 'S4'])
+  })
+
+  it('필수 시트 일부만 비면 빈 상태가 아니라 masterError', async () => {
+    api.sheets.edges.rows = []
+    const s = usePlantStore()
+    await s.start()
+    expect(s.masterEmpty).toBe(false)
+    expect(s.masterError).not.toBeNull()
+  })
+
+  it('stop하면 기다리던 다시 받기는 하지 않는다', async () => {
+    const s = usePlantStore()
+    await s.start()
+    fetchMasterSheets.mockClear()
+    s.reloadMaster()
+    s.stop()
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS * 2)
+    expect(fetchMasterSheets).toHaveBeenCalledTimes(0)
+  })
+
+  it('늦게 끝난 옛 다시 받기는 새 결과를 덮지 않는다', async () => {
+    const s = usePlantStore()
+    await s.start()
+    // 첫 다시 받기: 응답이 늦게 온다(빈 기준정보)
+    let releaseOld
+    fetchMasterSheets.mockImplementationOnce(
+      () => new Promise((resolve) => (releaseOld = () => resolve(emptySheets()))),
+    )
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS)
+    // 둘째 다시 받기: 먼저 끝난다(정상 기준정보)
+    s.reloadMaster()
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS)
+    await drain()
+    const fresh = s.layout
+    releaseOld()
+    await drain()
+    expect(s.layout).toBe(fresh)
+    expect(s.masterEmpty).toBe(false)
   })
 })

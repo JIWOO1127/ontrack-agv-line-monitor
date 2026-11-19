@@ -195,6 +195,23 @@ class RealtimeTrackingListenerTest {
         assertThat(sent).filteredOn(s -> s.channel().equals(RealtimeChannels.KIT_STOCKS)).hasSize(1);
     }
 
+    @Test
+    void supplyTaskPublishesInboundAndCompletionPublishesZero() {
+        start(TrackingRepository.NONE);
+        Msg assigned = msg.fmsTask("supply-1", "ASSIGNED", 1).with("type", "KIT_SUPPLY")
+                .with("kit_code", "KIT-S2").with("qty", 4).with("to_station", "ST-S2-S");
+        send(assigned);
+        List<Sent> kits = sent.stream().filter(s -> s.channel().equals(RealtimeChannels.KIT_STOCKS)).toList();
+        assertThat(kits).hasSize(1);
+        assertThat(((KitStockResponse) kits.getFirst().message()).inboundQty()).isEqualTo(4);
+        assertThat(kits.getFirst().message()).isEqualTo(query.kitStock("S2", "KIT-S2"));
+        sent.clear();
+        send(assigned.with("msg_id", "supply-completed").with("status", "COMPLETED").with("revision", 2));
+        kits = sent.stream().filter(s -> s.channel().equals(RealtimeChannels.KIT_STOCKS)).toList();
+        assertThat(kits).hasSize(1);
+        assertThat(((KitStockResponse) kits.getFirst().message()).inboundQty()).isZero();
+    }
+
     private void send(Msg m) {
         tracking.handle(m.topic(), m.json());
     }

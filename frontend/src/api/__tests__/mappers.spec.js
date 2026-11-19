@@ -34,7 +34,7 @@ describe('mappers', () => {
       agvId: 'AGV-B01',
       kind: 'BODY',
       x: 30,
-      y: 38.8,
+      y: 23.8,
       theta: 1.5708,
       batteryPct: 64.5,
       driving: false,

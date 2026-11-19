@@ -2,6 +2,8 @@
 // server: STOMP over WebSocket `/ws`(지금 화면 주소 기준 ws/wss), 토픽 6개 구독, 끊기면 다시 연결.
 // fake  : 가짜 발생기를 0.1초마다 진행시켜 같은 모양의 메시지를 낸다.
 // 받은 값은 정규화 모양으로 onMessage(kind, item)에 넘긴다. 화면 갱신 빈도 제한은 받는 쪽(plant 스토어)이 한다.
+// 기준정보 변경 알림(/topic/master-data, T3-24)은 실시간 값이 아니라서 onMasterData({version, appliedAt})로 따로 넘긴다.
+// 같은 STOMP 연결에서 구독한다(연결을 하나 더 열지 않음). fake 모드에는 이 알림이 없다.
 import { Client } from '@stomp/stompjs'
 import { apiMode } from './mode'
 import { currentCsrf } from './http'
@@ -27,6 +29,9 @@ export const TOPICS = {
   // 셀 키트 재고 (서버 T3-64). 서버가 아직 안 보내면 아무것도 안 옴
   '/topic/kit-stocks': ['kitStock', mapKitStock],
 }
+
+// 기준정보 새 버전 적용 알림 {"version","applied_at"} (interface.md §4, master-data-admin.md)
+export const MASTER_DATA_TOPIC = '/topic/master-data'
 
 export const FAKE_TICK_MS = 100
 const RECONNECT_MS = 3000
@@ -54,7 +59,20 @@ export function parseFrame(destination, bodyText) {
     .map((item) => ({ kind, item }))
 }
 
-function connectServer({ onMessage, onStatus }) {
+// 기준정보 알림 본문 → {version, appliedAt}. 버전이 0 이상 정수가 아니면 버린다(null)
+export function parseMasterDataFrame(bodyText) {
+  let data
+  try {
+    data = JSON.parse(bodyText)
+  } catch {
+    return null
+  }
+  const version = data?.version
+  if (!Number.isInteger(version) || version < 0) return null
+  return { version, appliedAt: data.applied_at ?? null }
+}
+
+function connectServer({ onMessage, onStatus, onMasterData }) {
   const client = new Client({
     brokerURL: wsUrl(),
     reconnectDelay: RECONNECT_MS,
@@ -74,6 +92,10 @@ function connectServer({ onMessage, onStatus }) {
           for (const { kind, item } of parseFrame(destination, frame.body)) onMessage(kind, item)
         })
       }
+      client.subscribe(MASTER_DATA_TOPIC, (frame) => {
+        const m = parseMasterDataFrame(frame.body)
+        if (m) onMasterData(m)
+      })
     },
     onWebSocketClose: () => onStatus('closed'),
     onStompError: () => onStatus('closed'),
@@ -111,10 +133,11 @@ function connectFake({ onMessage, onStatus }) {
 /**
  * 실시간 연결을 연다.
  * @param {{ onMessage: (kind: 'agv'|'equipment'|'zone'|'task'|'vehicle'|'alert', item: object) => void,
- *           onStatus?: (status: 'connecting'|'open'|'closed'|'fake') => void }} handlers
+ *           onStatus?: (status: 'connecting'|'open'|'closed'|'fake') => void,
+ *           onMasterData?: (m: {version: number, appliedAt: string|null}) => void }} handlers
  * @returns {() => void} disconnect
  */
-export function connectRealtime({ onMessage, onStatus = () => {} } = {}) {
-  const handlers = { onMessage: onMessage ?? (() => {}), onStatus }
+export function connectRealtime({ onMessage, onStatus = () => {}, onMasterData = () => {} } = {}) {
+  const handlers = { onMessage: onMessage ?? (() => {}), onStatus, onMasterData }
   return apiMode() === 'server' ? connectServer(handlers) : connectFake(handlers)
 }

@@ -124,16 +124,32 @@ public final class FmsMessages {
         o.put("ts", TS_KST.format(clock.instant()));
         o.put("task_id", a.task().taskId());
         o.put("agv_id", a.agvId());
-        String prev = a.reason().name().equals("REASSIGN_AGV_LOST") ? a.task().prevAgvId() : null;
+        String prev = a.reason().name().equals("REASSIGN_AGV_LOST") || a.reason().name().equals("MANUAL")
+                ? a.task().prevAgvId() : null;
         o.put("prev_agv_id", prev);
         o.put("reason", a.reason().name());
         o.put("detail", a.reason().name().equals("NEAREST")
                 ? "가장 가까운 쉬는 AGV (" + a.pickupDistanceM() + " m)"
+                : a.reason().name().equals("REASSIGN_CELL_FAULT") ? "목적 셀 고장으로 도착지를 " + a.cellId() + " 로 변경"
+                : a.reason().name().equals("MANUAL") ? "관제 요원 수동 재배정" + (prev == null ? "" : " (" + prev + " → " + a.agvId() + ")")
                 : prev != null ? prev + " 통신 끊김, 마지막 state 기준 재배정 대기 뒤 다른 AGV 로 재배정" : null);
         o.put("pickup_distance_m", a.pickupDistanceM());
         o.put("cell", a.cellId());
         var path = o.putArray("node_path");
         a.nodePath().forEach(path::add);
+        return o.toString();
+    }
+
+    /** 수동 재배정 거절(`fms/reassign-result`, §3.10). 성공은 {@link #assignment} 로 알린다. */
+    public String reassignRejected(String requestMsgId, String taskId, String rejectCode, String detail) {
+        ObjectNode o = JsonSupport.newObject();
+        o.put("msg_id", UUID.randomUUID().toString());
+        o.put("ts", TS_KST.format(clock.instant()));
+        o.put("request_msg_id", requestMsgId);
+        o.put("task_id", taskId);
+        o.put("result", "REJECTED");
+        o.put("reject_code", rejectCode);
+        o.put("detail", detail);
         return o.toString();
     }
 }

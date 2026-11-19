@@ -1,6 +1,6 @@
 # 기준정보 시작 검사·DB 적재 (M7)
 
-- 상태: **코드 구현 + 스키마는 제안** — DB 저장은 T3-24부터 `master_data_version`(버전 스냅샷, `master-data-version-schema.sql`)이다. 표는 사람 리뷰 후 반영한다 (AGENTS.md §6, §10). 반영 전에는 메모리 모드(`MASTER_DATA_LOAD_TO_DB=false`)로 뜬다. 예전 `master_data_row` 적재는 없앴다(10장).
+- 상태: **코드 구현 + 스키마 반영(V7, 11/18)** — DB 저장은 T3-24부터 `master_data_version`(버전 스냅샷, Flyway `V7__create_master_data_version.sql`)이다. 기본값은 아직 메모리 모드(`MASTER_DATA_LOAD_TO_DB=false`)다. 예전 `master_data_row` 적재는 없앴다(10장).
 - 근거: 기능 명세서 v2 C04("없거나 틀리면 시스템을 시작하지 않음")·C05, `docs/design/interface.md`, `tools/master-data/`(변환기·참조 시험), 기준정보 JSON `docs/design/master-data/*.json`
 - 조회(`GET /api/master-data/{sheet}`, M8용 `MasterDataProvider`): 9장
 - C04 Excel 검증·반영: `docs/api/master-data-admin.md` 3.5 (T3-24). 3D 화면 변경은 범위 밖
@@ -94,7 +94,7 @@ MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모�
 
 ## 4. DB 적재 (T3-24부터 버전 스냅샷)
 
-**저장 구조 (제안)**: `docs/design/master-data-version-schema.sql` — 테이블 `master_data_version`. 버전 하나 = 16개 시트 스냅샷 한 행(`data jsonb`), `version`(PK), `applied_at`, `applied_by`(users FK), `source`(`FILE`/`IMPORT`/`EDIT`), `file_sha256`. 구현: `JdbcMasterDataVersionStore`.
+**저장 구조 (V7 반영)**: `V7__create_master_data_version.sql`(원본 `docs/design/master-data-version-schema.sql`) — 테이블 `master_data_version`. 버전 하나 = 16개 시트 스냅샷 한 행(`data jsonb`), `version`(PK), `applied_at`, `applied_by`(users FK), `source`(`FILE`/`IMPORT`/`EDIT`), `file_sha256`. 구현: `JdbcMasterDataVersionStore`.
 
 **시작 정책** (`MasterDataConfig.masterDataReader`, `MASTER_DATA_LOAD_TO_DB=true`):
 
@@ -112,9 +112,10 @@ MasterDataConfig.masterDataReader() — 읽기 저장소 빈을 만들 때 (모�
 
 | 설정 (`application.yml`) | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|---|
-| `ontrack.master-data.enabled` | `MASTER_DATA_ENABLED` | `true` | 끄면 검사·적재를 건너뛰고 WARN 로그만 남긴다. 기준정보가 빈 상태로 뜬다(조회 API는 빈 `rows`, M8은 시작 실패, 9장 Q6) |
+| `ontrack.master-data.enabled` | `MASTER_DATA_ENABLED` | `true` | 끄면 검사·적재를 건너뛰고 WARN 로그만 남긴다. 기준정보가 빈 상태로 뜬다(조회 API는 빈 `rows`, M8·M9는 빈 구조로 뜸(T3-24 11/18부터, 그 전에는 M8 시작 실패), 9장 Q6) |
 | `ontrack.master-data.dir` | `MASTER_DATA_DIR` | `../docs/design/master-data` | JSON 폴더. **상대 경로는 프로세스 작업 폴더 기준** |
 | `ontrack.master-data.load-to-db` | `MASTER_DATA_LOAD_TO_DB` | `false` | `master_data_version` 표 반영 전에는 false(메모리, 재시작하면 JSON으로 돌아감) |
+| `ontrack.master-data.start-empty` | `MASTER_DATA_START_EMPTY` | `false` | true면 JSON 폴더를 읽지 않고 빈 기준정보(버전 0)로 시작. DB 모드에 버전이 있으면 그것을 쓴다(T3-24 시연, master-data-admin.md "빈 기준정보로 시작") |
 
 | 실행 방법 | 작업 폴더 | 필요한 설정 |
 |---|---|---|
@@ -206,7 +207,7 @@ Cookie: JSESSIONID=…   (OPERATOR 로그인 세션)
 {"sheet":"zones","sheet_name":"구역","rows":[
   {"zone_id":"IN","zone_name":"차체 투입 (바디번호 등록)","zone_type":"입출", … ,"x":2.9,"y":17.1,"w":10,"h":8.6, …},
   {"zone_id":"M1","zone_name":"도어 탈거","zone_type":"컨베이어","line_group":"트림","seq":2,"cycle_sec":124,
-   "actor":"로봇","stop_cause":"설비","x":16.4,"y":16.4,"w":17.2,"h":10,"source":"보도","note":"정격 124초 기준 …"},
+   "actor":"로봇","stop_cause":"설비","x":16.4,"y":1.4,"w":17.2,"h":10,"source":"보도","note":"정격 124초 기준 …"},
   … 19행]}
 ```
 
@@ -248,7 +249,7 @@ TrackingService trackingService(MasterDataProvider masterDataProvider, /* … */
 | Q6 | `enabled=false` | 조회는 빈 상태로 뜨고, M8은 시작 실패 | M8을 켠 환경에서는 끌 수 없다. 플래그를 없앨지 | M7·M8 |
 | Q7 | M8 매핑 규칙 | T3-8 D-042(머지 전, "서지우 지시"). 라인 구역 = "BF까지", 셀 펼침, `예`로 시작 | 공정 순서·판정 | T3-8 리뷰 |
 | Q8 | 운영 기준 키 | 한글 item `통신 끊김 판정 시간`으로 찾음(7장 D5) | 시트에서 이름을 바꾸면 M8 시작 실패 | 시트 담당 |
-| Q9 | **3D 좌표** | 시트 값 그대로 전달. 해석은 화면 몫 | 목업(`layout.js`)과 시트 좌표가 다르다: M1 시트 `y=16.4, h=10` / 목업 `y=1.4, d=14.3`. 공장 크기(목업 125×62), 구역 높이(`zone_type`별), 구역 안 설비 배치(목업 `slot`)는 시트에 없다. 충전 구역 ID도 시트 `CH-A`·`CH-B`, 목업 `CHA`·`CHB` | T3-12(성재원)·화면 설계서 3.1 |
+| Q9 | **3D 좌표** | 시트 값 그대로 전달. 해석은 화면 몫 | 목업(`layout.js`)과 시트 좌표가 다르다: M1 시트 `y=1.4, h=10`(T3-58 전에는 16.4) / 목업 `y=1.4, d=14.3`. 공장 크기(목업 125×62), 구역 높이(`zone_type`별), 구역 안 설비 배치(목업 `slot`)는 시트에 없다. 충전 구역 ID도 시트 `CH-A`·`CH-B`, 목업 `CHA`·`CHB` | T3-12(성재원)·화면 설계서 3.1 |
 | Q10 | 간선 ID | 없음(`from_node`, `to_node`) | VDA 5050 `edgeId`(계약 3.9) | 7장 D3 |
 
 ## 10. `master_data_row` → `master_data_version` 전환 (T3-24)

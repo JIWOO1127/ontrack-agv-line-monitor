@@ -86,145 +86,145 @@
       "from_station": "ST-CHA-1",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 16.4,
-      "time_empty_s (1.2 m/s)": 14,
-      "time_loaded_s (1.0 m/s)": 16,
+      "length_m": 12.6,
+      "time_empty_s (1.2 m/s)": 11,
+      "time_loaded_s (1.0 m/s)": 13,
       "node_path": "D_CHA1 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 82.2,
-      "time_empty_s (1.2 m/s)": 68,
-      "time_loaded_s (1.0 m/s)": 82,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → D_KT"
+      "length_m": 58.2,
+      "time_empty_s (1.2 m/s)": 49,
+      "time_loaded_s (1.0 m/s)": 58,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → D_KT"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 163.6,
-      "time_empty_s (1.2 m/s)": 136,
-      "time_loaded_s (1.0 m/s)": 164,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → D_S1S"
+      "length_m": 82.9,
+      "time_empty_s (1.2 m/s)": 69,
+      "time_loaded_s (1.0 m/s)": 83,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 182.5,
-      "time_empty_s (1.2 m/s)": 152,
-      "time_loaded_s (1.0 m/s)": 182,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → D_S2S"
+      "length_m": 64,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 201.4,
-      "time_empty_s (1.2 m/s)": 168,
-      "time_loaded_s (1.0 m/s)": 201,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 45.1,
+      "time_empty_s (1.2 m/s)": 38,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 220.4,
-      "time_empty_s (1.2 m/s)": 184,
-      "time_loaded_s (1.0 m/s)": 220,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 26.1,
+      "time_empty_s (1.2 m/s)": 22,
+      "time_loaded_s (1.0 m/s)": 26,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 101.3,
-      "time_empty_s (1.2 m/s)": 84,
-      "time_loaded_s (1.0 m/s)": 101,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → D_P2"
+      "length_m": 90.7,
+      "time_empty_s (1.2 m/s)": 76,
+      "time_loaded_s (1.0 m/s)": 91,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-CHA-1",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 104.9,
-      "time_empty_s (1.2 m/s)": 87,
-      "time_loaded_s (1.0 m/s)": 105,
-      "node_path": "D_CHA1 → N_CH1 → N_KT → N_P2 → N_WH → D_WH"
+      "length_m": 86.2,
+      "time_empty_s (1.2 m/s)": 72,
+      "time_loaded_s (1.0 m/s)": 86,
+      "node_path": "D_CHA1 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 16.4,
-      "time_empty_s (1.2 m/s)": 14,
-      "time_loaded_s (1.0 m/s)": 16,
+      "length_m": 12.6,
+      "time_empty_s (1.2 m/s)": 11,
+      "time_loaded_s (1.0 m/s)": 13,
       "node_path": "D_CHA2 → N_CH2 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 87.6,
-      "time_empty_s (1.2 m/s)": 73,
-      "time_loaded_s (1.0 m/s)": 88,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → D_KT"
+      "length_m": 63.6,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → D_KT"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 169,
-      "time_empty_s (1.2 m/s)": 141,
-      "time_loaded_s (1.0 m/s)": 169,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → D_S1S"
+      "length_m": 88.3,
+      "time_empty_s (1.2 m/s)": 74,
+      "time_loaded_s (1.0 m/s)": 88,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 187.9,
-      "time_empty_s (1.2 m/s)": 157,
-      "time_loaded_s (1.0 m/s)": 188,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → D_S2S"
+      "length_m": 69.4,
+      "time_empty_s (1.2 m/s)": 58,
+      "time_loaded_s (1.0 m/s)": 69,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 206.8,
-      "time_empty_s (1.2 m/s)": 172,
-      "time_loaded_s (1.0 m/s)": 207,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 50.5,
+      "time_empty_s (1.2 m/s)": 42,
+      "time_loaded_s (1.0 m/s)": 51,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 225.8,
-      "time_empty_s (1.2 m/s)": 188,
-      "time_loaded_s (1.0 m/s)": 226,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 31.5,
+      "time_empty_s (1.2 m/s)": 26,
+      "time_loaded_s (1.0 m/s)": 32,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 106.7,
-      "time_empty_s (1.2 m/s)": 89,
-      "time_loaded_s (1.0 m/s)": 107,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → D_P2"
+      "length_m": 96.1,
+      "time_empty_s (1.2 m/s)": 80,
+      "time_loaded_s (1.0 m/s)": 96,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-CHA-2",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 110.3,
-      "time_empty_s (1.2 m/s)": 92,
-      "time_loaded_s (1.0 m/s)": 110,
-      "node_path": "D_CHA2 → N_CH2 → N_CH1 → N_KT → N_P2 → N_WH → D_WH"
+      "length_m": 91.6,
+      "time_empty_s (1.2 m/s)": 76,
+      "time_loaded_s (1.0 m/s)": 92,
+      "node_path": "D_CHA2 → N_CH2 → N_CH1 → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-CHB-1",
@@ -374,73 +374,73 @@
       "from_station": "ST-KT",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 82.2,
-      "time_empty_s (1.2 m/s)": 68,
-      "time_loaded_s (1.0 m/s)": 82,
-      "node_path": "D_KT → N_KT → N_CH1 → D_CHA1"
+      "length_m": 58.2,
+      "time_empty_s (1.2 m/s)": 49,
+      "time_loaded_s (1.0 m/s)": 58,
+      "node_path": "D_KT → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 87.6,
-      "time_empty_s (1.2 m/s)": 73,
-      "time_loaded_s (1.0 m/s)": 88,
-      "node_path": "D_KT → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 63.6,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_KT → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 86.2,
-      "time_empty_s (1.2 m/s)": 72,
-      "time_loaded_s (1.0 m/s)": 86,
-      "node_path": "D_KT → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → D_S1S"
+      "length_m": 31.9,
+      "time_empty_s (1.2 m/s)": 27,
+      "time_loaded_s (1.0 m/s)": 32,
+      "node_path": "D_KT → N_KT → N_KT_W → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 105.1,
-      "time_empty_s (1.2 m/s)": 88,
-      "time_loaded_s (1.0 m/s)": 105,
-      "node_path": "D_KT → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → D_S2S"
+      "length_m": 13,
+      "time_empty_s (1.2 m/s)": 11,
+      "time_loaded_s (1.0 m/s)": 13,
+      "node_path": "D_KT → N_KT → N_KT_W → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 124,
-      "time_empty_s (1.2 m/s)": 103,
-      "time_loaded_s (1.0 m/s)": 124,
-      "node_path": "D_KT → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 19.9,
+      "time_empty_s (1.2 m/s)": 17,
+      "time_loaded_s (1.0 m/s)": 20,
+      "node_path": "D_KT → N_KT → N_KT_E → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 143,
-      "time_empty_s (1.2 m/s)": 119,
-      "time_loaded_s (1.0 m/s)": 143,
-      "node_path": "D_KT → N_KT → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 38.9,
+      "time_empty_s (1.2 m/s)": 32,
+      "time_loaded_s (1.0 m/s)": 39,
+      "node_path": "D_KT → N_KT → N_KT_E → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
-      "node_path": "D_KT → N_KT → N_P2 → D_P2"
+      "length_m": 39.7,
+      "time_empty_s (1.2 m/s)": 33,
+      "time_loaded_s (1.0 m/s)": 40,
+      "node_path": "D_KT → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-KT",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 27.5,
-      "time_empty_s (1.2 m/s)": 23,
-      "time_loaded_s (1.0 m/s)": 28,
-      "node_path": "D_KT → N_KT → N_P2 → N_WH → D_WH"
+      "length_m": 35.2,
+      "time_empty_s (1.2 m/s)": 29,
+      "time_loaded_s (1.0 m/s)": 35,
+      "node_path": "D_KT → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-Q1-IN",
@@ -590,73 +590,73 @@
       "from_station": "ST-S1-S",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 163.6,
-      "time_empty_s (1.2 m/s)": 136,
-      "time_loaded_s (1.0 m/s)": 164,
-      "node_path": "D_S1S → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 82.9,
+      "time_empty_s (1.2 m/s)": 69,
+      "time_loaded_s (1.0 m/s)": 83,
+      "node_path": "D_S1S → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 169,
-      "time_empty_s (1.2 m/s)": 141,
-      "time_loaded_s (1.0 m/s)": 169,
-      "node_path": "D_S1S → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 88.3,
+      "time_empty_s (1.2 m/s)": 74,
+      "time_loaded_s (1.0 m/s)": 88,
+      "node_path": "D_S1S → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 86.2,
-      "time_empty_s (1.2 m/s)": 72,
-      "time_loaded_s (1.0 m/s)": 86,
-      "node_path": "D_S1S → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → D_KT"
+      "length_m": 31.9,
+      "time_empty_s (1.2 m/s)": 27,
+      "time_loaded_s (1.0 m/s)": 32,
+      "node_path": "D_S1S → P_S1 → P_S2 → N_KT_W → N_KT → D_KT"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
+      "length_m": 25.7,
+      "time_empty_s (1.2 m/s)": 21,
+      "time_loaded_s (1.0 m/s)": 26,
       "node_path": "D_S1S → P_S1 → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 42.8,
-      "time_empty_s (1.2 m/s)": 36,
-      "time_loaded_s (1.0 m/s)": 43,
-      "node_path": "D_S1S → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 44.6,
+      "time_empty_s (1.2 m/s)": 37,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_S1S → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 61.8,
-      "time_empty_s (1.2 m/s)": 52,
-      "time_loaded_s (1.0 m/s)": 62,
-      "node_path": "D_S1S → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 63.6,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_S1S → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 67.9,
-      "time_empty_s (1.2 m/s)": 57,
-      "time_loaded_s (1.0 m/s)": 68,
-      "node_path": "D_S1S → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → D_P2"
+      "length_m": 14.6,
+      "time_empty_s (1.2 m/s)": 12,
+      "time_loaded_s (1.0 m/s)": 15,
+      "node_path": "D_S1S → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-S1-S",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 63.5,
-      "time_empty_s (1.2 m/s)": 53,
-      "time_loaded_s (1.0 m/s)": 64,
-      "node_path": "D_S1S → P_S1 → N_W2 → N_W1 → N_WH → D_WH"
+      "length_m": 10.1,
+      "time_empty_s (1.2 m/s)": 8,
+      "time_loaded_s (1.0 m/s)": 10,
+      "node_path": "D_S1S → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-S2-N",
@@ -734,73 +734,73 @@
       "from_station": "ST-S2-S",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 182.5,
-      "time_empty_s (1.2 m/s)": 152,
-      "time_loaded_s (1.0 m/s)": 182,
-      "node_path": "D_S2S → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 64,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_S2S → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 187.9,
-      "time_empty_s (1.2 m/s)": 157,
-      "time_loaded_s (1.0 m/s)": 188,
-      "node_path": "D_S2S → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 69.4,
+      "time_empty_s (1.2 m/s)": 58,
+      "time_loaded_s (1.0 m/s)": 69,
+      "node_path": "D_S2S → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 105.1,
-      "time_empty_s (1.2 m/s)": 88,
-      "time_loaded_s (1.0 m/s)": 105,
-      "node_path": "D_S2S → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → D_KT"
+      "length_m": 13,
+      "time_empty_s (1.2 m/s)": 11,
+      "time_loaded_s (1.0 m/s)": 13,
+      "node_path": "D_S2S → P_S2 → N_KT_W → N_KT → D_KT"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
+      "length_m": 25.7,
+      "time_empty_s (1.2 m/s)": 21,
+      "time_loaded_s (1.0 m/s)": 26,
       "node_path": "D_S2S → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
-      "node_path": "D_S2S → P_S2 → P_S3 → D_S3S"
+      "length_m": 25.7,
+      "time_empty_s (1.2 m/s)": 21,
+      "time_loaded_s (1.0 m/s)": 26,
+      "node_path": "D_S2S → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 42.9,
-      "time_empty_s (1.2 m/s)": 36,
-      "time_loaded_s (1.0 m/s)": 43,
-      "node_path": "D_S2S → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 44.7,
+      "time_empty_s (1.2 m/s)": 37,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_S2S → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 86.8,
-      "time_empty_s (1.2 m/s)": 72,
-      "time_loaded_s (1.0 m/s)": 87,
-      "node_path": "D_S2S → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → D_P2"
+      "length_m": 33.5,
+      "time_empty_s (1.2 m/s)": 28,
+      "time_loaded_s (1.0 m/s)": 34,
+      "node_path": "D_S2S → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-S2-S",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 82.4,
-      "time_empty_s (1.2 m/s)": 69,
-      "time_loaded_s (1.0 m/s)": 82,
-      "node_path": "D_S2S → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → D_WH"
+      "length_m": 29,
+      "time_empty_s (1.2 m/s)": 24,
+      "time_loaded_s (1.0 m/s)": 29,
+      "node_path": "D_S2S → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-S3-N",
@@ -878,73 +878,73 @@
       "from_station": "ST-S3-S",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 201.4,
-      "time_empty_s (1.2 m/s)": 168,
-      "time_loaded_s (1.0 m/s)": 201,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 45.1,
+      "time_empty_s (1.2 m/s)": 38,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_S3S → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 206.8,
-      "time_empty_s (1.2 m/s)": 172,
-      "time_loaded_s (1.0 m/s)": 207,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 50.5,
+      "time_empty_s (1.2 m/s)": 42,
+      "time_loaded_s (1.0 m/s)": 51,
+      "node_path": "D_S3S → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 124,
-      "time_empty_s (1.2 m/s)": 103,
-      "time_loaded_s (1.0 m/s)": 124,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → D_KT"
+      "length_m": 19.9,
+      "time_empty_s (1.2 m/s)": 17,
+      "time_loaded_s (1.0 m/s)": 20,
+      "node_path": "D_S3S → P_S3 → N_KT_E → N_KT → D_KT"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 42.8,
-      "time_empty_s (1.2 m/s)": 36,
-      "time_loaded_s (1.0 m/s)": 43,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → D_S1S"
+      "length_m": 44.6,
+      "time_empty_s (1.2 m/s)": 37,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_S3S → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
-      "node_path": "D_S3S → P_S3 → P_S2 → D_S2S"
+      "length_m": 25.7,
+      "time_empty_s (1.2 m/s)": 21,
+      "time_loaded_s (1.0 m/s)": 26,
+      "node_path": "D_S3S → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 24,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
+      "length_m": 25.8,
+      "time_empty_s (1.2 m/s)": 22,
+      "time_loaded_s (1.0 m/s)": 26,
       "node_path": "D_S3S → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 105.7,
-      "time_empty_s (1.2 m/s)": 88,
-      "time_loaded_s (1.0 m/s)": 106,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → D_P2"
+      "length_m": 52.4,
+      "time_empty_s (1.2 m/s)": 44,
+      "time_loaded_s (1.0 m/s)": 52,
+      "node_path": "D_S3S → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-S3-S",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 101.3,
-      "time_empty_s (1.2 m/s)": 84,
-      "time_loaded_s (1.0 m/s)": 101,
-      "node_path": "D_S3S → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → D_WH"
+      "length_m": 47.9,
+      "time_empty_s (1.2 m/s)": 40,
+      "time_loaded_s (1.0 m/s)": 48,
+      "node_path": "D_S3S → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-S4-N",
@@ -1022,73 +1022,73 @@
       "from_station": "ST-S4-S",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 220.4,
-      "time_empty_s (1.2 m/s)": 184,
-      "time_loaded_s (1.0 m/s)": 220,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 26.1,
+      "time_empty_s (1.2 m/s)": 22,
+      "time_loaded_s (1.0 m/s)": 26,
+      "node_path": "D_S4S → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 225.8,
-      "time_empty_s (1.2 m/s)": 188,
-      "time_loaded_s (1.0 m/s)": 226,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 31.5,
+      "time_empty_s (1.2 m/s)": 26,
+      "time_loaded_s (1.0 m/s)": 32,
+      "node_path": "D_S4S → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 143,
-      "time_empty_s (1.2 m/s)": 119,
-      "time_loaded_s (1.0 m/s)": 143,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → N_KT → D_KT"
+      "length_m": 38.9,
+      "time_empty_s (1.2 m/s)": 32,
+      "time_loaded_s (1.0 m/s)": 39,
+      "node_path": "D_S4S → P_S4 → P_S3 → N_KT_E → N_KT → D_KT"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 61.8,
-      "time_empty_s (1.2 m/s)": 52,
-      "time_loaded_s (1.0 m/s)": 62,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → D_S1S"
+      "length_m": 63.6,
+      "time_empty_s (1.2 m/s)": 53,
+      "time_loaded_s (1.0 m/s)": 64,
+      "node_path": "D_S4S → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 42.9,
-      "time_empty_s (1.2 m/s)": 36,
-      "time_loaded_s (1.0 m/s)": 43,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → D_S2S"
+      "length_m": 44.7,
+      "time_empty_s (1.2 m/s)": 37,
+      "time_loaded_s (1.0 m/s)": 45,
+      "node_path": "D_S4S → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 24,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
+      "length_m": 25.8,
+      "time_empty_s (1.2 m/s)": 22,
+      "time_loaded_s (1.0 m/s)": 26,
       "node_path": "D_S4S → P_S4 → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 124.7,
-      "time_empty_s (1.2 m/s)": 104,
-      "time_loaded_s (1.0 m/s)": 125,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → N_P2 → D_P2"
+      "length_m": 71.4,
+      "time_empty_s (1.2 m/s)": 60,
+      "time_loaded_s (1.0 m/s)": 71,
+      "node_path": "D_S4S → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → N_P2 → D_P2"
     },
     {
       "from_station": "ST-S4-S",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 120.3,
-      "time_empty_s (1.2 m/s)": 100,
-      "time_loaded_s (1.0 m/s)": 120,
-      "node_path": "D_S4S → P_S4 → P_S3 → P_S2 → P_S1 → N_W2 → N_W1 → N_WH → D_WH"
+      "length_m": 66.9,
+      "time_empty_s (1.2 m/s)": 56,
+      "time_loaded_s (1.0 m/s)": 67,
+      "node_path": "D_S4S → P_S4 → P_S3 → N_KT_E → N_KT → N_KT_W → P_S2 → P_S1 → N_WH → D_WH"
     },
     {
       "from_station": "ST-WAIT-B",
@@ -1166,144 +1166,144 @@
       "from_station": "ST-WAIT-P",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 101.3,
-      "time_empty_s (1.2 m/s)": 84,
-      "time_loaded_s (1.0 m/s)": 101,
-      "node_path": "D_P2 → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 90.7,
+      "time_empty_s (1.2 m/s)": 76,
+      "time_loaded_s (1.0 m/s)": 91,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 106.7,
-      "time_empty_s (1.2 m/s)": 89,
-      "time_loaded_s (1.0 m/s)": 107,
-      "node_path": "D_P2 → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 96.1,
+      "time_empty_s (1.2 m/s)": 80,
+      "time_loaded_s (1.0 m/s)": 96,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 23.9,
-      "time_empty_s (1.2 m/s)": 20,
-      "time_loaded_s (1.0 m/s)": 24,
-      "node_path": "D_P2 → N_P2 → N_KT → D_KT"
+      "length_m": 39.7,
+      "time_empty_s (1.2 m/s)": 33,
+      "time_loaded_s (1.0 m/s)": 40,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → D_KT"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 67.9,
-      "time_empty_s (1.2 m/s)": 57,
-      "time_loaded_s (1.0 m/s)": 68,
-      "node_path": "D_P2 → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → D_S1S"
+      "length_m": 14.6,
+      "time_empty_s (1.2 m/s)": 12,
+      "time_loaded_s (1.0 m/s)": 15,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 86.8,
-      "time_empty_s (1.2 m/s)": 72,
-      "time_loaded_s (1.0 m/s)": 87,
-      "node_path": "D_P2 → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → D_S2S"
+      "length_m": 33.5,
+      "time_empty_s (1.2 m/s)": 28,
+      "time_loaded_s (1.0 m/s)": 34,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 105.7,
-      "time_empty_s (1.2 m/s)": 88,
-      "time_loaded_s (1.0 m/s)": 106,
-      "node_path": "D_P2 → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 52.4,
+      "time_empty_s (1.2 m/s)": 44,
+      "time_loaded_s (1.0 m/s)": 52,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 124.7,
-      "time_empty_s (1.2 m/s)": 104,
-      "time_loaded_s (1.0 m/s)": 125,
-      "node_path": "D_P2 → N_P2 → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 71.4,
+      "time_empty_s (1.2 m/s)": 60,
+      "time_loaded_s (1.0 m/s)": 71,
+      "node_path": "D_P2 → N_P2 → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-WAIT-P",
       "to_station": "ST-WH",
       "network": "부품",
-      "length_m": 9.2,
-      "time_empty_s (1.2 m/s)": 8,
-      "time_loaded_s (1.0 m/s)": 9,
+      "length_m": 11.7,
+      "time_empty_s (1.2 m/s)": 10,
+      "time_loaded_s (1.0 m/s)": 12,
       "node_path": "D_P2 → N_P2 → N_WH → D_WH"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-CHA-1",
       "network": "부품",
-      "length_m": 104.9,
-      "time_empty_s (1.2 m/s)": 87,
-      "time_loaded_s (1.0 m/s)": 105,
-      "node_path": "D_WH → N_WH → N_P2 → N_KT → N_CH1 → D_CHA1"
+      "length_m": 86.2,
+      "time_empty_s (1.2 m/s)": 72,
+      "time_loaded_s (1.0 m/s)": 86,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → D_CHA1"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-CHA-2",
       "network": "부품",
-      "length_m": 110.3,
-      "time_empty_s (1.2 m/s)": 92,
-      "time_loaded_s (1.0 m/s)": 110,
-      "node_path": "D_WH → N_WH → N_P2 → N_KT → N_CH1 → N_CH2 → D_CHA2"
+      "length_m": 91.6,
+      "time_empty_s (1.2 m/s)": 76,
+      "time_loaded_s (1.0 m/s)": 92,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → N_CH1 → N_CH2 → D_CHA2"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-KT",
       "network": "부품",
-      "length_m": 27.5,
-      "time_empty_s (1.2 m/s)": 23,
-      "time_loaded_s (1.0 m/s)": 28,
-      "node_path": "D_WH → N_WH → N_P2 → N_KT → D_KT"
+      "length_m": 35.2,
+      "time_empty_s (1.2 m/s)": 29,
+      "time_loaded_s (1.0 m/s)": 35,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → D_KT"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-S1-S",
       "network": "부품",
-      "length_m": 63.5,
-      "time_empty_s (1.2 m/s)": 53,
-      "time_loaded_s (1.0 m/s)": 64,
-      "node_path": "D_WH → N_WH → N_W1 → N_W2 → P_S1 → D_S1S"
+      "length_m": 10.1,
+      "time_empty_s (1.2 m/s)": 8,
+      "time_loaded_s (1.0 m/s)": 10,
+      "node_path": "D_WH → N_WH → P_S1 → D_S1S"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-S2-S",
       "network": "부품",
-      "length_m": 82.4,
-      "time_empty_s (1.2 m/s)": 69,
-      "time_loaded_s (1.0 m/s)": 82,
-      "node_path": "D_WH → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → D_S2S"
+      "length_m": 29,
+      "time_empty_s (1.2 m/s)": 24,
+      "time_loaded_s (1.0 m/s)": 29,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → D_S2S"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-S3-S",
       "network": "부품",
-      "length_m": 101.3,
-      "time_empty_s (1.2 m/s)": 84,
-      "time_loaded_s (1.0 m/s)": 101,
-      "node_path": "D_WH → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → D_S3S"
+      "length_m": 47.9,
+      "time_empty_s (1.2 m/s)": 40,
+      "time_loaded_s (1.0 m/s)": 48,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → D_S3S"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-S4-S",
       "network": "부품",
-      "length_m": 120.3,
-      "time_empty_s (1.2 m/s)": 100,
-      "time_loaded_s (1.0 m/s)": 120,
-      "node_path": "D_WH → N_WH → N_W1 → N_W2 → P_S1 → P_S2 → P_S3 → P_S4 → D_S4S"
+      "length_m": 66.9,
+      "time_empty_s (1.2 m/s)": 56,
+      "time_loaded_s (1.0 m/s)": 67,
+      "node_path": "D_WH → N_WH → P_S1 → P_S2 → N_KT_W → N_KT → N_KT_E → P_S3 → P_S4 → D_S4S"
     },
     {
       "from_station": "ST-WH",
       "to_station": "ST-WAIT-P",
       "network": "부품",
-      "length_m": 9.2,
-      "time_empty_s (1.2 m/s)": 8,
-      "time_loaded_s (1.0 m/s)": 9,
+      "length_m": 11.7,
+      "time_empty_s (1.2 m/s)": 10,
+      "time_loaded_s (1.0 m/s)": 12,
       "node_path": "D_WH → N_WH → N_P2 → D_P2"
     }
   ]

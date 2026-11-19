@@ -294,7 +294,7 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 | `zone_id`, `kit_code` | 재고 기준 시트의 셀·키트 |
 | `qty` | 그 셀·키트의 마지막 `KIT_CONSUMED`·`KIT_SUPPLIED`(계약 §3.3)에 담긴 `stock` **그대로**. 서버는 더하거나 빼지 않는다. **음수도 그대로**(결품 허용 정책). 이벤트를 받기 전에는 재고 기준 `init_stock` |
 | `max_qty`, `reorder_point` | 재고 기준 시트 `max_stock`, `reorder_point` |
-| `inbound_qty` | 싣고 오는 중인 수량. FMS 공급 작업 계약(T3-45) 전이라 **늘 0** |
+| `inbound_qty` | 싣고 오는 중인 수량. `to_station`을 스테이션 기준정보의 `zone_id`로 바꾼 뒤, 같은 셀·`kit_code`의 끝나지 않은 `KIT_SUPPLY` 작업 `qty`를 모두 더한다 |
 | `updated_at` | 마지막 키트 이벤트의 `ts`. 이벤트를 받기 전에는 초기 적재 시각(서버가 기준정보를 처음 읽은 시각). null이 아니다 |
 
 받는 규칙 (`equip/{equip_id}/event`의 `KIT_*`):
@@ -307,4 +307,14 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
   같은 `ts`면 **먼저 저장된 이벤트(행 id가 작은 것)**가 남는다. 커밋 순서와 관계없이 같은 결과가 나온다.
 - 초기 적재 시각은 표시용이다. 순서 비교에 쓰지 않으므로 그보다 이른 `ts`의 이벤트도 첫 이벤트로 반영된다.
 - 재시작하면 설비별 최근 20개 복구와 **따로**, 설비·키트마다 최신 키트 이벤트(`ts` 내림차순, 같으면 id 오름차순)를 읽어 셀로 합쳐 복원한다. 다른 이벤트가 많이 쌓여도 재고가 빠지지 않는다. 복원 중에는 보내지 않는다.
-- 음수 `stock` 저장은 V6의 `CHECK (stock >= 0)`을 지우는 마이그레이션(변경안 `docs/plan/T3-64-V8__allow_negative_kit_stock.sql`, **리뷰 대기**)이 반영된 뒤 동작한다.
+- 음수 `stock`도 그대로 저장하고 보여 준다. V6에 `stock` CHECK가 없다(D-074, #61). 별도 마이그레이션은 필요 없다.
+
+`inbound_qty` 계산 규칙 (`fms/task`의 `KIT_SUPPLY`, T3-71):
+
+- 배포 전제: `docs/plan/T3-71-V8__add_fms_task_kit_supply.sql`의 DB 변경안을 사람이 검토·반영해야 한다. 현재 운영 Flyway 파일에는 새 열이 없다. 기존 `KIT_SUPPLY` 행이 있으면 원본 FMS 정보로 보정하는 방안을 먼저 확정해야 하며, 임의 수량을 채워 넣지 않는다.
+- 진행 중 작업은 상태가 `COMPLETED`, `FAILED`, `CANCELLED`가 아닌 `KIT_SUPPLY`다. 같은 셀·키트에 여러 건이면 `qty`를 합한다.
+- `KIT_SUPPLY`의 `kit_code`와 `qty`는 필수이며, 등록된 키트 코드와 `qty >= 1`만 받는다.
+- 작업의 revision이 실제로 반영됐을 때 해당 셀·키트의 `/topic/kit-stocks`를 다시 보낸다. 완료·실패·취소가 되거나 도착 셀·키트가 바뀌면 이전 항목도 다시 보낸다. 중복 메시지와 낮은 revision은 수량이나 발행을 바꾸지 않는다.
+- 키트 공급 작업이 끝나면 그 작업의 수량을 합계에서 제외한다. 같은 셀·키트에 다른 미완료 공급 작업이 없으면 `inbound_qty`는 0이 된다. 실제 `qty`는 뒤이어 받은 설비의 `KIT_SUPPLIED` 이벤트에 담긴 `stock`으로 갱신한다.
+- 도착 스테이션이 없거나 기준정보에서 구역을 찾을 수 없는 작업은 셀별 합계에 넣지 않는다.
+- `updated_at`은 재고 이벤트 시각이며 작업 시각이 아니다. 공급 작업만 바뀌면 `inbound_qty`와 발행은 바뀌지만 `updated_at`은 유지된다.

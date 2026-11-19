@@ -34,6 +34,17 @@ public final class Task {
     private int orderUpdateId;   // 재배정할 때마다 1 올린다(새 AGV 에 보내는 order 의 orderUpdateId)
     private boolean reassignable; // BLOCKED(AGV_LOST) 인 task 를 다른 AGV 에 넘겨도 되는 것으로 판정했다
 
+    /** 지금 값을 그대로 복사한 불변 용도 스냅샷(건너뛴 단계를 그 시점 값으로 발행하려고 쓴다). */
+    Task(Task o) {
+        this.type = o.type; this.taskId = o.taskId; this.planId = o.planId; this.planSeq = o.planSeq;
+        this.unit = o.unit; this.leg = o.leg; this.spec = o.spec; this.priority = o.priority;
+        this.plannedStart = o.plannedStart; this.vehicleNo = o.vehicleNo; this.source = o.source;
+        this.destination = o.destination; this.status = o.status; this.ready = o.ready; this.agvId = o.agvId;
+        this.suspendedStatus = o.suspendedStatus; this.blockCause = o.blockCause; this.revision = o.revision;
+        this.kitZone = o.kitZone; this.kitCode = o.kitCode; this.qty = o.qty; this.prevAgvId = o.prevAgvId;
+        this.orderUpdateId = o.orderUpdateId; this.reassignable = o.reassignable;
+    }
+
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
             String source, String destination) {
         this(planId, planSeq, unit, leg, spec, priority, plannedStart, source, destination, 1);
@@ -126,7 +137,8 @@ public final class Task {
     void setAgvId(String v) { agvId = v; }
     void setStatus(TaskStatus v) { status = v; }
     void setSuspendedStatus(TaskStatus v) { suspendedStatus = v; }
-    TaskStatus suspendedStatus() { return suspendedStatus; }
+    public TaskStatus suspendedStatus() { return suspendedStatus; }
+    void bumpOrderUpdateId() { orderUpdateId++; }
     void setBlockCause(String v) { blockCause = v; }
     void bump() { revision++; }
     void setReassignable(boolean v) { reassignable = v; }

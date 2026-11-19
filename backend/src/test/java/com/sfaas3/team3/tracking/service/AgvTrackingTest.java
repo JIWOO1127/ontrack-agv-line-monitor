@@ -29,7 +29,7 @@ class AgvTrackingTest {
 
         AgvStatus agv = service.agv(AGV).orElseThrow();
         assertThat(agv.x()).isEqualTo(30.0);
-        assertThat(agv.y()).isEqualTo(38.8);
+        assertThat(agv.y()).isEqualTo(23.8);
         assertThat(agv.theta()).isEqualTo(1.5708);
         assertThat(agv.lastNodeId()).isEqualTo("D_S2");
         assertThat(agv.driving()).isFalse();

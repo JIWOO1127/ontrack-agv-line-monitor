@@ -51,6 +51,8 @@ public final class TaskBoard {
     private final Map<String, String> vehicleUnit = new HashMap<>();
     private final List<TaskEvent> events = new ArrayList<>();
     private final Set<Task> touched = new LinkedHashSet<>();
+    /** 한 보고로 여러 단계를 건너뛸 때, 최종 단계 앞의 거친 단계 스냅샷(발행 순서대로). */
+    private final List<Task> passedThrough = new ArrayList<>();
     private long eventSeq = 0;
     private final long startRevision;
 
@@ -180,6 +182,13 @@ public final class TaskBoard {
 
     public List<TaskEvent> events() {
         return List.copyOf(events);
+    }
+
+    /** 건너뛴 중간 단계의 스냅샷. {@link #drainChanged} 의 최종 상태보다 먼저 발행한다. 호출하면 비워진다. */
+    public List<Task> drainPassedThrough() {
+        List<Task> out = List.copyOf(passedThrough);
+        passedThrough.clear();
+        return out;
     }
 
     /** 지난 호출 이후 바뀐 task(발행 대상). 호출하면 비워진다. */
@@ -403,6 +412,67 @@ public final class TaskBoard {
     }
 
     /**
+     * 관제 요원의 수동 재배정(§3.10). 기존 AGV 의 취소 확인이 끝났거나(BLOCKED·ORDER_CANCELLED) 끊긴 AGV 의 4-1 조건을
+     * 만족해 재배정 대기 중인(BLOCKED·reassignable) task 만 받는다. 목적지는 이미 정해져 있어 그대로 둔다.
+     * orderUpdateId 는 올라가고, 새 AGV 는 이미 진행 중인 task 가 없어야 한다.
+     */
+    public Task manualReassign(String taskId, String agvId) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.BLOCKED || !(t.reassignable() || "ORDER_CANCELLED".equals(t.blockCause()))) {
+            throw new IllegalStateException(taskId + ": 수동 재배정은 취소가 끝났거나 재배정 대기 중인 BLOCKED 만 가능 ("
+                    + t.status() + "/" + t.blockCause() + ")");
+        }
+        t.setReassignable(true);
+        return reassign(t, agvId);
+    }
+
+    /**
+     * 셀 고장으로 도착지를 바꾼다(T3-27). 현재 AGV 의 취소가 확인되어 BLOCKED(ORDER_CANCELLED) 인 task 를 새 도착지로
+     * 되돌려 보낸다: 도착지·leg 2 출발지를 바꾸고 orderUpdateId 를 올리며 막히기 전 단계로 되돌린다. AGV 는 그대로다.
+     */
+    public Task redirectToCell(String taskId, String newCell, TaskStatus resumeAs) {
+        Task t = require(taskId);
+        if (t.status() != TaskStatus.BLOCKED || t.suspendedStatus() == null) {
+            throw new IllegalStateException(taskId + ": 취소가 끝나 막힌 task 만 도착지를 바꿀 수 있다 (" + t.status() + ")");
+        }
+        String old = t.destination();
+        t.setDestination(newCell);
+        Task[] pair = units.get(t.unitKey());
+        if (pair != null && pair.length > 1 && t.leg() == 1) {
+            pair[1].setSource(newCell);
+            emit(pair[1], "TASK_UPDATED", pair[1].status(), "source=" + newCell);
+        }
+        t.bumpOrderUpdateId();
+        TaskStatus back = resumeAs != null ? resumeAs : t.suspendedStatus();
+        t.setSuspendedStatus(null);
+        t.setBlockCause(null);
+        transition(t, back, "TASK_CELL_REASSIGNED", "destination " + old + " -> " + newCell);
+        return t;
+    }
+
+    /** BLOCKED 인 task 의 막힌 이유를 바꿔 다시 내보낸다(상태·단계는 그대로). */
+    public Task setBlockCause(String taskId, String cause) {
+        Task t = require(taskId);
+        if (t.status() == TaskStatus.BLOCKED && !cause.equals(t.blockCause())) {
+            t.setBlockCause(cause);
+            emit(t, "TASK_BLOCK_CAUSE", t.status(), cause);
+        }
+        return t;
+    }
+
+    /** 이 AGV 의 진행 중 task 를 이유를 달아 BLOCKED 로 둔다(이미 BLOCKED 면 그대로). */
+    public List<Task> blockTask(String taskId, String cause) {
+        Task t = require(taskId);
+        if (!TaskStatus.RUNNING.contains(t.status())) {
+            return List.of();
+        }
+        t.setSuspendedStatus(t.status());
+        t.setBlockCause(cause);
+        transition(t, TaskStatus.BLOCKED, "TASK_BLOCKED", cause);
+        return List.of(t);
+    }
+
+    /**
      * AGV 보고로 진행 단계를 한 칸 옮긴다(보고 한 번에 한 단계). <b>가정(A-PRG)</b>: order 의 pick/drop 액션 상태를
      * 아직 모르므로 위치(lastNodeId)·주행 여부·order 완료 여부로 추정한다.
      * ASSIGNED→TO_PICKUP(order 수락) → LOADING(출발지 노드 도착·정지) → TO_DROPOFF(주행 시작) →
@@ -421,41 +491,68 @@ public final class TaskBoard {
         }
         String srcNode = t.source() == null ? null : nodeOfStation.apply(t.source()).orElse(null);
         String dstNode = t.destination() == null ? null : nodeOfStation.apply(t.destination()).orElse(null);
-        switch (t.status()) {
-            case ASSIGNED -> transition(t, TaskStatus.TO_PICKUP, "TO_PICKUP", "order accepted");
-            case TO_PICKUP -> {
-                if (!p.driving() && srcNode != null && srcNode.equals(p.lastNodeId())) {
-                    transition(t, TaskStatus.LOADING, "PICKUP_STARTED", "at " + srcNode);
-                } else {
-                    return Optional.empty();
-                }
-            }
-            case LOADING -> {
-                if (p.driving()) {
-                    transition(t, TaskStatus.TO_DROPOFF, "PICKUP_COMPLETED", "departed");
-                } else {
-                    return Optional.empty();
-                }
-            }
-            case TO_DROPOFF -> {
-                if (!p.driving() && dstNode != null && dstNode.equals(p.lastNodeId())) {
-                    transition(t, TaskStatus.UNLOADING, "UNLOADING_STARTED", "at " + dstNode);
-                } else {
-                    return Optional.empty();
-                }
-            }
-            case UNLOADING -> {
-                if (p.orderFinished() && !p.driving() && dstNode != null && dstNode.equals(p.lastNodeId())) {
-                    transition(t, TaskStatus.COMPLETED, "TASK_COMPLETED", "order finished");
-                } else {
-                    return Optional.empty();
-                }
-            }
-            default -> {
-                return Optional.empty();
+        // 적재물(loadIds)을 아는 보고는 빠진 중간 보고를 건너 단계를 앞으로만 보정한다(되돌아가지 않는다).
+        // 근거: orderId 일치 + 기대 적재물(차체 body_no, 없으면 task_id) 탑재 + 픽업 노드를 지남(nodeStates 에 없음).
+        boolean known = p.loadIds() != null;
+        boolean loadedOk = known && p.loadIds().contains(expectedLoad(t));
+        boolean passedPickup = srcNode != null && p.pendingNodes() != null && !p.pendingNodes().contains(srcNode);
+        boolean changed = false;
+        if (t.status() == TaskStatus.ASSIGNED) {
+            step(t, changed, TaskStatus.TO_PICKUP, "TO_PICKUP", "order accepted");
+            changed = true;
+            if (!known) {
+                return Optional.of(t);
             }
         }
-        return Optional.of(t);
+        if (known && (t.status() == TaskStatus.TO_PICKUP || t.status() == TaskStatus.LOADING)
+                && !p.loadIds().isEmpty() && !loadedOk) {
+            // 다른 차체/적재물을 실었다(잘못된 셀 픽업 등): 보정하지 않고 막힘 사유로 남긴다
+            t.setSuspendedStatus(t.status());
+            t.setBlockCause("LOAD_MISMATCH");
+            transition(t, TaskStatus.BLOCKED, "TASK_BLOCKED", "LOAD_MISMATCH loads=" + p.loadIds());
+            return Optional.of(t);
+        }
+        if (t.status() == TaskStatus.TO_PICKUP) {
+            if (!p.driving() && srcNode != null && srcNode.equals(p.lastNodeId())) {
+                step(t, changed, TaskStatus.LOADING, "PICKUP_STARTED", "at " + srcNode);
+                changed = true;
+            } else if (loadedOk && passedPickup) {
+                step(t, changed, TaskStatus.LOADING, "PICKUP_STARTED", "load aboard, passed " + srcNode);
+                changed = true;
+            }
+        }
+        if (t.status() == TaskStatus.LOADING) {
+            if (p.driving()) {
+                step(t, changed, TaskStatus.TO_DROPOFF, "PICKUP_COMPLETED", "departed");
+                changed = true;
+            } else if (loadedOk && passedPickup) {
+                step(t, changed, TaskStatus.TO_DROPOFF, "PICKUP_COMPLETED", "load aboard, passed " + srcNode);
+                changed = true;
+            }
+        }
+        if (t.status() == TaskStatus.TO_DROPOFF && !p.driving() && dstNode != null && dstNode.equals(p.lastNodeId())) {
+            step(t, changed, TaskStatus.UNLOADING, "UNLOADING_STARTED", "at " + dstNode);
+            changed = true;
+        }
+        if (t.status() == TaskStatus.UNLOADING && p.orderFinished() && !p.driving() && dstNode != null
+                && dstNode.equals(p.lastNodeId()) && (!known || p.loadIds().isEmpty())) {
+            step(t, changed, TaskStatus.COMPLETED, "TASK_COMPLETED", "order finished");
+            changed = true;
+        }
+        return changed ? Optional.of(t) : Optional.empty();
+    }
+
+    /** 이미 이번 보고에서 한 번 옮겼다면 그 상태를 스냅샷으로 남기고 다음 단계로 옮긴다. */
+    private void step(Task t, boolean movedAlready, TaskStatus to, String type, String detail) {
+        if (movedAlready) {
+            passedThrough.add(new Task(t));
+        }
+        transition(t, to, type, detail);
+    }
+
+    /** 차체의 loadId 는 body_no, 없으면 task_id(interface.md §3.9 loads). */
+    private static String expectedLoad(Task t) {
+        return t.vehicleNo() != null ? t.vehicleNo() : t.taskId();
     }
 
     /** AGV 통신 끊김 등으로 막힘. 진행 중이던 task 를 BLOCKED 로(원래 단계는 보존). 재배정(S06)은 나중 범위. */
