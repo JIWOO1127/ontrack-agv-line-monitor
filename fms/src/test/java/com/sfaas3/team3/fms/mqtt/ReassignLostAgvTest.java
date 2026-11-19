@@ -51,7 +51,7 @@ class ReassignLostAgvTest {
             ns.append(ns.length() == 0 ? "" : ",").append("{\"nodeId\":\"").append(r).append("\"}");
         }
         return "{\"orderId\":\"" + orderId + "\",\"lastNodeId\":\"" + node + "\",\"driving\":" + driving
-                + ",\"loads\":" + (loaded ? "[{\"loadId\":\"L1\"}]" : "[]")
+                + ",\"loads\":" + (loaded ? "[{\"loadId\":\"V1\"}]" : "[]")
                 + ",\"batteryState\":{\"batteryCharge\":80.0},\"errors\":[]"
                 + ",\"nodeStates\":[" + ns + "],\"edgeStates\":" + (remaining.isEmpty() ? "[]" : "[{}]")
                 + ",\"actionStates\":[" + actions + "]}";

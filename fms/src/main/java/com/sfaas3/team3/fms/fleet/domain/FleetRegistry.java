@@ -37,10 +37,19 @@ public final class FleetRegistry {
      */
     public record AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
                             int errorCount, boolean orderFinished, List<ActionResult> actions, boolean paused,
-                            boolean loaded, boolean routeEmpty, List<String> pendingNodes) {
+                            boolean loaded, boolean routeEmpty, List<String> pendingNodes,
+                            List<String> loadIds) {
         public AgvReport {
             actions = actions == null ? List.of() : List.copyOf(actions);
-            pendingNodes = pendingNodes == null ? List.of() : List.copyOf(pendingNodes);
+            pendingNodes = pendingNodes == null ? null : List.copyOf(pendingNodes); // null = 경로 미확인
+            loadIds = loadIds == null ? null : List.copyOf(loadIds); // null = 적재물 ID 를 모른다
+        }
+
+        public AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,
+                         int errorCount, boolean orderFinished, List<ActionResult> actions, boolean paused,
+                         boolean loaded, boolean routeEmpty, List<String> pendingNodes) {
+            this(agvId, orderId, lastNodeId, driving, batteryPct, errorCount, orderFinished, actions, paused,
+                    loaded, routeEmpty, pendingNodes, null);
         }
 
         public AgvReport(String agvId, String orderId, String lastNodeId, boolean driving, Double batteryPct,

@@ -249,7 +249,7 @@ public final class FmsMqttHandler {
         // 취소가 끝난 AGV 의 state 는 정상 완료와 같은 모양(orderId 유지, 남은 경로 없음)이라 구분할 수 없다.
         if (!cancelSucceeded && actions.openCancel(agvId).isEmpty()) {
             board.onAgvProgress(new AgvProgress(agvId, report.orderId(), report.lastNodeId(), report.driving(),
-                    report.orderFinished()));
+                    report.orderFinished(), report.loadIds(), report.pendingNodes()));
         }
         lastNodeByAgv.put(agvId, report.lastNodeId()); // ETA 다시 계산용 위치. 취소 중이어도 위치는 맞다
         afterChange();
@@ -541,7 +541,7 @@ public final class FmsMqttHandler {
             AgvReport r = last.get();
             Optional<String> pickup = board.pickupNodeOf(task.get());
             if (!r.loaded() && r.driving() && task.get().taskId().equals(r.orderId()) && pickup.isPresent()
-                    && r.pendingNodes().contains(pickup.get())) {
+                    && r.pendingNodes() != null && r.pendingNodes().contains(pickup.get())) {
                 board.markReassignable(task.get().taskId());
             }
         }
@@ -913,6 +913,9 @@ public final class FmsMqttHandler {
     }
 
     private void publishChanges() {
+        for (Task t : board.drainPassedThrough()) {
+            bus.publish(Topics.FMS_TASK, messages.task(t, currentEta(t))); // 건너뛴 중간 단계(최종 단계 앞)
+        }
         for (Task t : board.drainChanged()) {
             boolean done = t.status() == TaskStatus.COMPLETED || t.status() == TaskStatus.FAILED
                     || t.status() == TaskStatus.CANCELLED;

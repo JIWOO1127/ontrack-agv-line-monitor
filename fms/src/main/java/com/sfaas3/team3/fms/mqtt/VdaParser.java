@@ -37,18 +37,34 @@ public final class VdaParser {
         boolean paused = n.path("paused").asBoolean(false);
         boolean loaded = n.path("loads").isArray() && !n.path("loads").isEmpty();
         return new AgvReport(agvId, orderId, lastNode, driving, battery, errors, finished,
-                actionResults(n), paused, loaded, routeEmpty, pendingNodes(n));
+                actionResults(n), paused, loaded, routeEmpty, pendingNodes(n), loadIds(n));
     }
 
-    /** nodeStates 에 남은 노드 ID(순서대로). */
-    private static List<String> pendingNodes(JsonNode n) {
+    /** loads[].loadId (비어 있지 않은 것만). loads 필드가 없거나 배열이 아니면 모르는 것(null). */
+    private static List<String> loadIds(JsonNode n) {
+        if (!n.path("loads").isArray()) {
+            return null;
+        }
         List<String> out = new ArrayList<>();
-        if (n.path("nodeStates").isArray()) {
-            for (JsonNode ns : n.path("nodeStates")) {
-                String id = blankToNull(ns.path("nodeId").asString(null));
-                if (id != null) {
-                    out.add(id);
-                }
+        for (JsonNode l : n.path("loads")) {
+            String id = blankToNull(l.path("loadId").asString(null));
+            if (id != null) {
+                out.add(id);
+            }
+        }
+        return out;
+    }
+
+    /** nodeStates 에 남은 노드 ID(순서대로). nodeStates 가 없거나 배열이 아니면 null(경로 미확인. 빈 경로와 다르다). */
+    private static List<String> pendingNodes(JsonNode n) {
+        if (!n.path("nodeStates").isArray()) {
+            return null;
+        }
+        List<String> out = new ArrayList<>();
+        for (JsonNode ns : n.path("nodeStates")) {
+            String id = blankToNull(ns.path("nodeId").asString(null));
+            if (id != null) {
+                out.add(id);
             }
         }
         return out;

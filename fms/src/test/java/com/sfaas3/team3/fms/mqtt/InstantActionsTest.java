@@ -60,7 +60,7 @@ class InstantActionsTest {
     static String state(String orderId, String node, boolean driving, boolean paused, boolean loaded,
             boolean routeEmpty, String actions, String errors) {
         return "{\"orderId\":\"" + orderId + "\",\"lastNodeId\":\"" + node + "\",\"driving\":" + driving
-                + ",\"paused\":" + paused + ",\"loads\":" + (loaded ? "[{\"loadId\":\"L1\"}]" : "[]")
+                + ",\"paused\":" + paused + ",\"loads\":" + (loaded ? "[{\"loadId\":\"" + BODY + "\"}]" : "[]")
                 + ",\"batteryState\":{\"batteryCharge\":80.0},\"errors\":[" + errors + "]"
                 + ",\"nodeStates\":" + (routeEmpty ? "[]" : "[{}]") + ",\"edgeStates\":" + (routeEmpty ? "[]" : "[{}]")
                 + ",\"actionStates\":[" + actions + "]}";
