@@ -37,6 +37,32 @@ describe('AppHeader', () => {
     expect(text).toContain('관제 요원 1116')
   })
 
+  it('가짜 데이터 메뉴: 시작 시각을 고르면 저장하고 새로 고친다 (T3-67)', async () => {
+    sessionStorage.clear()
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const { wrapper } = await setup()
+    expect(wrapper.find('[data-test="fake-menu"]').exists()).toBe(false)
+    await wrapper.get('[data-test="fake-badge"]').trigger('click')
+    const items = wrapper.findAll('[data-test="fake-menu"] [role="menuitemradio"]')
+    expect(items.map((b) => b.text())).toEqual([
+      '5분 전부터 (기본)',
+      '1시간 전부터',
+      '2시간 전부터',
+      '오늘 근무 시작부터',
+    ])
+    expect(items[0].attributes('aria-checked')).toBe('true')
+    // 지금 것을 다시 고르면 아무것도 안 함
+    await wrapper.get('[data-test="fake-start-5m"]').trigger('click')
+    expect(reload).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="fake-badge"]').trigger('click')
+    await wrapper.get('[data-test="fake-start-2h"]').trigger('click')
+    expect(sessionStorage.getItem('ontrack.fake.start')).toBe('2h')
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+    sessionStorage.clear()
+  })
+
   it('관리 메뉴는 ADMIN만 보인다', async () => {
     const { wrapper } = await setup()
     expect(wrapper.find('[data-test="nav-admin"]').exists()).toBe(false)
