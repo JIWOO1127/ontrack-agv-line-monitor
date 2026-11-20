@@ -64,7 +64,7 @@ const stage = computed(() => recommendationStage(props.alert))
         <span class="ov-muted"> {{ uiText('· 검사 라인 컨베이어') }}</span>
       </dd>
       <template v-if="alert.causes?.length">
-        <dt>{{ uiText('원인 후보') }}</dt>
+        <dt>{{ uiText('원인') }}</dt>
         <dd>
           <ul>
             <li v-for="(c, i) in alert.causes" :key="i">
@@ -74,7 +74,7 @@ const stage = computed(() => recommendationStage(props.alert))
         </dd>
       </template>
       <template v-if="alert.suggestions?.length">
-        <dt>{{ uiText('조치 제안') }}</dt>
+        <dt>{{ uiText('할 일') }}</dt>
         <dd>
           <ul>
             <li v-for="(s, i) in alert.suggestions" :key="i">

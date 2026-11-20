@@ -50,7 +50,7 @@ export const SPEC_LABEL = { CARGO: '카고', PASSENGER: '패신저', WAV: 'WAV',
 export const LEVEL_LABEL = { INFO: '알림', WARNING: '주의', CRITICAL: '위험' }
 export const ALERT_STATE_LABEL = { OPEN: '미확인', ACKED: '확인함', CLEARED: '해제' }
 export const ALERT_KIND_LABEL = {
-  LINE_STOP_RISK: '메인 라인 정지 권고',
+  LINE_STOP_RISK: '메인 라인 정지', // 정지를 권하지 않는다: 멈추지 않게 원인을 처리하라는 경보 (11/19)
   INSPECTION_IDLE: '검사 라인 대기 권고',
   LINE_BLOCKED: '라인 막힘',
   EQUIP_DOWN: '설비 고장',
@@ -58,6 +58,23 @@ export const ALERT_KIND_LABEL = {
   INV_TRIP: '인버터 트립',
   COMM_LOST: '통신 끊김',
   BATTERY_LOW: '배터리 부족',
+  AGV_STALLED: 'AGV 진행 없음',
+}
+// 경보 조치 코드 (T3-75 actions[].code). 서버 message가 있으면 그 글자를 먼저 쓴다
+export const ALERT_ACTION_LABEL = {
+  FIELD_CHECK: '현장 확인',
+  OBSTACLE_CHECK: '주변 장애물 확인',
+  CALL_FMS: 'FMS 담당 호출',
+}
+
+// 시작 시각부터 지금까지 → '45초째' · '3분째' · '1시간 5분째'. 시작을 모르면 ''
+export function sinceText(fromMs, nowMs) {
+  if (!isNum(fromMs) || !isNum(nowMs)) return ''
+  const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000))
+  if (s < 60) return `${s}${uiText('초째')}`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}${uiText('분째')}`
+  return `${Math.floor(m / 60)}${uiText('시간 ')}${m % 60}${uiText('분째')}`
 }
 export const EQUIP_STATE_LABEL = {
   RUN: '가동',

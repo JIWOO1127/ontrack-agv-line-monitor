@@ -25,6 +25,8 @@ import {
 } from './sceneLayout'
 import { buildFactory } from './buildFactory'
 import { createAgvView, updateAgvView, disposeAgvView } from './agvMesh'
+import { stalledByAgv } from '../control/summary'
+import { agvIssueMap, issueRing } from '../control/agvIssues'
 import { createOverlays } from './overlays'
 import { createBodies } from './bodies'
 import { createZoneStatus } from './zoneStatus'
@@ -363,6 +365,9 @@ function syncAgvs(now) {
   const seen = new Set()
   let changed = false
   const sel = store.selected
+  const stalled = stalledByAgv(store.alerts) // T3-76: 진행 없음 → 이름표 'N분째'
+  const issues = agvIssueMap(store.alerts, store.agvs, store.tasks) // T3-76: 심각도 → 고리·이름표 색
+  const wall = Date.now()
   for (const agv of Object.values(store.agvs)) {
     if (!agv?.agvId) continue
     let v = views.get(agv.agvId)
@@ -379,9 +384,10 @@ function syncAgvs(now) {
         vehicles: store.vehicles,
         task: taskOfAgv(agv, store.tasks),
       }),
-      tag: agvTag(agv, S.layout),
+      tag: agvTag(agv, S.layout, stalled[agv.agvId] || null, wall, issues[agv.agvId] || null),
       hovered: hoveredId === agv.agvId,
       selected: sel?.kind === 'agv' && sel.id === agv.agvId,
+      ring: issueRing(issues[agv.agvId]),
     })
     seen.add(agv.agvId)
   }
@@ -780,11 +786,31 @@ onBeforeUnmount(() => {
 .fs-agv-tag.is-fault {
   color: var(--critical);
 }
+.fs-agv-tag.is-stalled {
+  color: var(--text);
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  border-left-color: var(--warning);
+  font-weight: 600;
+}
+.fs-agv-tag.is-danger {
+  color: var(--critical);
+  background: var(--critical-bg);
+  border-color: var(--critical);
+  border-left-color: var(--critical);
+  font-weight: 600;
+}
 .fs-agv-tag.is-lost {
   color: var(--text-3);
   border-style: dashed;
   border-left-style: solid;
   border-left-color: var(--unknown);
+}
+/* 끊긴 채 위험(적재 중·작업 모름): 점선은 두고 글자·띠만 빨강 */
+.fs-agv-tag.is-lost.is-danger {
+  color: var(--critical);
+  background: var(--critical-bg);
+  border-left-color: var(--critical);
 }
 
 /* 선택 AGV 목적지 */

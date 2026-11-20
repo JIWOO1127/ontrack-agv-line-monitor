@@ -11,7 +11,10 @@ import {
   hms,
   label,
   mss,
+  sinceText,
 } from '../control/format'
+import { stalledInfo } from '../control/summary'
+import { useNow } from '../control/useNow'
 import OvIcon from '../control/OvIcon.vue'
 import { agvBusy } from '@/domain/plantItems'
 import { BATTERY_LOW_DEFAULT } from '@/domain/master/adapter'
@@ -21,9 +24,12 @@ const props = defineProps({
   agv: { type: Object, required: true },
   task: { type: Object, default: null }, // agv.taskId 의 Task (없으면 null)
   batteryLow: { type: Number, default: BATTERY_LOW_DEFAULT }, // 배터리 주의 기준(%), agvBatteryLow(layout, id)
+  stalled: { type: Object, default: null }, // 열린 AGV_STALLED 경보 (T3-76) → '진행 없음 N분째 · 위치' 줄
 })
 const emit = defineEmits(['close', 'select', 'camera'])
 
+const now = useNow()
+const stall = computed(() => (props.stalled ? stalledInfo(props.stalled, props.agv) : null))
 const lost = computed(() => props.agv.comm === 'LOST')
 const none = computed(() => props.agv.comm === 'NONE')
 const battery = computed(() => {
@@ -79,6 +85,15 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
     </div>
 
     <dl class="ov-props scroll">
+      <template v-if="stall">
+        <dt>{{ uiText('진행 없음') }}</dt>
+        <dd class="is-warning" data-test="agv-stalled">
+          <b class="mono">{{ sinceText(stall.since, now) || '—' }}</b
+          ><template v-if="stall.node">
+            · <span class="mono">{{ stall.node }}</span></template
+          >
+        </dd>
+      </template>
       <dt>{{ uiText('상태') }}</dt>
       <dd>
         <span data-test="busy">{{

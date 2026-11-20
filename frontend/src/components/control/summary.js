@@ -3,7 +3,7 @@
 import { agvBusy } from '@/domain/plantItems'
 import { isCharging } from '@/domain/chargers'
 import { agvBatteryLow } from '@/domain/master/adapter'
-import { ALERT_KIND_LABEL } from './format'
+import { ALERT_ACTION_LABEL, ALERT_KIND_LABEL } from './format'
 
 export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
 
@@ -33,10 +33,25 @@ export function sortAlerts(alerts) {
     )
 }
 
-// 경보 배너: 미확인 CRITICAL만, 가장 최근 것이 앞
+/* ───────── 경보 단계 (T3-76, 서지우 11/19): 행동 기준 3단계 → 알람 피로 줄이기 ─────────
+ * DECIDE 판단 필요: 메인 라인 정지 CRITICAL, 라인 막힘 → 위 배너 + 확인 (소리·강조는 이 단계만)
+ *   + AGV 위험(agvIssues.agvBannerItems, 11/19)도 배너에, 항상 맨 앞에 붙인다(ControlOverlay)
+ * ACT    조치 필요: 진행 없음·통신 끊김·설비 고장·그 밖 → 경보 목록 카드 + 3D 색, 배너·소리 없음
+ * RECORD 기록만: 빈 AGV 자동 재배정, 셀 고장 → S4 배정 → 경보 목록에 안 올림(작업 목록·이력에만)
+ *   기록만 종류 이름은 T3-75 alerts.md 확정 뒤 RECORD_KINDS에 넣는다 */
+export const RECORD_KINDS = []
+export function alertTier(alert) {
+  if (!alert) return null
+  if (RECORD_KINDS.includes(alert.kind)) return 'RECORD'
+  if (alert.kind === 'LINE_BLOCKED') return 'DECIDE'
+  if (RECOMMENDATION_KINDS.includes(alert.kind) && alert.level === 'CRITICAL') return 'DECIDE'
+  return 'ACT'
+}
+
+// 경보 배너: 판단 필요 단계의 미확인만, 가장 최근 것이 앞
 export function bannerItems(alerts) {
   return sortAlerts(alerts)
-    .filter((a) => a.state === 'OPEN' && a.level === 'CRITICAL')
+    .filter((a) => a.state === 'OPEN' && alertTier(a) === 'DECIDE')
     .map((a) => ({
       id: a.id,
       kindLabel: ALERT_KIND_LABEL[a.kind] || '경보',
@@ -56,8 +71,7 @@ export function recommendationStage(alert) {
     if (alert.advice === 'STOP') return { stage: 'stop', text: '정지 권고', cls: 'is-critical' }
     return { stage: 'info', text: '살펴보는 중', cls: '' }
   }
-  if (alert.level === 'CRITICAL')
-    return { stage: 'critical', text: '정지 권고', cls: 'is-critical' }
+  if (alert.level === 'CRITICAL') return { stage: 'critical', text: '위험', cls: 'is-critical' } // 메인 라인: '정지 권고' 대신 단계만 (11/19)
   if (alert.level === 'WARNING') return { stage: 'warning', text: '주의', cls: 'is-warning' }
   return { stage: 'info', text: '알림', cls: '' }
 }
@@ -425,4 +439,70 @@ export function legProgress(status) {
   if (status === 'COMPLETED') return { done: LEG_STEPS.length, total: LEG_STEPS.length }
   const i = LEG_STEPS.indexOf(status)
   return { done: i < 0 ? 0 : i + 1, total: LEG_STEPS.length }
+}
+
+/* ───────── AGV 진행 없음 (T3-76) ───────── */
+export const STALLED = 'AGV_STALLED'
+const isOpen = (a) => !!a && a.state !== 'CLEARED'
+const sinceOf = (a) => a?.since ?? a?.openedAt ?? null
+
+// 열린 진행 없음 경보: AGV ID → 경보 (같은 AGV에 여러 건이면 가장 최근에 멈춘 것)
+export function stalledByAgv(alerts) {
+  const out = {}
+  for (const a of toList(alerts)) {
+    if (a.kind !== STALLED || !isOpen(a) || !a.target) continue
+    const prev = out[a.target]
+    if (!prev || (sinceOf(a) ?? 0) > (sinceOf(prev) ?? 0)) out[a.target] = a
+  }
+  return out
+}
+
+// 진행 없음 카드 글자: 위치(경보 node → 없으면 AGV 마지막 노드), 작업, 언제부터, 조치(코드면 한국어 이름)
+export function stalledInfo(alert, agv = null) {
+  return {
+    agvId: alert?.target ?? null,
+    node: alert?.node ?? agv?.lastNodeId ?? null,
+    taskId: alert?.taskId ?? agv?.taskId ?? null,
+    since: sinceOf(alert),
+    actions: (alert?.suggestions || []).map((t) => ALERT_ACTION_LABEL[t] || t).filter(Boolean),
+  }
+}
+
+// 정지 권고의 원인이 된 진행 없음 경보들. 원인 글자에 그 AGV ID가 있거나(백엔드가 설명 끝에 붙임),
+// 원인 코드가 AGV_STALLED이면 열린 진행 없음 전부. 권고 카드 안에 넣고 따로 카드를 띄우지 않는다
+export function stalledCauseOf(rec, alerts) {
+  if (!rec || !RECOMMENDATION_KINDS.includes(rec.kind) || rec.state === 'CLEARED') return []
+  const open = Object.values(stalledByAgv(alerts))
+  const text = (rec.causes || []).join(' ')
+  const hit = open.filter((s) => text.includes(s.target))
+  if (hit.length) return hit
+  return (rec.causeCodes || []).includes(STALLED) ? open : []
+}
+
+// 경보 목록 묶기: 같은 종류가 GROUP_MIN개 이상이면 한 줄로(그 종류 첫 경보 자리). 나머지는 그대로
+export const GROUP_MIN = 3
+export function groupAlerts(list) {
+  const count = {}
+  for (const a of list || []) count[a.kind] = (count[a.kind] || 0) + 1
+  const out = []
+  const groups = new Map()
+  for (const a of list || []) {
+    if (count[a.kind] < GROUP_MIN) {
+      out.push({ key: a.id, alert: a })
+      continue
+    }
+    let g = groups.get(a.kind)
+    if (!g) {
+      g = { key: `g-${a.kind}`, kind: a.kind, items: [], unack: 0 }
+      groups.set(a.kind, g)
+      out.push(g)
+    }
+    g.items.push(a)
+    if (needsAck(a)) g.unack++
+  }
+  for (const g of groups.values()) {
+    const unit = g.items.every((a) => a.targetKind === 'AGV' || a.kind === STALLED) ? '대' : '건'
+    g.label = `${ALERT_KIND_LABEL[g.kind] || g.kind} ${g.items.length}${unit}`
+  }
+  return out
 }

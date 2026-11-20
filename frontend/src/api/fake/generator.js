@@ -23,6 +23,15 @@ export const DEFAULT_CONFIG = {
   firstAlertMs: [10000, 20000],
   commLossEveryMs: 180000, // 0이면 통신 끊김 흉내를 끈다
   commLossMs: 7000,
+  stallEveryMs: 150000, // 0이면 AGV 진행 없음 흉내를 끈다 (T3-76)
+  stallAfterMs: 20000, // 멈춘 뒤 이만큼 지나면 AGV_STALLED 경보 (서버 판정 시간 흉내)
+  stallHoldMs: 110000, // 멈춰 있는 시간
+  stallFirstMs: null, // 첫 진행 없음까지 (null = stallEveryMs / 3). 장면 바로가기 ?scene=stall 은 0
+  // 멈출 때마다 돌아가며 쓰는 이유 (T3-76 AGV 이상 심각도). 백엔드가 이미 주는 값만 흉내 낸다:
+  //   NONE 이유 없음 → AGV_STALLED 경보(위험·이유 모름), ACTION_ERROR AGV errors actionError(위험),
+  //   CANCELLED_LOADED task BLOCKED·ORDER_CANCELLED_LOADED(위험), AGV_LOST task BLOCKED·AGV_LOST(주의),
+  //   ORDER_CANCELLED task BLOCKED·ORDER_CANCELLED(알림). 경보 없이 AGV·task 값만 바뀐다
+  stallReasons: ['NONE', 'ACTION_ERROR', 'AGV_LOST', 'CANCELLED_LOADED', 'ORDER_CANCELLED'],
   batteryScale: 5, // 운영 기준 시트의 소모·충전 속도 × 이 값 (시연에서 충전 장면이 보이게)
   reworkEvery: 4, // N대 중 1대 재작업
   taskRefreshMs: 2000,
@@ -330,7 +339,13 @@ export function createGenerator(sheets, opts = {}) {
     assignment: t.assignment ? { ...t.assignment } : null,
     updatedAt: t.updatedAt,
   })
-  const pubAlert = (a) => ({ ...a, causes: [...a.causes], suggestions: [...a.suggestions] })
+  const pubAlert = (a) => ({
+    ...a,
+    causes: [...a.causes],
+    suggestions: [...a.suggestions],
+    ...(a.causeItems ? { causeItems: a.causeItems.map((c) => ({ ...c })) } : {}),
+    ...(a.actionCodes ? { actionCodes: [...a.actionCodes] } : {}),
+  })
 
   const emit = (kind, item) => out.push({ kind, item })
   const emitVehicle = (v) => emit('vehicle', pubVehicle(v))
@@ -792,6 +807,12 @@ export function createGenerator(sheets, opts = {}) {
   }
 
   function stepAgv(a, dt) {
+    if (a.stalled && a.comm === 'OK') {
+      // 진행 없음 흉내: 통신은 되는데(상태 메시지는 계속 감) 길 중간에서 움직이지 않는다
+      a.driving = false
+      a.updatedAt = now
+      return
+    }
     if (a.comm === 'LOST') {
       a.driving = false
       if (now >= a.commUntil) {
@@ -957,11 +978,14 @@ export function createGenerator(sheets, opts = {}) {
     LINE_STOP_RISK: { alert: null, nextAt: 0, margin: 0, recoverFor: 0, t: 0 },
     INSPECTION_IDLE: { alert: null, nextAt: 0, arrival: 0, t: 0 },
     COMM: { nextAt: 0 },
+    STALL: { nextAt: 0, agv: null, since: 0, until: 0, alert: null },
   }
   function scheduleAlerts() {
     scen.LINE_STOP_RISK.nextAt = now + between(cfg.firstAlertMs)
     scen.INSPECTION_IDLE.nextAt = now + between(cfg.firstAlertMs) + 15000
     scen.COMM.nextAt = cfg.commLossEveryMs > 0 ? now + cfg.commLossEveryMs / 2 : Infinity
+    scen.STALL.nextAt =
+      cfg.stallEveryMs > 0 ? now + (cfg.stallFirstMs ?? cfg.stallEveryMs / 3) : Infinity
   }
   if (alertsOn) scheduleAlerts()
 
@@ -976,6 +1000,13 @@ export function createGenerator(sheets, opts = {}) {
       stepInspectionIdle()
     }
     stepCommLoss()
+    stepStall()
+  }
+
+  // 정지 권고 원인: 진행 없음 차체 AGV가 있으면 맨 앞에 (백엔드는 권고 설명 끝에 붙여 보냄)
+  const lsrCauses = (base) => {
+    const c = stallCause()
+    return c ? [c, ...(base || [])] : [...(base || [])]
   }
 
   function stepLineStopRisk() {
@@ -989,16 +1020,17 @@ export function createGenerator(sheets, opts = {}) {
       s.margin = 100 + Math.round(random() * 20)
       s.recoverFor = 0
       s.t = 0
+      s.base = [
+        charging ? `차체 AGV 부족 (${charging.agvId} 충전 중)` : '차체 AGV 부족',
+        `${cell} 셀 만차`,
+      ]
       s.alert = openAlert({
         kind: 'LINE_STOP_RISK',
         level: 'WARNING',
-        title: '메인 라인 정지 주의',
+        title: '메인 라인 정지',
         target: 'BF',
         marginSec: s.margin,
-        causes: [
-          charging ? `차체 AGV 부족 (${charging.agvId} 충전 중)` : '차체 AGV 부족',
-          `${cell} 셀 만차`,
-        ],
+        causes: lsrCauses(s.base),
         suggestions: ['유휴 차체 AGV 우선 배정', 'S4 대체 투입'],
       })
       return
@@ -1026,7 +1058,8 @@ export function createGenerator(sheets, opts = {}) {
       {
         marginSec: s.margin,
         level,
-        title: level === 'CRITICAL' ? '메인 라인 정지 권고' : '메인 라인 정지 주의',
+        title: '메인 라인 정지',
+        causes: lsrCauses(s.base),
       },
       { reopen: level === 'CRITICAL' && a.level !== 'CRITICAL' },
     )
@@ -1103,14 +1136,135 @@ export function createGenerator(sheets, opts = {}) {
     a.commUntil = now + cfg.commLossMs
     a.updatedAt = now
     emit('agv', pubAgv(a)) // 서버가 끊김을 알리는 마지막 메시지 흉내
+    // 원인·조치는 서버(docs/api/alerts.md "AGV 통신 끊김 원인·조치")와 같은 4줄 + 현장 확인. 코드는 causeItems로
+    const t = a.mission?.taskId ? tasks.get(a.mission.taskId) : null
+    const load = a.loads[0]
+    const node = a.lastNodeId || '모름'
+    const items = [
+      { code: 'COMM_LOST', text: `${a.agvId} 신호 없음` },
+      { code: 'AGV_LAST_NODE', text: `끊기기 직전 위치: 노드 ${node}` },
+      t
+        ? { code: 'AGV_TRANSFER', text: `끊기기 직전 작업: 운반 중 ${t.taskId} · 단계 ${t.status}` }
+        : { code: 'AGV_NO_TRANSFER', text: '끊기기 직전 작업: 운반 중 아님' },
+      {
+        code: 'AGV_LOAD',
+        text: `끊기기 직전 적재(AGV 보고): ${load ? `${load.loadType === 'KIT' ? '키트' : '차체'} ${load.loadId}` : '없음'}`,
+      },
+    ]
     openAlert({
       kind: 'COMM_LOST',
-      level: 'CRITICAL',
+      level: 'WARNING',
       title: `${a.agvId} 통신 끊김`,
       target: a.agvId,
       targetKind: 'AGV',
-      causes: ['5초 넘게 상태 메시지 없음'],
+      causes: items.map((c) => c.text),
+      causeItems: items,
+      suggestions: [`현장 확인 필요: ${a.agvId}을(를) 노드 ${node} 부근에서 확인`],
     })
+  }
+
+  /* ───────── AGV 진행 없음 (T3-76) ─────────
+   * 작업 중인 AGV(차체 우선) 하나가 길 중간에 멈춘다 → stallAfterMs 뒤 AGV_STALLED 경보 →
+   * 차체 AGV면 메인 라인 정지 권고의 원인으로 붙는다 → stallHoldMs 뒤 다시 움직이고 경보 해제 */
+  function stallCause() {
+    const s = scen.STALL
+    if (!s.alert || s.alert.state === 'CLEARED' || s.agv?.kind !== 'BODY') return null
+    return `${s.agv.agvId} 진행 없음 · ${s.node ?? '—'}`
+  }
+  function stepStall() {
+    const s = scen.STALL
+    if (!s.agv) {
+      if (now < s.nextAt) return
+      const moving = [...agvs.values()].filter(
+        (a) => a.comm === 'OK' && a.mission?.taskId && a.route.length > 0,
+      )
+      // 차체 AGV가 장면 2의 주인공 → 달리는 차체 AGV가 없으면 5초씩 6번까지 기다렸다가 부품 AGV로
+      const body = moving.filter((a) => a.kind === 'BODY')
+      const list = body.length || (s.tries ?? 0) >= 6 ? (body.length ? body : moving) : []
+      if (!list.length) {
+        s.tries = (s.tries ?? 0) + 1
+        s.nextAt = now + 5000
+        return
+      }
+      s.tries = 0
+      const a = pickOne(list)
+      a.stalled = true
+      a.driving = false // 멈춘 첫 메시지부터 서 있게
+      const reasons = cfg.stallReasons?.length ? cfg.stallReasons : ['NONE']
+      const reason = reasons[(s.count ?? 0) % reasons.length]
+      s.count = (s.count ?? 0) + 1
+      Object.assign(s, {
+        agv: a,
+        since: now,
+        until: now + cfg.stallHoldMs,
+        alert: null,
+        reason,
+        task: null,
+      })
+      applyStallReason(s)
+      return
+    }
+    const a = s.agv
+    if (a.comm !== 'OK' || now >= s.until) {
+      a.stalled = false
+      if (s.alert && s.alert.state !== 'CLEARED') clearAlert(s.alert)
+      releaseStallReason(s)
+      Object.assign(s, { agv: null, alert: null, nextAt: now + cfg.stallEveryMs })
+      return
+    }
+    if (s.reason !== 'NONE') return // 이유가 있는 멈춤은 경보 없이 AGV·task 값으로만 보인다
+    if (!s.alert && now - s.since >= cfg.stallAfterMs) {
+      // 서버(#105 T3-75 alerts.md)와 같은 내용: 멈춘 시각, 위치·작업은 원인 문구에만(화면은 AGV 상태로 채움),
+      // 조치 1줄 + 코드(경로 중간 정지 → OBSTACLE_CHECK). 가짜 메시지는 매퍼를 거치지 않으므로 화면 모양 이름(since·actionCodes)으로 낸다
+      const t = a.mission?.taskId ? tasks.get(a.mission.taskId) : null
+      const hhmmss = new Date(s.since + 9 * 3600_000).toISOString().slice(11, 19) // KST
+      s.node = a.lastNodeId
+      s.alert = openAlert({
+        kind: 'AGV_STALLED',
+        level: 'WARNING',
+        target: a.agvId,
+        targetKind: 'AGV',
+        since: s.since,
+        causes: [
+          `${a.agvId} 진행 없음: 위치 ${a.lastNodeId || '위치 모름'}` +
+            (t ? `, 작업 ${t.taskId}(${t.status})` : '') +
+            `, ${hhmmss}부터 정지`,
+        ],
+        suggestions: [`${a.agvId} 주변 장애물 확인`],
+        actionCodes: ['OBSTACLE_CHECK'],
+      })
+      // 차체 AGV가 멈추면 BF를 비울 수 없다 → 정지 권고가 곧 뜨게 한다(장면 2)
+      const lsr = scen.LINE_STOP_RISK
+      if (a.kind === 'BODY' && !lsr.alert) lsr.nextAt = now
+    }
+  }
+
+  // 멈춘 이유를 AGV errors 또는 task BLOCKED·block_cause로 싣는다 (서버가 이미 주는 값)
+  const BLOCK_CAUSE = {
+    AGV_LOST: 'AGV_LOST',
+    CANCELLED_LOADED: 'ORDER_CANCELLED_LOADED',
+    ORDER_CANCELLED: 'ORDER_CANCELLED',
+  }
+  function applyStallReason(s) {
+    const a = s.agv
+    if (s.reason === 'ACTION_ERROR') {
+      a.errors = [{ code: 'actionError', text: '하역 대상 loadId/type이 현재 적재물과 다름' }]
+      return
+    }
+    const cause = BLOCK_CAUSE[s.reason]
+    const t = cause && a.mission?.taskId ? tasks.get(a.mission.taskId) : null
+    if (!t) return
+    s.task = { t, status: t.status }
+    t.blockCause = cause
+    setTaskStatus(t, 'BLOCKED')
+  }
+  function releaseStallReason(s) {
+    if (s.reason === 'ACTION_ERROR') s.agv.errors = []
+    if (s.task) {
+      s.task.t.blockCause = null
+      if (s.task.t.status === 'BLOCKED') setTaskStatus(s.task.t, s.task.status)
+    }
+    s.task = null
   }
 
   /* ───────── 정리 ───────── */

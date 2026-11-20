@@ -79,7 +79,7 @@ describe('경보 정렬·배너', () => {
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({
       id: 'b',
-      kindLabel: '메인 라인 정지 권고',
+      kindLabel: '메인 라인 정지',
       title: '정지 권고',
     })
   })
@@ -98,13 +98,13 @@ describe('경보 정렬·배너', () => {
 })
 
 describe('recommendationStage', () => {
-  it('LINE_STOP_RISK: 주의 · 정지 권고 · 해제', () => {
+  it('LINE_STOP_RISK: 주의 · 위험 · 해제 (11/19 정지 권고라고 하지 않음)', () => {
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'WARNING', state: 'OPEN' }).stage,
     ).toBe('warning')
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'CRITICAL', state: 'OPEN' }).text,
-    ).toBe('정지 권고')
+    ).toBe('위험')
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'CRITICAL', state: 'CLEARED' }).stage,
     ).toBe('cleared')

@@ -395,11 +395,19 @@ export function mapAlert(s) {
     calc,
     causes: causes.map(textOf),
     causeCodes: causes.map(codeOf).filter(Boolean),
+    // 코드와 글자를 짝으로 (AGV 통신 끊김의 AGV_LOAD·AGV_TASK_UNKNOWN 줄 읽기, T3-76 agvIssues)
+    // 이미 화면 모양(causeItems 있음)이면 그대로 둔다
+    causeItems: Array.isArray(s.causeItems)
+      ? s.causeItems.map((c) => ({ code: c?.code ?? null, text: String(c?.text ?? '') }))
+      : causes.map((c) => ({ code: codeOf(c), text: textOf(c) })),
     // 줄마다 같은 순서의 code (없으면 null). 화면이 code별로 문구를 번역한다 (displayText.localizeAlertNotes)
     causeNoteCodes: causes.map(codeOf),
     causeNoteParams: causes.map(paramsOf),
     suggestions: actions.map(textOf),
-    actionCodes: actions.map(codeOf).filter(Boolean),
+    // 이미 화면 모양(actionCodes 있음)이면 그대로 둔다
+    actionCodes: Array.isArray(s.actionCodes)
+      ? s.actionCodes.filter(Boolean)
+      : actions.map(codeOf).filter(Boolean),
     actionNoteCodes: actions.map(codeOf),
     actionNoteParams: actions.map(paramsOf),
     advice: s.advice === 'STOP' || s.advice === 'RESTART' ? s.advice : null,
@@ -407,6 +415,11 @@ export function mapAlert(s) {
     nextBodyNo: pick(s, 'next_body_no', 'nextBodyNo') ?? null,
     fromCell: pick(s, 'from_cell', 'fromCell') ?? null,
     qcvState: pick(s, 'qcv_state', 'qcvState') ?? null,
+    // AGV 진행 없음(T3-75, #105 alerts.md): 멈춘 시각은 since_at. 서버는 위치·작업 필드가 없고(원인 문구에만)
+    // 화면이 AGV 상태(last_node_id·order_id)로 채운다. node·taskId는 있으면 쓰는 보조 값
+    node: pick(s, 'node_id', 'nodeId') ?? null,
+    taskId: pick(s, 'task_id', 'taskId') ?? null,
+    since: toMs(pick(s, 'since_at', 'sinceAt')) ?? toMs(pick(s, 'opened_at', 'openedAt')),
     ackedBy:
       ackedBy && typeof ackedBy === 'object'
         ? (ackedBy.name ?? ackedBy.employee_no ?? null)

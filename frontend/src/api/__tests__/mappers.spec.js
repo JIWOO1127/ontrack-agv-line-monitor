@@ -478,6 +478,15 @@ describe('mappers: tracking.md 응답 모양', () => {
       ackedBy: null,
       clearedAt: null,
     })
+    expect(a.causeItems).toEqual([
+      {
+        code: 'BODY_AGV_SHORTAGE',
+        text: '쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)',
+      },
+    ])
+    expect(mapAlert({ id: 1, causes: ['글자만'] }).causeItems).toEqual([
+      { code: null, text: '글자만' },
+    ])
     expect(a.calc).toMatchObject({ bfOccupied: 2, taktS: 124, tFullS: 52, tClearS: 88 })
     expect(a.openedAt).toBe(Date.parse('2026-11-16T09:02:10Z'))
   })

@@ -53,17 +53,25 @@ describe('LineStopRiskCard', () => {
     expect(w.text()).toContain('차체 AGV 부족')
     expect(w.text()).toContain('S4 대체 투입')
     expect(w.get('[data-test="guide"]').text()).not.toContain('작업자 HMI')
+    // 11/19: '원인 후보'·'조치 제안' 대신 '원인'·'할 일'
+    expect(w.findAll('dt').map((d) => d.text())).toEqual(expect.arrayContaining(['원인', '할 일']))
+    expect(w.text()).not.toContain('원인 후보')
+    expect(w.text()).not.toContain('조치 제안')
   })
 
-  it('정지 권고(CRITICAL): 음수 여유는 빨강, 작업자 HMI 정지 안내와 확인 필요', () => {
+  // 11/19: 메인 라인은 정지를 권하지 않는다 → '위험' 단계 + 원인을 처리하라는 안내
+  it('위험(CRITICAL): 음수 여유는 빨강, 원인 처리 안내(정지하라는 말 없음)와 확인 필요', () => {
     const w = mount(LineStopRiskCard, {
       props: { alert: risk({ level: 'CRITICAL', marginSec: -12 }), canAck: true },
     })
     expect(w.attributes('data-stage')).toBe('critical')
-    expect(w.text()).toContain('정지 권고')
+    expect(w.text()).toContain('위험')
+    expect(w.attributes('aria-label')).toBe('메인 라인 정지')
+    expect(w.text()).not.toContain('권고')
     expect(w.get('[data-test="margin"]').text()).toBe('−0:12')
     expect(w.get('[data-test="margin"]').classes()).toContain('is-critical')
-    expect(w.get('[data-test="guide"]').text()).toContain('작업자 HMI에서 메인 라인을 정지')
+    expect(w.get('[data-test="guide"]').text()).toContain('메인 라인이 멈추지 않게')
+    expect(w.get('[data-test="guide"]').text()).not.toContain('정지하세요')
     expect(w.text()).toContain('확인 필요')
   })
 
@@ -264,7 +272,7 @@ describe('AlertPanel', () => {
   })
   it('비었으면 안내', () => {
     const w = mount(AlertPanel, { props: { alerts: [] } })
-    expect(w.text()).toContain('지금 권고 없음')
+    expect(w.text()).toContain('지금 라인 경보 없음')
     expect(w.text()).toContain('활성 경보 없음')
   })
 })

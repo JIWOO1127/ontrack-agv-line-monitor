@@ -302,7 +302,7 @@ function toggle(id) {
           </template>
         </dl>
         <template v-if="selected.causes.length">
-          <h3>{{ t('원인 후보', 'Possible causes', '原因候補', '可能原因') }}</h3>
+          <h3>{{ t('원인', 'Cause', '原因', '原因') }}</h3>
           <ul>
             <li v-for="(c, i) in selected.causes" :key="i">
               {{
@@ -312,7 +312,7 @@ function toggle(id) {
           </ul>
         </template>
         <template v-if="selected.suggestions.length">
-          <h3>{{ t('조치 제안', 'Suggested action', '推奨対応', '建议措施') }}</h3>
+          <h3>{{ t('할 일', 'To do', 'やること', '待办') }}</h3>
           <ul>
             <li v-for="(c, i) in selected.suggestions" :key="i">
               {{

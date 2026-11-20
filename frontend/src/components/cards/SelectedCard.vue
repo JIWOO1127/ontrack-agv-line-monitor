@@ -29,6 +29,7 @@ const props = defineProps({
   canHistory: { type: Boolean, default: false }, // 이력 화면이 있으면 차량 카드에 '이력에서 보기'
   layout: { type: Object, default: null }, // buildLayout 결과 (차량 카드의 셀 이름)
   kitStocks: { type: Object, default: () => ({}) }, // 셀 키트 재고 (구역 카드)
+  stalled: { type: Object, default: () => ({}) }, // AGV ID → 진행 없음 경보 (summary.stalledByAgv)
 })
 const emit = defineEmits(['close', 'select', 'camera', 'history'])
 
@@ -87,6 +88,7 @@ const relay = (k, v) => emit('select', k, v)
     :agv="agv"
     :task="agvTask"
     :battery-low="agvBatteryLow(layout, id)"
+    :stalled="stalled?.[id] || null"
     @close="emit('close')"
     @select="relay"
     @camera="emit('camera', $event)"

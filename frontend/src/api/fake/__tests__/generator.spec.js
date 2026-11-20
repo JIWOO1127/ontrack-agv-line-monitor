@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { createGenerator, seededRandom } from '../generator'
+import { fakeSceneConfig } from '../runtime'
 import { buildGraph, isOnGraph, shortestPath } from '../graph'
 
 // vitest root = frontend/
@@ -218,5 +219,218 @@ describe('가짜 발생기', () => {
     const gen = createGenerator({}, { now: T0, random: seededRandom(1), config: QUIET })
     expect(() => run(gen, T0, T0 + 5000)).not.toThrow()
     expect(gen.snapshot().agvs).toEqual([])
+  })
+})
+
+describe('가짜 발생기 — AGV 진행 없음 (T3-76)', () => {
+  const sheets = loadSheets()
+  const CFG = {
+    ...QUIET,
+    stallEveryMs: 60000,
+    stallAfterMs: 5000,
+    stallHoldMs: 30000,
+    stallReasons: ['NONE'], // 이 묶음은 이유 없는 멈춤(경보)만 본다. 이유가 있는 멈춤은 아래 묶음
+  }
+
+  it('작업 중 AGV가 멈추면 판정 시간 뒤 경보, 다시 움직이면 해제', () => {
+    const gen = createGenerator(sheets, { now: T0, random: seededRandom(11), config: CFG })
+    const msgs = run(gen, T0, T0 + 150000)
+    const stalled = msgs.filter((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')
+    const opened = stalled.find((m) => m.item.state === 'OPEN')
+    expect(opened).toBeTruthy()
+    const a = opened.item
+    expect(a).toMatchObject({ level: 'WARNING', targetKind: 'AGV' })
+    expect(a.target).toMatch(/^AGV-/)
+    // #105 모양: 위치·작업은 원인 문구에만, 조치 코드 OBSTACLE_CHECK
+    expect(a.causes[0].startsWith(`${a.target} 진행 없음: 위치 `)).toBe(true)
+    expect(a.causes[0].endsWith('부터 정지')).toBe(true)
+    expect(a.actionCodes).toEqual(['OBSTACLE_CHECK'])
+    expect(a.nodeId).toBeUndefined()
+    expect(a.openedAt - a.since).toBeGreaterThanOrEqual(CFG.stallAfterMs)
+
+    // 멈춘 동안 그 AGV는 상태를 계속 보내지만(통신 정상) 위치가 그대로이고 driving=false
+    const during = msgs.filter(
+      (m) =>
+        m.kind === 'agv' &&
+        m.item.agvId === a.target &&
+        m.at >= a.since + 1000 &&
+        m.at < a.since + CFG.stallHoldMs - 1000,
+    )
+    expect(during.length).toBeGreaterThan(10)
+    expect(during.every((m) => m.item.driving === false && m.item.comm === 'OK')).toBe(true)
+    expect(new Set(during.map((m) => `${m.item.x},${m.item.y}`)).size).toBe(1)
+
+    const cleared = stalled.find((m) => m.item.id === a.id && m.item.state === 'CLEARED')
+    expect(cleared).toBeTruthy()
+    expect(cleared.at - a.since).toBeGreaterThanOrEqual(CFG.stallHoldMs)
+  })
+
+  it('차체 AGV가 멈추면 메인 라인 정지 권고 원인 맨 앞에 붙는다', () => {
+    const gen = createGenerator(sheets, { now: T0, random: seededRandom(11), config: CFG })
+    // 시작 직후(warmup 0)는 달리는 차체 AGV가 없어 부품 AGV가 먼저 멈출 수 있다 → 첫 차체 AGV 진행 없음을 찾는다
+    const msgs = run(gen, T0, T0 + 400000, 200)
+    const a = msgs.find(
+      (m) =>
+        m.kind === 'alert' &&
+        m.item.kind === 'AGV_STALLED' &&
+        m.item.state === 'OPEN' &&
+        m.item.target.startsWith('AGV-B'),
+    )?.item
+    expect(a).toBeTruthy()
+    const withCause = msgs.find(
+      (m) =>
+        m.kind === 'alert' &&
+        m.item.kind === 'LINE_STOP_RISK' &&
+        m.item.causes[0]?.startsWith(`${a.target} 진행 없음 · `),
+    )
+    expect(withCause).toBeTruthy()
+  })
+
+  it('stallEveryMs 0이면 끈다', () => {
+    const gen = createGenerator(sheets, {
+      now: T0,
+      random: seededRandom(11),
+      config: { ...CFG, stallEveryMs: 0 },
+    })
+    const msgs = run(gen, T0, T0 + 150000)
+    expect(msgs.some((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')).toBe(false)
+  })
+})
+
+describe('가짜 발생기 — 멈춘 이유·통신 끊김 원인 (T3-76 AGV 이상 심각도)', () => {
+  const sheets = loadSheets()
+  const CFG = { ...QUIET, stallEveryMs: 40000, stallAfterMs: 5000, stallHoldMs: 20000 }
+  const runWith = (config, ms) =>
+    run(createGenerator(sheets, { now: T0, random: seededRandom(11), config }), T0, T0 + ms, 200)
+
+  it('AGV 오류: 멈춘 동안 errors에 actionError, 풀리면 비운다. 경보는 없다', () => {
+    const msgs = runWith({ ...CFG, stallReasons: ['ACTION_ERROR'] }, 120000)
+    const bad = msgs.filter(
+      (m) => m.kind === 'agv' && m.item.errors.some((e) => e.code === 'actionError'),
+    )
+    expect(bad.length).toBeGreaterThan(10)
+    const id = bad[0].item.agvId
+    const mine = bad.filter((m) => m.item.agvId === id)
+    expect(mine.every((m) => !m.item.driving)).toBe(true)
+    const after = msgs.filter(
+      (m) => m.kind === 'agv' && m.item.agvId === id && m.at > mine.at(-1).at,
+    )
+    expect(after.length).toBeGreaterThan(0)
+    expect(after[0].item.errors.some((e) => e.code === 'actionError')).toBe(false)
+    expect(msgs.some((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')).toBe(false)
+  })
+
+  it('작업 막힘: task BLOCKED + block_cause, 풀리면 원래 단계로', () => {
+    for (const [reason, cause] of [
+      ['CANCELLED_LOADED', 'ORDER_CANCELLED_LOADED'],
+      ['AGV_LOST', 'AGV_LOST'],
+      ['ORDER_CANCELLED', 'ORDER_CANCELLED'],
+    ]) {
+      const msgs = runWith({ ...CFG, stallReasons: [reason] }, 120000)
+      const tasks = msgs.filter((m) => m.kind === 'task')
+      const blocked = tasks.find((m) => m.item.status === 'BLOCKED')
+      expect(blocked?.item.blockCause).toBe(cause)
+      const back = tasks.find(
+        (m) =>
+          m.item.taskId === blocked.item.taskId && m.at > blocked.at && m.item.status !== 'BLOCKED',
+      )
+      expect(back).toBeTruthy()
+      expect(back.item.blockCause).toBe(null)
+    }
+  })
+
+  it('이유는 돌아가며 쓴다 (기본: 이유 없음 → 오류 → 막힘…)', () => {
+    const msgs = runWith(CFG, 200000)
+    expect(msgs.some((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')).toBe(true)
+    expect(
+      msgs.some((m) => m.kind === 'agv' && m.item.errors.some((e) => e.code === 'actionError')),
+    ).toBe(true)
+  })
+
+  it('통신 끊김 경보는 서버처럼 원인 4줄(코드 짝 causeItems)과 현장 확인 조치', () => {
+    const msgs = runWith({ ...QUIET, commLossEveryMs: 20000, stallEveryMs: 0 }, 30000)
+    const a = msgs.find((m) => m.kind === 'alert' && m.item.kind === 'COMM_LOST')?.item
+    expect(a).toMatchObject({ level: 'WARNING', targetKind: 'AGV' })
+    expect(a.causeItems.map((c) => c.code)).toEqual([
+      'COMM_LOST',
+      'AGV_LAST_NODE',
+      expect.stringMatching(/^AGV_(NO_)?TRANSFER$/),
+      'AGV_LOAD',
+    ])
+    expect(a.causes).toEqual(a.causeItems.map((c) => c.text))
+    expect(a.suggestions[0]).toMatch(/^현장 확인 필요: AGV-/)
+  })
+})
+
+describe('장면 바로가기 ?scene=stall', () => {
+  const sheets = loadSheets()
+  const mem = () => {
+    const m = new Map()
+    return {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    }
+  }
+
+  it('주소의 scene을 읽고 탭에 기억, off로 끈다, 모르는 이름은 무시', () => {
+    const st = mem()
+    expect(fakeSceneConfig('?scene=stall', st)).toEqual({ stallFirstMs: 0, stallAfterMs: 3000 })
+    expect(fakeSceneConfig('', st)).toEqual({ stallFirstMs: 0, stallAfterMs: 3000 })
+    expect(fakeSceneConfig('?scene=off', st)).toEqual({})
+    expect(fakeSceneConfig('', st)).toEqual({})
+    expect(fakeSceneConfig('?scene=없음', st)).toEqual({})
+    expect(fakeSceneConfig('?scene=stall', null)).toEqual({ stallFirstMs: 0, stallAfterMs: 3000 })
+  })
+
+  it('심각도별 바로가기: 이유 하나만 바로, 통신 끊김은 20초 뒤', () => {
+    expect(fakeSceneConfig('?scene=stall-error', null).stallReasons).toEqual(['ACTION_ERROR'])
+    expect(fakeSceneConfig('?scene=stall-loaded', null).stallReasons).toEqual(['CANCELLED_LOADED'])
+    expect(fakeSceneConfig('?scene=stall-lost', null).stallReasons).toEqual(['AGV_LOST'])
+    expect(fakeSceneConfig('?scene=stall-cancel', null).stallReasons).toEqual(['ORDER_CANCELLED'])
+    expect(fakeSceneConfig('?scene=comm', null)).toMatchObject({
+      commLossEveryMs: 40000,
+      stallEveryMs: 0,
+    })
+  })
+
+  it('바로가기마다 미리 돌리기 직후 그 이유가 나온다', () => {
+    const first = (scene, pred, ms = 60000) => {
+      const gen = createGenerator(sheets, {
+        now: T0,
+        random: seededRandom(11),
+        config: {
+          warmupMs: 300000,
+          commLossEveryMs: 0,
+          ...fakeSceneConfig(`?scene=${scene}`, null),
+        },
+      })
+      gen.tick(T0)
+      return run(gen, T0, T0 + ms, 200).find(pred)
+    }
+    const blocked = (cause) => (m) => m.kind === 'task' && m.item.blockCause === cause
+    expect(
+      first(
+        'stall-error',
+        (m) => m.kind === 'agv' && m.item.errors.some((e) => e.code === 'actionError'),
+      ),
+    ).toBeTruthy()
+    expect(first('stall-loaded', blocked('ORDER_CANCELLED_LOADED'))).toBeTruthy()
+    expect(first('stall-lost', blocked('AGV_LOST'))).toBeTruthy()
+    expect(first('stall-cancel', blocked('ORDER_CANCELLED'))).toBeTruthy()
+    expect(first('comm', (m) => m.kind === 'alert' && m.item.kind === 'COMM_LOST')).toBeTruthy()
+  })
+
+  it('미리 돌리기가 끝나자마자 진행 없음 경보가 열린다 (차체 AGV 기다림 포함 40초 안)', () => {
+    const gen = createGenerator(sheets, {
+      now: T0,
+      random: seededRandom(11),
+      config: { warmupMs: 300000, commLossEveryMs: 0, ...fakeSceneConfig('?scene=stall', null) },
+    })
+    gen.tick(T0)
+    const msgs = run(gen, T0, T0 + 40000, 200)
+    const a = msgs.find((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')
+    expect(a).toBeTruthy()
+    expect(a.item.target).toMatch(/^AGV-B/)
   })
 })

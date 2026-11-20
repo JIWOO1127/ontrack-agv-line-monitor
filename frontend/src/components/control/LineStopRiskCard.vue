@@ -1,11 +1,12 @@
 <script setup>
 import { localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
-// 메인 라인 정지 권고 카드 (LINE_STOP_RISK, 화면 설계서 §3.4 · interface.md "정지 권고 규칙")
+// 메인 라인 정지 카드 (LINE_STOP_RISK, 11/19부터 화면 글자에 '권고'를 쓰지 않음, 화면 설계서 §3.4 · interface.md "정지 권고 규칙")
 // 여유 = T_full − T_clear. 여유 < 1택트 → 주의(WARNING), 여유 < 0 → 정지 권고(CRITICAL), 회복 후 10초 → 해제.
-// 설비를 멈추는 것은 사람이 작업자 HMI에서 한다. 이 카드는 권고와 [확인]만.
+// 라인을 멈추라고 하지 않는다(11/19): 남은 여유 안에 원인(AGV·셀)을 처리해 라인이 계속 돌게 하는 것이 목적. 이 카드는 상황과 [확인]만.
 import { computed } from 'vue'
-import { hms, mss } from './format'
+import { hms, mss, sinceText } from './format'
 import { needsAck, recommendationStage } from './summary'
+import { useNow } from './useNow'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
 
@@ -13,8 +14,21 @@ const props = defineProps({
   alert: { type: Object, required: true },
   canAck: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  // 이 권고의 원인인 진행 없음 AGV (T3-76): [{ alert, agvId, node, since }] (summary.stalledCauseOf + stalledInfo)
+  // 카드를 따로 띄우지 않고 이 카드 안 '원인' 줄로 보인다
+  stalled: { type: Array, default: () => [] },
+  busyIds: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['ack'])
+const emit = defineEmits(['ack', 'locate'])
+
+const now = useNow()
+// 원인 글자 중 진행 없음 AGV를 말하는 것은 위 '원인' 줄(진행 없음)과 겹치므로 뺀다
+// 번역에 쓰는 causeNoteCodes·causeNoteParams와 짝을 맞추려고 원래 순서(i)를 같이 둔다
+const otherCauses = computed(() =>
+  (props.alert.causes || [])
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !props.stalled.some((s) => s.agvId && c.includes(s.agvId))),
+)
 
 const stage = computed(() => recommendationStage(props.alert))
 const cleared = computed(() => stage.value.stage === 'cleared')
@@ -63,11 +77,11 @@ const marginCls = computed(() => {
     class="rc"
     :class="[`st-${stage.stage}`]"
     :data-stage="stage.stage"
-    :aria-label="uiText('메인 라인 정지 권고')"
+    :aria-label="uiText('메인 라인 정지')"
   >
     <header class="rc-head">
       <span class="ov-tag stage" :class="stage.cls">{{ uiText(stage.text) }}</span>
-      <span class="rc-title">{{ localizeAlertTitle(alert.title, '메인 라인 정지 권고') }}</span>
+      <span class="rc-title">{{ localizeAlertTitle(alert.title, '메인 라인 정지') }}</span>
       <span class="mono ov-muted rc-ts">{{ hms(alert.updatedAt ?? alert.openedAt) }}</span>
     </header>
     <div v-if="alert.target" class="rc-target ov-muted">{{ alert.target }}</div>
@@ -93,19 +107,47 @@ const marginCls = computed(() => {
       </template>
     </dl>
 
+    <div v-for="s in stalled" :key="s.alert.id" class="stalled-cause" data-test="stalled-cause">
+      <span class="ov-label">{{ uiText('원인') }}</span>
+      <button
+        type="button"
+        class="ov-link"
+        :title="uiText('3D에서 이 AGV 보기')"
+        @click="emit('locate', s.agvId)"
+      >
+        <b class="mono">{{ s.agvId }}</b> {{ uiText('진행 없음')
+        }}<template v-if="s.node">
+          · <span class="mono">{{ s.node }}</span></template
+        >
+        · <b class="is-warning">{{ sinceText(s.since, now) || '—' }}</b>
+      </button>
+      <button
+        v-if="canAck && needsAck(s.alert)"
+        type="button"
+        class="ov-btn"
+        data-test="stalled-cause-ack"
+        :disabled="busyIds.includes(s.alert.id)"
+        @click.stop="emit('ack', s.alert.id)"
+      >
+        {{ uiText('진행 없음 확인') }}
+      </button>
+    </div>
+
     <dl class="rc-list">
-      <template v-if="alert.causes?.length">
-        <dt>{{ uiText('원인 후보') }}</dt>
+      <template v-if="otherCauses.length">
+        <dt>{{ uiText('원인') }}</dt>
         <dd>
           <ul>
-            <li v-for="(c, i) in alert.causes" :key="i">
-              {{ localizeAlertNote(c, alert.causeNoteCodes?.[i], alert.causeNoteParams?.[i]) }}
+            <li v-for="o in otherCauses" :key="o.i">
+              {{
+                localizeAlertNote(o.c, alert.causeNoteCodes?.[o.i], alert.causeNoteParams?.[o.i])
+              }}
             </li>
           </ul>
         </dd>
       </template>
       <template v-if="alert.suggestions?.length">
-        <dt>{{ uiText('조치 제안') }}</dt>
+        <dt>{{ uiText('할 일') }}</dt>
         <dd>
           <ul>
             <li v-for="(s, i) in alert.suggestions" :key="i">
@@ -117,17 +159,13 @@ const marginCls = computed(() => {
     </dl>
 
     <p v-if="stage.stage === 'critical'" class="guide is-crit" data-test="guide">
-      {{
-        uiText(
-          '확인 후 작업자 HMI에서 메인 라인을 정지하세요. OnTrack은 설비를 직접 멈추지 않습니다.',
-        )
-      }}
+      {{ uiText('여유가 없습니다. 원인을 바로 처리해 메인 라인이 멈추지 않게 하세요.') }}
     </p>
     <p v-else-if="stage.stage === 'warning'" class="guide" data-test="guide">
-      {{ uiText('아직 정지할 단계는 아닙니다. 원인 후보를 살펴 주세요.') }}
+      {{ uiText('아직 여유가 있습니다. 원인을 미리 살펴 주세요.') }}
     </p>
     <p v-else-if="cleared" class="guide" data-test="guide">
-      {{ uiText('여유가 회복되어 권고가 해제되었습니다.') }}
+      {{ uiText('여유가 회복되어 해제되었습니다.') }}
     </p>
 
     <AckRow
@@ -151,6 +189,24 @@ const marginCls = computed(() => {
   font-size: var(--fs-num);
   font-weight: 600;
   line-height: 1.1;
+}
+.stalled-cause {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 4px 12px 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  font-size: var(--fs-md);
+}
+.stalled-cause .ov-link {
+  text-underline-offset: 4px; /* 노드 이름의 '_'가 밑줄에 가리지 않게 */
+}
+.stalled-cause .ov-btn {
+  margin-left: auto;
 }
 .margin .ov-faint {
   margin-left: auto;

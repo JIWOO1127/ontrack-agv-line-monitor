@@ -13,8 +13,17 @@ import { useSessionStore } from '@/stores/session'
 import { fetchPlans } from '@/api/plans'
 import { fetchVehicle } from '@/api/plant'
 import { lsGet, lsSet } from './format'
-import { RECOMMENDATION_KINDS, bannerItems, doneText, kpis, needsAck, taskBoard } from './summary'
+import {
+  RECOMMENDATION_KINDS,
+  bannerItems,
+  doneText,
+  kpis,
+  needsAck,
+  stalledByAgv,
+  taskBoard,
+} from './summary'
 import { kpiTargets } from './kpiTargets'
+import { agvBannerItems, agvIssues } from './agvIssues'
 import OvDrawer from './OvDrawer.vue'
 import OvIcon from './OvIcon.vue'
 import AlertBanner from './AlertBanner.vue'
@@ -44,8 +53,12 @@ const panelAlerts = computed(() => [
   ...(plant.recommendations || []),
   ...(plant.openAlerts || []).filter((a) => !RECOMMENDATION_KINDS.includes(a.kind)),
 ])
-const banner = computed(() => bannerItems(plant.alerts))
 const unackCount = computed(() => panelAlerts.value.filter(needsAck).length)
+// AGV 이상 (T3-76): 서랍 손잡이 "AGV 위험 N"과 배너가 같이 쓴다
+const issues = computed(() => agvIssues(panelAlerts.value, plant.agvs, plant.tasks))
+const agvCritical = computed(() => issues.value.filter((i) => i.severity === 'CRITICAL').length)
+// 배너: AGV 위험이 항상 먼저(사용자 11/19 — 바로 손댈 대상이 AGV), 그다음 메인 라인 정지·라인 막힘
+const banner = computed(() => [...agvBannerItems(issues.value), ...bannerItems(plant.alerts)])
 const activeRecs = computed(
   () => (plant.recommendations || []).filter((a) => a.state !== 'CLEARED').length,
 )
@@ -65,8 +78,17 @@ async function onAck(id) {
     busyIds.value = busyIds.value.filter((x) => x !== id)
   }
 }
-function onBannerView() {
+function onBannerView(item) {
   ui.right = true
+  if (item?.agvId) onLocate(item.agvId) // AGV 위험이면 그 AGV를 고르고 3D로 옮긴다
+}
+// 진행 없음 AGV (T3-76): AGV ID → 열린 AGV_STALLED 경보. AGV 카드·작업 목록이 같이 쓴다
+const stalled = computed(() => stalledByAgv(plant.alerts))
+// 경보 카드의 '어디': 그 AGV를 고르고 3D 카메라를 그 위치로 한 번 옮긴다
+function onLocate(agvId) {
+  if (!agvId) return
+  plant.select('agv', agvId)
+  if (typeof plant.camera === 'function') plant.camera('focus')
 }
 
 // ---- 차량·작업·계획 ----
@@ -210,6 +232,7 @@ onBeforeUnmount(() => {
         :can-history="canHistory"
         :layout="plant.layout"
         :kit-stocks="plant.kitStocks"
+        :stalled="stalled"
         @close="plant.clearSelection()"
         @select="onSelect"
         @camera="onCardCamera"
@@ -233,6 +256,7 @@ onBeforeUnmount(() => {
         :equipments="plant.equipments"
         :kit-stocks="plant.kitStocks"
         :layout="plant.layout"
+        :stalled="stalled"
         @select="onSelect"
       />
       <template #handle>
@@ -261,8 +285,11 @@ onBeforeUnmount(() => {
         :alerts="panelAlerts"
         :can-ack="canAck"
         :busy-ids="busyIds"
+        :agvs="plant.agvs"
+        :tasks="plant.tasks"
         @ack="onAck"
         @select-vehicle="onSelect('vehicle', $event)"
+        @locate="onLocate"
       />
       <template #handle>
         <b>{{ uiText('권고 · 경보') }}</b>
@@ -271,6 +298,9 @@ onBeforeUnmount(() => {
         >
         <span v-if="unackCount" class="h-num is-critical"
           >{{ uiText('미확인') }} <span class="mono">{{ unackCount }}</span></span
+        >
+        <span v-if="agvCritical" class="h-num is-critical" data-test="handle-agv-critical"
+          >AGV 위험 <span class="mono">{{ agvCritical }}</span></span
         >
       </template>
     </OvDrawer>

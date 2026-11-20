@@ -55,6 +55,45 @@ export function warmupMsFor(start, sheets, now = Date.now()) {
   return DEFAULT_CONFIG.warmupMs
 }
 
+// 장면 바로가기 (확인·시연용): 주소에 ?scene=이름 → 화면을 열자마자 그 경보 장면.
+// 한 번 쓰면 이 탭에서는 새로 고침해도 유지(sessionStorage). ?scene=off 로 끈다
+// AGV 이상 심각도(T3-76, control/agvIssues.js)별로 하나씩:
+//   stall        진행 없음·이유 모름 → 위험 (현장 확인 순서), 그 뒤로는 이유를 돌아가며
+//   stall-error  AGV 오류 actionError(적재·하역 실패) → 위험
+//   stall-loaded 작업 막힘 ORDER_CANCELLED_LOADED(적재한 채 취소) → 위험
+//   stall-lost   작업 막힘 AGV_LOST(재배정 대기) → 주의
+//   stall-cancel 작업 막힘 ORDER_CANCELLED(빈 차 취소) → 알림
+//   comm         통신 끊김 경보 (끊길 때 싣고 있으면 위험, 아니면 주의). 20초 뒤 1분 동안
+const SCENE_KEY = 'ontrack.fake.scene'
+const now = { stallFirstMs: 0, stallAfterMs: 3000 }
+export const SCENES = {
+  stall: { ...now },
+  'stall-error': { ...now, stallReasons: ['ACTION_ERROR'] },
+  'stall-loaded': { ...now, stallReasons: ['CANCELLED_LOADED'] },
+  'stall-lost': { ...now, stallReasons: ['AGV_LOST'] },
+  'stall-cancel': { ...now, stallReasons: ['ORDER_CANCELLED'] },
+  comm: { commLossEveryMs: 40000, commLossMs: 60000, stallEveryMs: 0 },
+}
+export function fakeSceneConfig(search, store) {
+  let name
+  try {
+    name = new URLSearchParams(search || '').get('scene')
+    if (name === 'off') store?.removeItem(SCENE_KEY)
+    else if (name && SCENES[name]) store?.setItem(SCENE_KEY, name)
+    else name = store?.getItem(SCENE_KEY) ?? null
+  } catch {
+    return {}
+  }
+  return SCENES[name] ? { ...SCENES[name] } : {}
+}
+function sceneFromPage() {
+  try {
+    return fakeSceneConfig(window.location.search, window.sessionStorage)
+  } catch {
+    return {}
+  }
+}
+
 export function getFakeGenerator() {
   if (generator) return Promise.resolve(generator)
   if (!pending) {
@@ -62,11 +101,13 @@ export function getFakeGenerator() {
       .then((sheets) => {
         const warmupMs = warmupMsFor(getFakeStart(), sheets)
         // 오래 돌리면 출고 차량을 더 남겨야 시간당 생산·이력이 맞는다 (기본은 그대로)
-        const config =
-          warmupMs > DEFAULT_CONFIG.warmupMs
+        const config = {
+          ...(warmupMs > DEFAULT_CONFIG.warmupMs
             ? { warmupMs, maxDoneVehicles: Math.max(DEFAULT_CONFIG.maxDoneVehicles, 1000) }
-            : undefined
-        generator = createGenerator(sheets, config ? { config } : {})
+            : {}),
+          ...sceneFromPage(), // 장면 바로가기 (T3-76)
+        }
+        generator = createGenerator(sheets, { config })
         return generator
       })
       .finally(() => {

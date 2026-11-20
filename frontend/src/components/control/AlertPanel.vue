@@ -1,13 +1,26 @@
 <script setup>
 import { localizeAlertNotes, uiText } from './displayText'
-// 오른쪽 서랍 "권고 · 경보": 위는 정지 권고 2종(메인 라인·검사 라인), 아래는 그 밖의 경보.
+// 오른쪽 서랍 "권고 · 경보": 위에서부터 AGV 이상(11/19 맨 위로) → 라인(메인 라인 정지·검사 라인) → 그 밖의 경보.
 // 미확인이 위(summary.sortAlerts). [확인]은 확인 권한(can('ack'))이 있을 때만 보인다.
-import { computed } from 'vue'
+// T3-76: 맨 위 "AGV" 칸 = AGV 이상(agvIssues: 통신 끊김·진행 없음 경보 + AGV 오류 + 작업 막힘), 위험 → 주의 → 알림.
+//        진행 없음이 정지 권고의 원인이면 권고 카드 안 '원인' 줄로만 보이고 AGV 칸에 따로 안 띄운다.
+//        같은 종류(이유)가 3개 이상이면 묶고 누르면 펼친다. 기록만 단계(RECORD)는 목록에서 뺀다.
+import { computed, reactive } from 'vue'
 import { useControlLocale } from '@/domain/controlLocale'
 import { ALERT_KIND_LABEL, ALERT_STATE_LABEL, LEVEL_LABEL, hms, label } from './format'
-import { RECOMMENDATION_KINDS, needsAck, sortAlerts } from './summary'
+import {
+  RECOMMENDATION_KINDS,
+  alertTier,
+  groupAlerts,
+  needsAck,
+  sortAlerts,
+  stalledCauseOf,
+  stalledInfo,
+} from './summary'
 import LineStopRiskCard from './LineStopRiskCard.vue'
 import InspectionIdleCard from './InspectionIdleCard.vue'
+import { agvIssues, groupIssues } from './agvIssues'
+import AgvIssueCard from './AgvIssueCard.vue'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
 
@@ -15,14 +28,43 @@ const props = defineProps({
   alerts: { type: [Array, Object], default: () => [] }, // Alert[] 또는 id → Alert
   canAck: { type: Boolean, default: false },
   busyIds: { type: Array, default: () => [] }, // 확인 요청을 보내는 중인 경보 id
+  agvs: { type: Object, default: () => ({}) }, // AGV 이상(오류·마지막 노드·적재)
+  tasks: { type: Object, default: () => ({}) }, // AGV 이상(작업 막힘 BLOCKED·block_cause)
 })
-const emit = defineEmits(['ack', 'select-vehicle'])
+const emit = defineEmits(['ack', 'select-vehicle', 'locate'])
 const { language } = useControlLocale()
 const kindLabel = (kind) => label(ALERT_KIND_LABEL, kind)
 
-const sorted = computed(() => sortAlerts(props.alerts))
+const sorted = computed(() => sortAlerts(props.alerts).filter((a) => alertTier(a) !== 'RECORD'))
 const recs = computed(() => sorted.value.filter((a) => RECOMMENDATION_KINDS.includes(a.kind)))
-const others = computed(() => sorted.value.filter((a) => !RECOMMENDATION_KINDS.includes(a.kind)))
+// 권고별 원인 진행 없음 AGV
+const causeOf = computed(() => {
+  const out = {}
+  for (const r of recs.value)
+    out[r.id] = stalledCauseOf(r, sorted.value).map((s) => ({
+      alert: s,
+      ...stalledInfo(s, props.agvs?.[s.target]),
+    }))
+  return out
+})
+const embedded = computed(
+  () => new Set(Object.values(causeOf.value).flatMap((l) => l.map((s) => s.alert.id))),
+)
+const issues = computed(() =>
+  agvIssues(sorted.value, props.agvs, props.tasks, { skipAlertIds: [...embedded.value] }),
+)
+const issueRows = computed(() => groupIssues(issues.value))
+const inIssue = computed(() => new Set(issues.value.map((i) => i.alert?.id).filter(Boolean)))
+const others = computed(() =>
+  sorted.value.filter(
+    (a) =>
+      !RECOMMENDATION_KINDS.includes(a.kind) &&
+      !embedded.value.has(a.id) &&
+      !inIssue.value.has(a.id),
+  ),
+)
+const rows = computed(() => groupAlerts(others.value))
+const open = reactive({}) // 묶음 펼침 { kind: true }
 const unack = computed(() => sorted.value.filter(needsAck).length)
 const isBusy = (id) => props.busyIds.includes(id)
 const stageOf = (a) => {
@@ -44,20 +86,58 @@ const stageOf = (a) => {
   <div class="ov-scroll">
     <div class="ov-sec-title">
       <span
-        >{{ uiText('정지 권고') }} <span class="mono">{{ recs.length }}</span></span
+        >AGV <span class="mono">{{ issues.length }}</span></span
+      >
+      <span class="ov-faint" style="font-weight: 400">{{ uiText('위험 → 주의 → 알림') }}</span>
+    </div>
+    <div v-if="!issues.length" class="ov-empty">{{ uiText('AGV 이상 없음') }}</div>
+    <template v-for="row in issueRows" :key="row.key">
+      <button
+        v-if="row.items"
+        type="button"
+        class="grp"
+        :class="{ 'is-critical-grp': row.severity === 'CRITICAL' }"
+        :aria-expanded="!!open[row.key]"
+        data-test="issue-group"
+        @click="open[row.key] = !open[row.key]"
+      >
+        <span class="grp-arrow" aria-hidden="true">{{ open[row.key] ? '▾' : '▸' }}</span>
+        <b>{{ row.label }}</b>
+        <span v-if="row.unack" class="is-critical"
+          >{{ uiText('미확인') }} <span class="mono">{{ row.unack }}</span></span
+        >
+        <span class="ov-faint grp-hint">{{ uiText(open[row.key] ? '접기' : '펼치기') }}</span>
+      </button>
+      <AgvIssueCard
+        v-for="i in row.items ? (open[row.key] ? row.items : []) : [row.issue]"
+        :key="i.key"
+        :issue="i"
+        :can-ack="canAck"
+        :busy="!!i.alert && isBusy(i.alert.id)"
+        @ack="emit('ack', $event)"
+        @locate="emit('locate', $event)"
+      />
+    </template>
+
+    <div class="ov-sec-title sec-gap">
+      <span
+        >{{ uiText('라인') }} <span class="mono">{{ recs.length }}</span></span
       >
       <span class="ov-faint" style="font-weight: 400">{{
         uiText('설비 정지는 작업자 HMI에서')
       }}</span>
     </div>
-    <div v-if="!recs.length" class="ov-empty">{{ uiText('지금 권고 없음') }}</div>
+    <div v-if="!recs.length" class="ov-empty">{{ uiText('지금 라인 경보 없음') }}</div>
     <template v-for="a in recs" :key="a.id">
       <LineStopRiskCard
         v-if="a.kind === 'LINE_STOP_RISK'"
         :alert="a"
         :can-ack="canAck"
         :busy="isBusy(a.id)"
+        :stalled="causeOf[a.id]"
+        :busy-ids="busyIds"
         @ack="emit('ack', $event)"
+        @locate="emit('locate', $event)"
       />
       <InspectionIdleCard
         v-else
@@ -75,53 +155,75 @@ const stageOf = (a) => {
       >
     </div>
     <div v-if="!others.length" class="ov-empty">{{ uiText('활성 경보 없음') }}</div>
-    <article
-      v-for="a in others"
-      :key="a.id"
-      class="rc"
-      :class="`st-${stageOf(a)}`"
-      data-test="alert-row"
-    >
-      <header class="rc-head">
-        <span
-          class="ov-tag stage"
-          :class="{ 'is-critical': a.level === 'CRITICAL', 'is-warning': a.level === 'WARNING' }"
+    <template v-for="row in rows" :key="row.key">
+      <!-- 같은 종류 3개 이상: 한 줄로 묶음 -->
+      <button
+        v-if="row.items"
+        type="button"
+        class="grp"
+        :aria-expanded="!!open[row.kind]"
+        data-test="alert-group"
+        @click="open[row.kind] = !open[row.kind]"
+      >
+        <span class="grp-arrow" aria-hidden="true">{{ open[row.kind] ? '▾' : '▸' }}</span>
+        <b>{{ row.label }}</b>
+        <span v-if="row.unack" class="is-critical"
+          >{{ uiText('미확인') }} <span class="mono">{{ row.unack }}</span></span
         >
-          {{ label(LEVEL_LABEL, a.level) }}
-        </span>
-        <span class="rc-title">{{
-          language === 'ko' && a.title ? a.title : kindLabel(a.kind)
-        }}</span>
-        <span class="mono ov-muted rc-ts">{{ hms(a.updatedAt ?? a.openedAt) }}</span>
-      </header>
-      <div class="rc-target ov-muted">
-        {{ kindLabel(a.kind) }}<template v-if="a.target"> · {{ a.target }}</template> ·
-        {{ label(ALERT_STATE_LABEL, a.state) }}
-      </div>
-      <dl v-if="a.causes?.length || a.suggestions?.length" class="rc-list">
-        <template v-if="a.causes?.length">
-          <dt>{{ uiText('원인') }}</dt>
-          <dd>
-            {{ localizeAlertNotes(a.causes, a.causeNoteCodes, a.causeNoteParams).join(', ') }}
-          </dd>
-        </template>
-        <template v-if="a.suggestions?.length">
-          <dt>{{ uiText('조치 제안') }}</dt>
-          <dd>
-            {{
-              localizeAlertNotes(a.suggestions, a.actionNoteCodes, a.actionNoteParams).join(', ')
-            }}
-          </dd>
-        </template>
-      </dl>
-      <AckRow
-        :alert="a"
-        :can-ack="canAck"
-        :busy="isBusy(a.id)"
-        :need="needsAck(a)"
-        @ack="emit('ack', a.id)"
-      />
-    </article>
+        <span class="ov-faint grp-hint">{{ uiText(open[row.kind] ? '접기' : '펼치기') }}</span>
+      </button>
+      <template
+        v-for="a in row.items ? (open[row.kind] ? row.items : []) : [row.alert]"
+        :key="a.id"
+      >
+        <article class="rc" :class="`st-${stageOf(a)}`" data-test="alert-row">
+          <header class="rc-head">
+            <span
+              class="ov-tag stage"
+              :class="{
+                'is-critical': a.level === 'CRITICAL',
+                'is-warning': a.level === 'WARNING',
+              }"
+            >
+              {{ label(LEVEL_LABEL, a.level) }}
+            </span>
+            <span class="rc-title">{{
+              language === 'ko' && a.title ? a.title : kindLabel(a.kind)
+            }}</span>
+            <span class="mono ov-muted rc-ts">{{ hms(a.updatedAt ?? a.openedAt) }}</span>
+          </header>
+          <div class="rc-target ov-muted">
+            {{ kindLabel(a.kind) }}<template v-if="a.target"> · {{ a.target }}</template> ·
+            {{ label(ALERT_STATE_LABEL, a.state) }}
+          </div>
+          <dl v-if="a.causes?.length || a.suggestions?.length" class="rc-list">
+            <template v-if="a.causes?.length">
+              <dt>{{ uiText('원인') }}</dt>
+              <dd>
+                {{ localizeAlertNotes(a.causes, a.causeNoteCodes, a.causeNoteParams).join(', ') }}
+              </dd>
+            </template>
+            <template v-if="a.suggestions?.length">
+              <dt>{{ uiText('할 일') }}</dt>
+              <dd>
+                {{
+                  localizeAlertNotes(a.suggestions, a.actionNoteCodes, a.actionNoteParams).join(
+                    ', ',
+                  )
+                }}
+              </dd>
+            </template>
+          </dl>
+          <AckRow
+            :alert="a"
+            :can-ack="canAck"
+            :busy="isBusy(a.id)"
+            :need="needsAck(a)"
+            @ack="emit('ack', a.id)"
+          />
+        </article>
+      </template>
+    </template>
   </div>
 </template>
 
@@ -134,5 +236,38 @@ const stageOf = (a) => {
 .sec-gap {
   margin-top: 12px;
   border-top: 1px solid var(--line);
+}
+.grp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.grp:hover {
+  background: var(--surface-3);
+}
+.grp:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.grp.is-critical-grp {
+  border-left: 3px solid var(--critical);
+}
+.grp-arrow {
+  width: 10px;
+  color: var(--text-2);
+}
+.grp-hint {
+  margin-left: auto;
+  font-size: var(--fs-xs);
 }
 </style>

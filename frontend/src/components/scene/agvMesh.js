@@ -155,6 +155,22 @@ export function createAgvView(agv, onSelect) {
   beacon.visible = false
   group.add(beacon)
 
+  // AGV 이상 바닥 고리 (T3-76, control/agvIssues.issueRing): 위험 빨강·주의 주황, 미확인 위험 경보면 퍼진다.
+  // 통신 끊김 회색 본체·오류 빨간 경광등과 같이 보여도 바닥에 있어 겹치지 않는다
+  const ringR = Math.max(S.L, S.W) / 2 + 0.35
+  const stallRing = new THREE.Mesh(
+    new THREE.RingGeometry(ringR, ringR + 0.25, 40),
+    new THREE.MeshBasicMaterial({
+      color: COLORS.warning,
+      side: THREE.DoubleSide,
+      transparent: true,
+    }),
+  )
+  stallRing.rotation.x = -Math.PI / 2
+  stallRing.position.y = 0.03
+  stallRing.visible = false
+  group.add(stallRing)
+
   // 클릭 판정용 투명 상자 (실제보다 넉넉하게)
   const hit = new THREE.Mesh(
     new THREE.BoxGeometry(S.L + 0.8, 2.4, S.W + 0.8),
@@ -188,6 +204,7 @@ export function createAgvView(agv, onSelect) {
     bodyMat,
     bodyEdge,
     beacon,
+    stallRing,
     label,
     stateEl,
     cargo: null,
@@ -205,7 +222,8 @@ export function createAgvView(agv, onSelect) {
   }
 }
 
-// 매 프레임 호출. ctx = { now(ms), toWorld, cargo(cargoOf 결과|null), tag({text,cls}), hovered, selected }
+// 매 프레임 호출. ctx = { now(ms), toWorld, cargo(cargoOf 결과|null), tag({text,cls}), hovered, selected,
+//   ring({tone:'critical'|'warning', pulse}|null, AGV 이상 고리) }
 export function updateAgvView(v, agv, ctx) {
   // 받은 적 없는 AGV(NONE)도 끊김처럼 회색으로 홈 스테이션에 둔다
   const lost = agv.comm === 'LOST' || agv.comm === 'NONE'
@@ -252,6 +270,19 @@ export function updateAgvView(v, agv, ctx) {
   const S = AGV_SIZE[v.kind]
   const top = v.cargo ? v.cargo.top : BASE_Y + S.H
 
+  // 고리는 통신이 끊겨도 보인다(끊긴 채 적재 중이면 위험)
+  const ring = ctx.ring || null
+  v.stallRing.visible = !!ring
+  if (ring) {
+    if (ring.tone !== v.ringTone) {
+      v.stallRing.material.color.set(ring.tone === 'critical' ? COLORS.critical : COLORS.warning)
+      v.ringTone = ring.tone
+    }
+    // 퍼짐: 1.2초마다 1 → 1.6배로 커지며 옅어진다
+    const k = ring.pulse ? (ctx.now % 1200) / 1200 : 0
+    v.stallRing.scale.setScalar(1 + 0.6 * k)
+    v.stallRing.material.opacity = 1 - 0.8 * k
+  }
   v.beacon.visible = (agv.errors || []).length > 0 && !lost
   v.beacon.position.y = top + 0.11
   v.label.obj.position.y = top + (v.beacon.visible ? 0.75 : 0.5)

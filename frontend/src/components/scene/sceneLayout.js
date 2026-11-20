@@ -8,7 +8,7 @@
 import { agvBatteryLow, unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
-import { ALERT_KIND_LABEL } from '../control/format'
+import { ALERT_KIND_LABEL, sinceText } from '../control/format'
 
 // 지도 경보 글자: 제목 → 없으면 종류 이름(한국어) + 대상. 서버 기본 경보는 title이 비어 올 수 있다(COMM_LOST 등)
 function markText(a) {
@@ -246,23 +246,41 @@ export function cargoOf(layout, loads, ctx = null) {
 
 const fmtPct = (v) => `${Math.round(v)}%`
 
-// AGV 태그 글자(ID 뒤)와 상태 클래스
-export function agvTag(agv, layout) {
+// AGV 태그 글자(ID 뒤)와 상태 클래스.
+// stalled = 열린 AGV_STALLED 경보(T3-76) → '진행 없음 N분째'. 색만으로 구분하지 않게 글자도 같이.
+// issue = AGV 이상(control/agvIssues, T3-76) → 위험이면 빨강(is-danger)과 '위험' 글자, 주의면 주황(is-stalled).
+// 통신 끊김(회색)이 먼저: 끊기면 진행 여부를 알 수 없다
+export function agvTag(agv, layout, stalled = null, now = Date.now(), issue = null) {
   if (!agv) return { text: '', cls: '' }
-  if (agv.comm === 'LOST') return { text: '통신 끊김', cls: 'is-lost' }
+  const danger = issue?.severity === 'CRITICAL'
+  if (agv.comm === 'LOST')
+    return danger
+      ? { text: '통신 끊김 · 위험', cls: 'is-lost is-danger' }
+      : { text: '통신 끊김', cls: 'is-lost' }
   if (agv.comm === 'NONE') return { text: '수신 전', cls: 'is-lost' }
   const parts = []
   let cls = ''
+  if (stalled) {
+    const since = sinceText(stalled.since ?? stalled.openedAt, now)
+    parts.push(since ? `진행 없음 ${since}` : '진행 없음')
+    cls = 'is-stalled'
+  }
   const err = (agv.errors || [])[0]
   if (err) {
     parts.push(err.text || err.code || '오류')
-    cls = 'is-fault'
+    if (!cls) cls = 'is-fault'
   }
   const low = agvBatteryLow(layout, agv.agvId)
   if (Number.isFinite(agv.batteryPct) && agv.batteryPct <= low)
     parts.push(`배터리 ${fmtPct(agv.batteryPct)}`)
   if (agv.mode === 'MANUAL') parts.push('수동')
-  return { text: parts.join(' · '), cls }
+  // 이유 제목을 맨 앞에 (진행 없음이면 'N분째'가 이미 있다). 같은 글자는 한 번만
+  if (issue && issue.severity !== 'INFO' && !stalled) parts.unshift(issue.title)
+  if (danger) {
+    parts.unshift('위험')
+    cls = 'is-danger'
+  } else if (issue?.severity === 'WARNING') cls = 'is-stalled'
+  return { text: [...new Set(parts)].join(' · '), cls }
 }
 
 // 이 AGV의 현재 task (agv.taskId 우선, 없으면 agvId가 같은 진행 중 task)

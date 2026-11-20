@@ -37,6 +37,7 @@ const props = defineProps({
   equipments: { type: [Array, Object], default: () => [] },
   kitStocks: { type: Object, default: () => ({}) }, // 셀 키트 재고 { zoneId: KitStock }
   layout: { type: Object, default: null },
+  stalled: { type: Object, default: () => ({}) }, // AGV ID → 진행 없음 경보 (T3-76): 그 작업 줄 주황
 })
 const emit = defineEmits(['select'])
 
@@ -210,7 +211,10 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         :key="t.taskId"
         :type="t.agvId ? 'button' : undefined"
         class="trow"
-        :class="{ static: !t.agvId, blocked: t.status === 'BLOCKED' }"
+        :class="{
+          static: !t.agvId,
+          blocked: t.status === 'BLOCKED' || !!(t.agvId && stalled?.[t.agvId]),
+        }"
         :data-test="cur.test"
         @click="t.agvId && emit('select', 'agv', t.agvId)"
       >
@@ -239,6 +243,9 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
               :class="{ on: k <= legProgress(t.status).done }"
           /></span>
         </span>
+        <span v-if="t.agvId && stalled?.[t.agvId]" class="cause" data-test="task-stalled"
+          >AGV 진행 없음</span
+        >
         <span v-if="t.blockCause" class="cause" data-test="block-cause">{{ t.blockCause }}</span>
       </component>
 

@@ -119,15 +119,16 @@ describe('alert note localization', () => {
   it('shows the title, causes, and actions of an AGV loss in each language on the control panel', async () => {
     const panel = mount(AlertPanel, { props: { alerts: [agvLoss] } })
     try {
+      // T3-76: AGV 통신 끊김은 일반 경보 줄이 아니라 맨 위 AGV 칸 카드(issue-card)에 보인다. 원인 줄 이름은 '이유'
       const expected = {
-        en: ['Communication lost', 'Cause', 'Last known position: node N-BF-OUT'],
-        ja: ['通信切断', '原因', '切断直前の位置：ノード N-BF-OUT'],
+        en: ['Communication lost', 'Reason', 'Last known position: node N-BF-OUT'],
+        ja: ['通信切断', '理由', '切断直前の位置：ノード N-BF-OUT'],
         'zh-CN': ['通信中断', '原因', '断开前位置：节点 N-BF-OUT'],
-        vi: ['Mất kết nối', 'Nguyên nhân', 'Vị trí trước khi mất kết nối: nút N-BF-OUT'],
+        vi: ['Mất kết nối', 'Lý do', 'Vị trí trước khi mất kết nối: nút N-BF-OUT'],
       }
       for (const [locale, texts] of Object.entries(expected)) {
         await setLanguage(locale, { translate: false })
-        const text = panel.get('[data-test="alert-row"]').text()
+        const text = panel.get('[data-test="issue-card"]').text()
         for (const value of texts) expect(text).toContain(value)
         expect(text).toContain('T-000123')
         expect(text).not.toMatch(HANGUL)

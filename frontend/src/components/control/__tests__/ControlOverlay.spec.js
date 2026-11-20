@@ -91,6 +91,39 @@ describe('ControlOverlay', () => {
     w.unmount()
   })
 
+  it('AGV 위험도 배너에, [자세히]는 서랍을 열고 그 AGV를 고른다 (T3-76)', async () => {
+    h.plant = makePlant({})
+    h.plant.agvs['AGV-B01'].errors = [{ code: 'actionError', text: '하역 대상이 다름' }]
+    const w = mount(ControlOverlay)
+    await flushPromises()
+    const banner = w.findComponent(AlertBanner)
+    expect(banner.exists()).toBe(true)
+    expect(banner.props('items')[0]).toMatchObject({
+      kindLabel: 'AGV 위험',
+      title: 'AGV-B01 · 적재·하역 실패',
+    })
+    await w.get('.banner button').trigger('click')
+    expect(w.get('.drawer--right').classes()).toContain('is-open')
+    expect(h.plant.select).toHaveBeenCalledWith('agv', 'AGV-B01')
+    w.unmount()
+  })
+
+  it('AGV 위험이 메인 라인 정지보다 항상 앞, [자세히]도 AGV 기준', async () => {
+    h.plant = makePlant({ R1: crit })
+    h.plant.agvs['AGV-B01'].errors = [{ code: 'actionError', text: '' }]
+    const w = mount(ControlOverlay)
+    await flushPromises()
+    expect(
+      w
+        .findComponent(AlertBanner)
+        .props('items')
+        .map((i) => i.kindLabel),
+    ).toEqual(['AGV 위험', '메인 라인 정지'])
+    await w.get('.banner button').trigger('click')
+    expect(h.plant.select).toHaveBeenCalledWith('agv', 'AGV-B01')
+    w.unmount()
+  })
+
   it('확인했거나 주의(WARNING)뿐이면 배너 없음', async () => {
     h.plant = makePlant({
       R1: { ...crit, state: 'ACKED' },
