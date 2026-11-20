@@ -17,8 +17,9 @@ public interface EtaSource {
      * @param seconds 남은 시간(초). 올 수 있는 AGV가 없으면 Double.POSITIVE_INFINITY
      * @param agvId   가장 빨리 오는 AGV. 없으면 null
      * @param summary 화면에 보일 설명 (원인 메시지에 넣는다)
-     * @param stalledActions 진행 없음 AGV(열린 AGV_STALLED)의 조치. 있으면 "AGV 우선 배정" 대신 이것을 권한다 (T3-75)
-     * @param kind    이 시간이 어디서 왔나. 실행할 수 있는 조치만 권하는 데 쓴다 (T3-87)
+     * @param stalledActions 진행 없음 AGV(열린 AGV_STALLED)의 조치. 정지 권고의 AGV 쪽 조치는 이것뿐이다 (T3-75, T3-88)
+     * @param kind    이 시간이 어디서 왔나 (T3-87). AGV 배정 조치를 없앤 뒤(T3-88) 조치에는 쓰지 않는다.
+     *                "확인 필요"(UNKNOWN) 판정에서 담당 AGV가 오는 중인지 볼 때 쓰려고 둔다
      */
     record AgvEta(double seconds, String agvId, String summary, List<AlertNote> stalledActions, Kind kind) {
 
@@ -37,8 +38,8 @@ public interface EtaSource {
     }
 
     /**
-     * PICKUP: BF 픽업 담당 AGV가 오고 있다(배정할 필요 없음). IDLE: 쉬는 차체 AGV가 있다(우선 배정 가능).
-     * NONE: 배정할 AGV가 없다.
+     * PICKUP: BF 픽업 담당 AGV가 오고 있다. IDLE: 쉬는 차체 AGV가 있다(배정은 FMS가 정한다).
+     * NONE: 올 수 있는 AGV가 없다.
      */
     enum Kind { PICKUP, IDLE, NONE }
 }

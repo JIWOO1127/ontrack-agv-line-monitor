@@ -210,13 +210,9 @@ public class LineStopMarginCalculator {
         List<AlertNote> actions = new ArrayList<>();
         if (agv.seconds() > 0) {
             causes.add(new Weighted(agv.seconds(), new AlertNote(AlertNote.BODY_AGV_SHORTAGE, agv.summary())));
-            if (!agv.stalledActions().isEmpty()) {
-                actions.addAll(agv.stalledActions()); // 진행 없음 AGV가 있으면 그 AGV의 사람 할 일이 먼저 (T3-75)
-            } else if (agv.kind() == EtaSource.Kind.IDLE) {
-                actions.add(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
-            } else if (agv.kind() == EtaSource.Kind.NONE) {
-                actions.add(new AlertNote(AlertNote.ACTION_UNAVAILABLE, "AGV 우선 배정 불가: 쉬는 차체 AGV 없음"));
-            } // PICKUP: 담당 AGV가 이미 오고 있다. 배정할 것이 없다 (T3-87)
+            // 진행 없음 AGV의 사람 할 일만 권한다 (T3-75). 어떤 AGV를 BF로 보낼지는 FMS가 정하므로
+            // "유휴 AGV 우선 배정"이나 "배정 불가" 안내는 내지 않는다. AGV 부족은 위 원인으로 보인다 (T3-88)
+            actions.addAll(agv.stalledActions());
         }
         if (cell.seconds() > 0) {
             String front = "BF 맨 앞 " + cell.frontBody();

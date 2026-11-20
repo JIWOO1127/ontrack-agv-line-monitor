@@ -146,9 +146,8 @@ class LineStopMarginCalculatorTest {
         assertThat(result.causes()).extracting(AlertNote::code).containsExactly(AlertNote.BODY_AGV_SHORTAGE);
         assertThat(result.causes().getFirst().message())
                 .contains("쉬는 차체 AGV 없음", "작업 중 1대", "충전 필요 1대", "통신 끊김 1대", "받은 적 없음 1대");
-        // 배정할 쉬는 AGV가 없으니 "우선 배정"을 권하지 않고 못 하는 이유를 보인다 (T3-87 5번)
-        assertThat(result.actions()).containsExactly(
-                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "AGV 우선 배정 불가: 쉬는 차체 AGV 없음"));
+        // AGV 배정은 FMS가 정하므로 AGV 배정 조치도, "배정 불가" 안내도 내지 않는다. AGV 부족은 원인으로만 보인다 (T3-88)
+        assertThat(result.actions()).isEmpty();
     }
 
     @Test
@@ -240,14 +239,14 @@ class LineStopMarginCalculatorTest {
     // ---- 실행할 수 있는 대응만 (T3-87 5번) ----
 
     @Test
-    void 쉬는_AGV가_있으면_우선_배정을_권한다() {
-        baseScene();
+    void 쉬는_AGV가_있어도_AGV_배정은_FMS가_정하므로_권하지_않는다() {
+        baseScene(); // 쉬는 AGV-B01이 BF까지 18초
         bf(store, LineCondition.RUN, 1);
 
         MarginResult result = calculator.calculate(NOW).orElseThrow();
 
-        assertThat(result.actions()).containsExactly(
-                new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
+        assertThat(result.causes()).extracting(AlertNote::code).containsExactly(AlertNote.BODY_AGV_SHORTAGE);
+        assertThat(result.actions()).isEmpty(); // 예전(T3-87 5번)에는 PRIORITIZE_IDLE_AGV를 냈다
     }
 
     @Test
@@ -293,8 +292,7 @@ class LineStopMarginCalculatorTest {
         MarginResult result = calculator.calculate(NOW).orElseThrow();
 
         assertThat(result.calc().etaCell()).isEqualTo(40);
-        assertThat(result.actions()).containsExactly(
-                new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"),
+        assertThat(result.actions()).containsExactly( // AGV 배정 조치 없이 S4 쪽만 (T3-88)
                 new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 작업 중, 남은 40초"));
     }
 
