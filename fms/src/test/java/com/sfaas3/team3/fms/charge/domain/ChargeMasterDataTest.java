@@ -50,8 +50,8 @@ class ChargeMasterDataTest {
         MutableClock clock = new MutableClock(Instant.parse("2026-11-16T01:00:00Z"));
         FleetRegistry fleet = new FleetRegistry(clock, Duration.ofSeconds(5), md.agvs().keySet());
         ChargeRouting routing = new ChargeRouting(md, new RouteFinder(md.graph()), fleet, md.chargeSettings());
-        fleet.onReport(new AgvReport("AGV-B01", null, md.nodeOfStation("ST-WAIT-B").orElseThrow(), false, 50.0, 0, false));
-        fleet.onReport(new AgvReport("AGV-P01", null, md.nodeOfStation("ST-WAIT-P").orElseThrow(), false, 50.0, 0, false));
+        fleet.onReport(new AgvReport("AGV-B01", null, md.nodeOfStation("ST-WAIT-B1").orElseThrow(), false, 50.0, 0, false));
+        fleet.onReport(new AgvReport("AGV-P01", null, md.nodeOfStation("ST-WAIT-P1").orElseThrow(), false, 50.0, 0, false));
         for (ChargeSettings.Charger c : md.chargeSettings().chargers()) {
             String agv = c.zoneId().equals("CH-B") ? "AGV-B01" : "AGV-P01";
             OptionalDouble m = routing.meters(agv, c);
@@ -66,7 +66,7 @@ class ChargeMasterDataTest {
         MutableClock clock = new MutableClock(Instant.parse("2026-11-16T01:00:00Z"));
         FleetRegistry fleet = new FleetRegistry(clock, Duration.ofSeconds(5), md.agvs().keySet());
         ChargeRouting routing = new ChargeRouting(md, new RouteFinder(md.graph()), fleet, md.chargeSettings());
-        fleet.onReport(new AgvReport("AGV-B01", null, md.nodeOfStation("ST-WAIT-B").orElseThrow(), false, 50.0, 0, false));
+        fleet.onReport(new AgvReport("AGV-B01", null, md.nodeOfStation("ST-WAIT-B1").orElseThrow(), false, 50.0, 0, false));
         assertTrue(routing.path("AGV-B01", "ST-CHA-1").isEmpty(), "차체 AGV 통로망으로는 부품 충전소에 못 간다");
     }
 

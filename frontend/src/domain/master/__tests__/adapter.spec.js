@@ -27,7 +27,7 @@ describe('buildLayout — GitHub 기준정보 세트', () => {
   })
 
   it('노드·간선: 모든 간선 끝점이 있고 양 끝 통로망이 같음', () => {
-    expect(L.NODES.length).toBe(38)
+    expect(L.NODES.length).toBe(46)
     expect(L.EDGES.every(([a, b]) => nb[a] && nb[b])).toBe(true)
     expect(L.EDGES.every(([a, b]) => nb[a].network === nb[b].network)).toBe(true)
     const comps = networkComponents(L.NODES, L.EDGES)
@@ -56,6 +56,21 @@ describe('buildLayout — GitHub 기준정보 세트', () => {
     expect(nb[L.FLEET_SITES.BODY.pickup]).toBeTruthy()
     expect(nb[L.FLEET_SITES.BODY.inspect]).toBeTruthy()
     expect(L.AGV_FLEET.every((a) => nb[a.homeNode])).toBe(true)
+  })
+
+  it('AGV 대기 자리: AGV마다 서로 다른 대기(park) 노드, 같은 종류끼리 3 m 이상 떨어짐', () => {
+    const homes = L.AGV_FLEET.map((a) => a.homeNode)
+    expect(new Set(homes).size).toBe(homes.length)
+    for (const a of L.AGV_FLEET) {
+      expect(nb[a.homeNode].kind).toBe('park')
+      expect(nb[a.homeNode].network).toBe(a.kind)
+    }
+    for (const k of ['PART', 'BODY']) {
+      const ps = L.AGV_FLEET.filter((a) => a.kind === k).map((a) => nb[a.homeNode])
+      for (let i = 0; i < ps.length; i++)
+        for (let j = i + 1; j < ps.length; j++)
+          expect(Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y)).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('설비 단위: 셀 설비(STATUS) 8대, PLC·충전기·Q-CV1은 따로', () => {
@@ -128,7 +143,7 @@ describe('buildLayout — 빈 값·틀린 값', () => {
     s.nodes.rows[0].y = null
     const L = buildLayout(s)
     expect(L.ZONES).toHaveLength(18)
-    expect(L.NODES).toHaveLength(37)
+    expect(L.NODES).toHaveLength(45)
     expect(L.issues.some((i) => i.sheet === 'zones')).toBe(true)
     expect(L.issues.some((i) => i.sheet === 'nodes')).toBe(true)
   })

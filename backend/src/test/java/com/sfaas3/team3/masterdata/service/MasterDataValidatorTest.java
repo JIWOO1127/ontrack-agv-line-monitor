@@ -40,7 +40,7 @@ class MasterDataValidatorTest {
         assertThat(check.errors()).isEmpty();
         assertThat(check.data().files()).containsExactlyInAnyOrderElementsOf(MasterDataSheets.fileNames());
         assertThat(check.data().sheet("zones.json").rows()).hasSize(19);
-        assertThat(check.data().sheet("route_matrix.json").rows()).hasSize(144);
+        assertThat(check.data().sheet("route_matrix.json").rows()).hasSize(222);
     }
 
     @Test
@@ -116,7 +116,7 @@ class MasterDataValidatorTest {
         assertThat(errors()).anySatisfy(e -> {
             assertThat(e.file()).isEqualTo("edges.json");
             assertThat(e.row()).isEqualTo(1);
-            assertThat(e.key()).isEqualTo("D_P2|N_P2");
+            assertThat(e.key()).isEqualTo("D_WH|N_WH");
             assertThat(e.field()).isEqualTo("length_m");
             assertThat(e.reason()).contains("숫자");
         });
@@ -186,7 +186,7 @@ class MasterDataValidatorTest {
 
         assertThat(errors()).anySatisfy(e -> {
             assertThat(e.file()).isEqualTo("edges.json");
-            assertThat(e.key()).isEqualTo("D_P2|N_P2");
+            assertThat(e.key()).isEqualTo("D_WH|N_WH");
             assertThat(e.reason()).contains("겹친다");
         });
     }

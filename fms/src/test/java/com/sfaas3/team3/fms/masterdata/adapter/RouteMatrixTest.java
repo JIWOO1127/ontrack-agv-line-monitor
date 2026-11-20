@@ -15,7 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
-/** 단계 1 완료 기준(T3-10 §4): 내 최단 경로 = `route_matrix.json` 144쌍의 node_path, length_m. */
+/** 단계 1 완료 기준(T3-10 §4): 내 최단 경로 = `route_matrix.json` 222쌍(11/20 대기 자리 분리 뒤)의 node_path, length_m. */
 class RouteMatrixTest {
     static final Path DIR = Path.of("..", "docs", "design", "master-data");
 
@@ -41,7 +41,7 @@ class RouteMatrixTest {
         RouteFinder finder = new RouteFinder(md.graph());
         JsonNode rows = JsonSupport.readObject(
                 Files.readString(DIR.resolve("route_matrix.json"), StandardCharsets.UTF_8)).get("rows");
-        assertEquals(144, rows.size());
+        assertEquals(222, rows.size());
         List<String> mismatches = new ArrayList<>();
         for (JsonNode r : rows) {
             String from = r.get("from_station").asString();

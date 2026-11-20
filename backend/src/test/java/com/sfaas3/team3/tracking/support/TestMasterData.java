@@ -71,7 +71,9 @@ public final class TestMasterData {
                 Map.entry("ST-S3-S", "S3"), Map.entry("ST-S4-S", "S4"),
                 Map.entry("ST-CHA-1", "CH-A"), Map.entry("ST-CHA-2", "CH-A"),
                 Map.entry("ST-CHB-1", "CH-B"), Map.entry("ST-CHB-2", "CH-B"),
-                Map.entry("ST-WAIT-B", "CH-B"), Map.entry("ST-WAIT-P", "KT"),
+                Map.entry("ST-WAIT-B1", "CH-B"), Map.entry("ST-WAIT-B2", "CH-B"),
+                Map.entry("ST-WAIT-B3", "CH-B"), Map.entry("ST-WAIT-B4", "CH-B"),
+                Map.entry("ST-WAIT-P1", "CH-A"), Map.entry("ST-WAIT-P2", "CH-A"),
                 Map.entry("ST-WH", "WH"));
     }
 

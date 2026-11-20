@@ -23,7 +23,7 @@ class MasterDataQueryServiceTest {
 
         assertThat(nodes.sheet()).isEqualTo("nodes");
         assertThat(nodes.sheetName()).isEqualTo("노드");
-        assertThat(nodes.rows()).hasSize(38);
+        assertThat(nodes.rows()).hasSize(46);
         assertThat(nodes.rows().getFirst())
                 .containsEntry("node_id", "N_WH")
                 .containsEntry("x", 8)

@@ -57,7 +57,7 @@
 
 ### B. state 발행
 4. state 를 몇 초마다 보내나? **쉬는 동안에도** 보내나? (FMS 는 5초 동안 state 가 없으면 통신 끊김으로 본다.)
-5. 시작 위치(`lastNodeId`)는 어디인가? FMS 는 기준정보의 노드 ID(`D_WB` 등)만 안다. 대기 위치 `ST-WAIT-B` 의 노드는 `D_WB`.
+5. 시작 위치(`lastNodeId`)는 어디인가? FMS 는 기준정보의 노드 ID(`D_WB` 등)만 안다. 대기 위치 `ST-WAIT-B1` 의 노드는 `D_WB`.
 6. order 를 받으면 몇 초 안에 state 의 `orderId` 를 바꾸나?
 7. 노드를 지날 때 `lastNodeId`, `lastNodeSequenceId` 를 즉시 바꾸나?
 8. 노드에서 멈추는 동안 `driving=false` 로 바꾸나? 픽업 노드(`D_BF`)에서 서나? (§4 #1)
@@ -144,7 +144,7 @@
 | 3 | `edgeId` | 기준정보 `edges` 에 `edge_id` 열을 추가하거나, 팀이 `"{from}->{to}"` 를 계약으로 확정 | 기준정보 담당 + 정예림 |
 | 4 | order·state 에 필수 필드 | 시뮬레이터가 필요한 필드(`nodePosition`, `horizon`, `actions`)를 정해 FMS 가 채운다 | 최승재 |
 | 5 | `headerId` 의미 | AGV 별 증가, 재기동 시 0부터 다시 → 받는 쪽은 `serialNumber`+`headerId`+`timestamp`(계약 D-029) | 팀 |
-| 6 | 초기 위치와 ID | 시뮬레이터는 기준정보 `agvs.home_station` 의 노드(`ST-WAIT-B` → `D_WB`)에서 시작, 노드 ID 는 기준정보와 동일 | 최승재 |
+| 6 | 초기 위치와 ID | 시뮬레이터는 기준정보 `agvs.home_station` 의 노드(`ST-WAIT-B1` → `D_WB`)에서 시작, 노드 ID 는 기준정보와 동일 | 최승재 |
 | 7 | state 주기 | 쉬는 중에도 ≤ 1초(통신 끊김 판정 5초 이내) | 최승재 |
 | 8 | 배터리·충전 주체 | 충전 이동 결정은 FMS(S08)가 한다면 시뮬레이터는 배터리 값만 보고. 지금은 시뮬레이터가 알아서 가지 않음 | 팀 |
 | 9 | `task_id` 형식 | 불투명 문자열로 합의. 계약 예시(`T-000123`)와 맞출지 결정 | 팀 |

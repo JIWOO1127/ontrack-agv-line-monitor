@@ -7,8 +7,10 @@ class MasterDataTest(unittest.TestCase):
     def test_loads_real_master_data(self):
         m = masterdata.load()
         self.assertEqual(6, len(m.agvs))
-        self.assertEqual(38, len(m.nodes))
-        self.assertEqual("D_WB", m.stations["ST-WAIT-B"].node_id)
+        self.assertEqual(46, len(m.nodes))
+        self.assertEqual("D_WB", m.stations["ST-WAIT-B1"].node_id)
+        homes = [a.home_station for a in m.agvs]
+        self.assertEqual(len(homes), len(set(homes)), "AGV마다 대기 스테이션이 달라야 함")
         self.assertEqual(0.012, m.setting("이동 소모율"))
 
     def test_edges_are_usable_in_both_directions(self):

@@ -72,7 +72,7 @@ class MasterDataApiTest {
         assertThat(top).containsOnlyKeys("sheet", "sheet_name", "rows");
         assertThat(JsonPath.<String>read(body, "$.sheet")).isEqualTo("nodes");
         assertThat(JsonPath.<String>read(body, "$.sheet_name")).isEqualTo("노드");
-        assertThat(JsonPath.<List<Object>>read(body, "$.rows")).hasSize(38);
+        assertThat(JsonPath.<List<Object>>read(body, "$.rows")).hasSize(46);
         Map<String, Object> expected = new java.util.HashMap<>(Map.of("node_id", "N_WH", "x", 8, "y", 39.4,
                 "kind", "aisle", "network", "부품"));
         expected.put("label", null); // 빈 칸은 null 그대로(키를 빼지 않는다)
@@ -109,7 +109,7 @@ class MasterDataApiTest {
     @Test
     void ADMIN도_기존_허용_시트를_조회할_수_있다() throws Exception {
         Client admin = loggedIn(ADMIN_NO, "admin1234");
-        Map<String, Integer> rowCounts = Map.of("zones", 19, "stations", 18, "nodes", 38, "edges", 36,
+        Map<String, Integer> rowCounts = Map.of("zones", 19, "stations", 22, "nodes", 46, "edges", 44,
                 "routes", 15, "equipment", 23, "agvs", 6, "specs", 4, "codes", 50);
 
         for (Map.Entry<String, Integer> e : rowCounts.entrySet()) {

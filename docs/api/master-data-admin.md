@@ -108,7 +108,7 @@
 
 ### 3.1 추가 `POST /api/master-data/agvs/rows`
 ```json
-{"agv_id":"AGV-B05","agv_kind":"차체","job":"BF → 셀 → 검사 차체 이송","home_station":"ST-WAIT-B","charge_zone":"CH-B",
+{"agv_id":"AGV-B05","agv_kind":"차체","job":"BF → 셀 → 검사 차체 이송","home_station":"ST-WAIT-B1","charge_zone":"CH-B",
  "battery_low_pct":20,"battery_full_pct":80,"speed_empty_mps":1.2,"speed_loaded_mps":1.0,"max_load_kg":2000,
  "comm":"Wi-Fi, MQTT, VDA 5050","note":null}
 ```

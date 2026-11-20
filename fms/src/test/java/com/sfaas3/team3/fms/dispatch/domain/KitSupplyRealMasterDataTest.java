@@ -39,7 +39,7 @@ class KitSupplyRealMasterDataTest {
         TaskBoard board = new TaskBoard(clock, md.settings().bufferStation(), md.settings().inspectionStation(),
                 md::nodeOfStation);
         FleetRegistry fleet = new FleetRegistry(clock, md.settings().commLost(), md.agvs().keySet());
-        String home = md.nodeOfStation("ST-WAIT-P").orElseThrow();
+        String home = md.nodeOfStation(agvId.equals("AGV-P02") ? "ST-WAIT-P2" : "ST-WAIT-P1").orElseThrow(); // AGV마다 자기 대기 자리
         fleet.onReport(new AgvReport(agvId, null, home, false, 80.0, 0, false));
         board.requestKitSupply(zone, "KIT-" + zone, 3, T, "ST-KT", "ST-" + zone + "-S").orElseThrow();
         Dispatcher dispatcher = new Dispatcher(md, new RouteFinder(md.graph()), new CellSelector());

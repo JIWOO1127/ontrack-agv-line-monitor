@@ -13,8 +13,8 @@ def handling(kind, aid, load="BODY-1"):
                                  {"key": "loadType", "value": "BODY"}]}
 
 
-def cargo(oid="TASK", cut=None, cell="D_S2"):
-    path = join(shortest_path(M, "D_WB", "D_BF"), shortest_path(M, "D_BF", cell))
+def cargo(oid="TASK", cut=None, cell="D_S2", start="D_WB"):
+    path = join(shortest_path(M, start, "D_BF"), shortest_path(M, "D_BF", cell))
     data = vda_order("AGV-B01", oid, path)
     data["nodes"][path.index("D_BF")]["actions"] = [handling("pick", "pick-1")]
     data["nodes"][-1]["actions"] = [handling("drop", "drop-1")]
@@ -70,7 +70,7 @@ class ExtendedOrderTest(unittest.TestCase):
         a = make_node(dwell=.1)
         spec = next(s for s in M.agvs if s.agv_id == 'AGV-B02')
         b = AgvNode(AgvVehicle(spec, M, dwell_sec=.1))
-        self.assertEqual((a.v.x, a.v.y), (b.v.x, b.v.y))  # shared home D_WB
+        self.assertNotEqual((a.v.x, a.v.y), (b.v.x, b.v.y))  # 11/20: AGV마다 대기 자리가 다름
         start, end = 'D_WB', 'V_CB2'
         b.v.node = end
         b.v.x, b.v.y = M.nodes[end].x, M.nodes[end].y
@@ -98,7 +98,7 @@ class ExtendedOrderTest(unittest.TestCase):
         self.assertEqual([], old.v.loads)
         spec = next(a for a in M.agvs if a.agv_id == 'AGV-B02')
         replacement = AgvNode(AgvVehicle(spec, M, dwell_sec=1, handling_mode='explicit'))
-        data = cargo()
+        data = cargo(start=M.stations[spec.home_station].node_id)  # 대체 AGV는 자기 대기 자리에서 출발
         data['serialNumber'] = replacement.agv_id
         data['orderUpdateId'] = 1
         self.assertEqual(1, send(replacement, data)['orderUpdateId'])

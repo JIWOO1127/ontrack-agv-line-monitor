@@ -66,7 +66,7 @@ describe('AdminView', () => {
     await w.find('[data-test="row-add"]').trigger('click')
     await fill(w, 'agv_id', 'AGV-B05')
     await fill(w, 'agv_kind', '차체')
-    await fill(w, 'home_station', 'ST-WAIT-B')
+    await fill(w, 'home_station', 'ST-WAIT-B1')
     await fill(w, 'charge_zone', 'CH-B')
     await fill(w, 'battery_low_pct', '20')
     await fill(w, 'battery_full_pct', '80')
@@ -88,7 +88,7 @@ describe('AdminView', () => {
     // 성공: v2 적용 → 한 번
     await fill(w, 'agv_id', 'AGV-B05')
     await fill(w, 'agv_kind', '차체')
-    await fill(w, 'home_station', 'ST-WAIT-B')
+    await fill(w, 'home_station', 'ST-WAIT-B1')
     await fill(w, 'charge_zone', 'CH-B')
     await fill(w, 'battery_low_pct', '20')
     await fill(w, 'battery_full_pct', '80')

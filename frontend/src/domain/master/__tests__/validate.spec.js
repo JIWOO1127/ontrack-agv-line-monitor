@@ -102,7 +102,7 @@ const BROKEN = [
   [
     '통로망 끊김',
     (s) => {
-      s.edges.rows = s.edges.rows.filter((e) => !(e.from_node === 'N_P2' && e.to_node === 'N_WH'))
+      s.edges.rows = s.edges.rows.filter((e) => !(e.from_node === 'N_CH2' && e.to_node === 'N_CH3'))
       s.route_matrix.rows = []
     },
     /끊겨/,

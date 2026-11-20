@@ -15,7 +15,7 @@ const NEW_AGV = {
   agv_id: 'AGV-B05',
   agv_kind: '차체',
   job: 'BF → 셀 → 검사 차체 이송',
-  home_station: 'ST-WAIT-B',
+  home_station: 'ST-WAIT-B1',
   charge_zone: 'CH-B',
   battery_low_pct: 20,
   battery_full_pct: 80,
@@ -50,7 +50,7 @@ describe('기준정보 관리 (fake 모드)', () => {
   it('AGV 추가 → v2, 기준정보 읽기(3D)에도 보인다', async () => {
     const r = await addRow('agvs', NEW_AGV, { version: 1 })
     expect(r.version).toBe(2)
-    expect(r.row).toMatchObject({ agv_id: 'AGV-B05', home_station: 'ST-WAIT-B' })
+    expect(r.row).toMatchObject({ agv_id: 'AGV-B05', home_station: 'ST-WAIT-B1' })
     const sheets = await fetchMasterSheets()
     expect(sheets.agvs.rows.map((a) => a.agv_id)).toContain('AGV-B05')
     // 열 순서는 시트 머리글 그대로
@@ -293,8 +293,8 @@ describe('adminFields', () => {
     const sheets = await fetchMasterSheets()
     const f = { options: 'stationsOfKind' }
     const part = optionsFor(f, sheets, { agv_kind: '부품' }).map((o) => o.value)
-    expect(part).toContain('ST-WAIT-P')
-    expect(part).not.toContain('ST-WAIT-B')
+    expect(part).toContain('ST-WAIT-P1')
+    expect(part).not.toContain('ST-WAIT-B1')
     expect(optionsFor({ options: 'chargeZones' }, sheets).map((o) => o.value)).toEqual([
       'CH-A',
       'CH-B',

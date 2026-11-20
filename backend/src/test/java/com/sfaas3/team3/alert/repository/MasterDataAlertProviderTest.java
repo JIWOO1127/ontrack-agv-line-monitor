@@ -114,8 +114,9 @@ class MasterDataAlertProviderTest {
         assertThat(m.specCells()).containsEntry("CARGO", List.of("S2", "S4")).containsEntry("CHASSIS", List.of());
         assertThat(m.cellCycles()).containsEntry("S2", 220.0).doesNotContainKey("S4"); // S4는 "사양별 셀과 같음"
         assertThat(m.cellEquipments().get("S2")).containsExactlyInAnyOrder("S2-EQ1", "S2-EQ2");
-        assertThat(m.nodeStations()).containsEntry("D_WB", "ST-WAIT-B");
-        assertThat(m.timeToBfFrom("D_WB")).contains(18.0); // 거리표 ST-WAIT-B → ST-BF-OUT time_empty_s
+        assertThat(m.nodeStations()).containsEntry("D_WB", "ST-WAIT-B1");
+        assertThat(m.timeToBfFrom("D_WB")).contains(18.0); // 거리표 ST-WAIT-B1 → ST-BF-OUT time_empty_s
+        assertThat(m.timeToBfFrom("D_WB4")).contains(26.0); // B4 대기 자리는 동쪽 끝이라 BF까지 더 걸린다
         assertThat(m.timeToBfFrom("D_BF")).contains(0.0);
         assertThat(m.bodyAgvIds()).containsExactlyInAnyOrder("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04");
         assertThat(m.inverterEquipIds()).containsExactly("Q-CV1"); // 설정값

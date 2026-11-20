@@ -81,7 +81,7 @@ class MasterDataExportPostgresIntegrationTest {
                 "node_id", "x", "y", "kind", "network", "label", "station_id");
         assertThat(rows.get(1)).containsExactly(
                 "N_WH", "98.5", "39.4", "aisle", "부품", "DB에서 바꾼 노드", null);
-        assertThat(rows.get(2).get(0)).isEqualTo("N_P2");
+        assertThat(rows.get(2).get(0)).isEqualTo("N_KT");
     }
 
     /** 노드 시트 첫 행의 x·label만 바꾼 복사본 */

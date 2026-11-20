@@ -49,7 +49,7 @@ class MasterDataImportServiceTest {
     /** 규칙 위반: AGV-B01(엑셀 2행) 대기 스테이션이 없는 값. 앞에 빈 행을 넣어 실제로는 3행이다 */
     byte[] invalidFile() {
         byte[] bad = XlsxTestFiles.editSheet(exported, "agvs.json",
-                XlsxTestFiles.replaceFirst(">ST-WAIT-B<", ">ST-WAIT-X<"));
+                XlsxTestFiles.replaceFirst(">ST-WAIT-B1<", ">ST-WAIT-X<"));
         return XlsxTestFiles.editSheet(bad, "agvs.json", XlsxTestFiles.insertBlankRowBefore(2));
     }
 

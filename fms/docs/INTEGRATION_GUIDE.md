@@ -128,7 +128,7 @@ FMS가 쓰는 단계: **BF `ARRIVE`**(leg 1 출발), **선택된 셀 `END` + `re
 ## 5. 연동 방법 (역할별)
 
 **AGV 시뮬레이터**
-1. 기준정보의 **노드 ID**(`D_WB` 등)를 그대로 사용하고, 시작 위치는 `agvs.home_station`의 노드(`ST-WAIT-B` → `D_WB`)로 합니다. 모르는 노드는 FMS가 경로를 못 찾아 대기시킵니다.
+1. 기준정보의 **노드 ID**(`D_WB` 등)를 그대로 사용하고, 시작 위치는 `agvs.home_station`의 노드(`ST-WAIT-B1` → `D_WB`)로 합니다. 모르는 노드는 FMS가 경로를 못 찾아 대기시킵니다.
 2. state를 **쉬는 동안에도 5초 안에** 보냅니다(5초 넘으면 통신 끊김, task는 `BLOCKED`). 끊김은 `connection`의 `CONNECTIONBROKEN`(LWT)으로도 알립니다.
 3. **픽업 노드에서 멈춰야** 합니다(`driving=false`). order 안에 적재 액션이 없어서, 멈추지 않고 지나가면 task가 `TO_PICKUP`에서 멈춥니다.
 4. **완료 표현**: 마지막 노드에서 정지, `nodeStates`·`edgeStates`가 `[]`, `actionStates`가 모두 `FINISHED`(또는 없음), **`orderId`는 다음 order를 받을 때까지 유지**. 완료 즉시 `orderId`를 비우면 `UNLOADING`에서 끝나지 못합니다.

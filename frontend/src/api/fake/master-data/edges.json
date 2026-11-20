@@ -3,22 +3,6 @@
   "columns": ["from_node", "to_node", "network", "length_m", "direction", "traffic_zone"],
   "rows": [
     {
-      "from_node": "N_P2",
-      "to_node": "D_P2",
-      "network": "부품",
-      "length_m": 3.6,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
-      "from_node": "N_P2",
-      "to_node": "N_WH",
-      "network": "부품",
-      "length_m": 4.5,
-      "direction": "양방향",
-      "traffic_zone": null
-    },
-    {
       "from_node": "N_WH",
       "to_node": "D_WH",
       "network": "부품",
@@ -285,6 +269,86 @@
     {
       "from_node": "V_S4",
       "to_node": "D_S4",
+      "network": "차체",
+      "length_m": 3.8,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "N_CH2",
+      "to_node": "N_CH3",
+      "network": "부품",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "N_CH3",
+      "to_node": "N_CH4",
+      "network": "부품",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "N_CH3",
+      "to_node": "D_WP1",
+      "network": "부품",
+      "length_m": 3.6,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "N_CH4",
+      "to_node": "D_WP2",
+      "network": "부품",
+      "length_m": 3.6,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_CB2",
+      "to_node": "V_E1",
+      "network": "차체",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_E1",
+      "to_node": "V_E2",
+      "network": "차체",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_E2",
+      "to_node": "V_E3",
+      "network": "차체",
+      "length_m": 3,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_E1",
+      "to_node": "D_WB2",
+      "network": "차체",
+      "length_m": 3.8,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_E2",
+      "to_node": "D_WB3",
+      "network": "차체",
+      "length_m": 3.8,
+      "direction": "양방향",
+      "traffic_zone": null
+    },
+    {
+      "from_node": "V_E3",
+      "to_node": "D_WB4",
       "network": "차체",
       "length_m": 3.8,
       "direction": "양방향",

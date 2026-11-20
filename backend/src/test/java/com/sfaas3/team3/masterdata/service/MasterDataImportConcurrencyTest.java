@@ -198,7 +198,7 @@ class MasterDataImportConcurrencyTest {
     @Test
     void 반영의_검증이_실패하면_저장소_apply를_부르지_않고_데이터_버전_알림이_그대로다() {
         byte[] invalid = XlsxTestFiles.editSheet(exported, "agvs.json",
-                XlsxTestFiles.replaceFirst(">ST-WAIT-B<", ">ST-WAIT-X<"));
+                XlsxTestFiles.replaceFirst(">ST-WAIT-B1<", ">ST-WAIT-X<"));
 
         assertThatThrownBy(() -> service.apply(invalid, 1, 7L)).isInstanceOf(MasterDataImportInvalidException.class);
 
@@ -211,7 +211,7 @@ class MasterDataImportConcurrencyTest {
     @Test
     void dry_run은_통과해도_실패해도_저장소_apply를_부르지_않고_시트_오류_경고_current_version을_준다() {
         byte[] invalid = XlsxTestFiles.editSheet(exported, "agvs.json",
-                XlsxTestFiles.replaceFirst(">ST-WAIT-B<", ">ST-WAIT-X<"));
+                XlsxTestFiles.replaceFirst(">ST-WAIT-B1<", ">ST-WAIT-X<"));
 
         MasterDataImportService.Preview ok = service.preview(withComm("미리보기"));
         MasterDataImportService.Preview bad = service.preview(invalid);

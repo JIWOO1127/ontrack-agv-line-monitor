@@ -197,32 +197,6 @@
       "node_id": "D_CHB2"
     },
     {
-      "station_id": "ST-WAIT-B",
-      "station_name": "차체 AGV 대기 위치",
-      "station_type": "대기",
-      "zone_id": "CH-B",
-      "agv_kind": "차체",
-      "equip_id": null,
-      "capacity": 4,
-      "x": 122.5,
-      "y": 23.8,
-      "note": "엔지니어 피드백: AGV 대기 장소 필요. 11/16 용량 4 (차체 AGV 대수를 늘리면 대기 자리도 확인)",
-      "node_id": "D_WB"
-    },
-    {
-      "station_id": "ST-WAIT-P",
-      "station_name": "부품 AGV 대기 위치",
-      "station_type": "대기",
-      "zone_id": "KT",
-      "agv_kind": "부품",
-      "equip_id": null,
-      "capacity": 2,
-      "x": 3.5,
-      "y": 43,
-      "note": null,
-      "node_id": "D_P2"
-    },
-    {
       "station_id": "ST-CHA-2",
       "station_name": "충전소 A 2번",
       "station_type": "충전",
@@ -247,6 +221,84 @@
       "y": 43,
       "note": "가정: 키팅대 대신 창고에서 바로 싣는 경우용",
       "node_id": "D_WH"
+    },
+    {
+      "station_id": "ST-WAIT-B1",
+      "station_name": "차체 AGV 대기 1번",
+      "station_type": "대기",
+      "zone_id": "CH-B",
+      "agv_kind": "차체",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 122.5,
+      "y": 23.8,
+      "note": "AGV 대기 자리를 한 대씩 나눔 (11/20). 차체 AGV 대수를 늘리면 대기 자리도 추가",
+      "node_id": "D_WB"
+    },
+    {
+      "station_id": "ST-WAIT-B2",
+      "station_name": "차체 AGV 대기 2번",
+      "station_type": "대기",
+      "zone_id": "CH-B",
+      "agv_kind": "차체",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 125.5,
+      "y": 23.8,
+      "note": null,
+      "node_id": "D_WB2"
+    },
+    {
+      "station_id": "ST-WAIT-B3",
+      "station_name": "차체 AGV 대기 3번",
+      "station_type": "대기",
+      "zone_id": "CH-B",
+      "agv_kind": "차체",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 128.5,
+      "y": 23.8,
+      "note": null,
+      "node_id": "D_WB3"
+    },
+    {
+      "station_id": "ST-WAIT-B4",
+      "station_name": "차체 AGV 대기 4번",
+      "station_type": "대기",
+      "zone_id": "CH-B",
+      "agv_kind": "차체",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 131.5,
+      "y": 23.8,
+      "note": null,
+      "node_id": "D_WB4"
+    },
+    {
+      "station_id": "ST-WAIT-P1",
+      "station_name": "부품 AGV 대기 1번",
+      "station_type": "대기",
+      "zone_id": "CH-A",
+      "agv_kind": "부품",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 95.4,
+      "y": 43,
+      "note": "충전소 A 동쪽 (11/20)",
+      "node_id": "D_WP1"
+    },
+    {
+      "station_id": "ST-WAIT-P2",
+      "station_name": "부품 AGV 대기 2번",
+      "station_type": "대기",
+      "zone_id": "CH-A",
+      "agv_kind": "부품",
+      "equip_id": null,
+      "capacity": 1,
+      "x": 98.4,
+      "y": 43,
+      "note": null,
+      "node_id": "D_WP2"
     }
   ]
 }

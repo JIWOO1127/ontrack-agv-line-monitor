@@ -26,7 +26,7 @@ class MasterDataStartupServiceTest {
     @Test
     void 오류가_하나라도_있으면_시작을_멈춘다() {
         MasterDataFixture fixture = MasterDataFixture.copyOfReal(tempDir);
-        fixture.editRow("edges.json", 19, row -> row.put("to_node", "D_NOWHERE")); // 20행 V0–V_S1: 어느 경로에도 안 쓰임
+        fixture.editRow("edges.json", 17, row -> row.put("to_node", "D_NOWHERE")); // 18행 V0–V_S1: 어느 경로에도 안 쓰임
 
         assertThatThrownBy(() -> startup.run(fixture.dir()))
                 .isInstanceOf(MasterDataInvalidException.class)
