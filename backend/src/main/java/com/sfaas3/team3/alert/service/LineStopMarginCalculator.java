@@ -176,7 +176,11 @@ public class LineStopMarginCalculator {
         List<AlertNote> actions = new ArrayList<>();
         if (agv.seconds() > 0) {
             causes.add(new Weighted(agv.seconds(), new AlertNote(AlertNote.BODY_AGV_SHORTAGE, agv.summary())));
-            actions.add(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
+            if (agv.stalledActions().isEmpty()) {
+                actions.add(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
+            } else {
+                actions.addAll(agv.stalledActions()); // 진행 없음 AGV가 있으면 그 AGV의 사람 할 일이 먼저 (T3-75)
+            }
         }
         if (cell.seconds() > 0) {
             String front = "BF 맨 앞 " + cell.frontBody();

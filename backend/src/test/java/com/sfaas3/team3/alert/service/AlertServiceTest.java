@@ -134,6 +134,109 @@ class AlertServiceTest {
                 .contains("AGV_NO_TRANSFER").doesNotContain("AGV_TRANSFER");
     }
 
+    // ---- AGV 진행 없음 (T3-75) ----
+
+    /** 11/18 B04 모양: 주문을 끝내고 D_Q1에 서 있는데 FMS 작업은 TO_PICKUP */
+    private void stalledB04(boolean driving) {
+        store.putTask(new FmsTask("T-000123", "BODY_TRANSFER", "TO_PICKUP", "PV5-261118-0007", "PLAN-261118-01", 7,
+                "CARGO", 1, "ST-WAIT-B", "ST-BF-OUT", "AGV-B04", null, null, 1, T0, T0));
+        store.putAgv(new AgvStatus("AGV-B04", 0.0, 0.0, 0.0, "D_Q1", driving, 80, "T-000123", List.of(), List.of(),
+                0, 0, false, 1, T0, T0));
+    }
+
+    private List<Alert> stallRows() {
+        return repository.rows().stream().filter(a -> a.type() == AlertType.AGV_STALLED).toList();
+    }
+
+    private long stallSent() {
+        return published.stream().filter(m -> ((AlertResponse) m).type().equals("AGV_STALLED")).count();
+    }
+
+    @Test
+    void 진행_없음이_판정_시간_이어지면_1초_판정에서_열어_저장하고_보내고_한_번만_보내고_다시_달리면_해제() {
+        stalledB04(false);
+        service.evaluate();
+        clock.advance(Duration.ofSeconds(19));
+        service.evaluate();
+        assertThat(stallRows()).isEmpty();
+
+        clock.advance(Duration.ofSeconds(1)); // 판정 시간 20초
+        service.evaluate();
+        clock.advance(Duration.ofSeconds(1));
+        service.evaluate(); // 같은 상태 반복
+
+        assertThat(stallRows()).singleElement().satisfies(a -> {
+            assertThat(a.level()).isEqualTo(AlertLevel.WARNING);
+            assertThat(a.target()).isEqualTo("AGV-B04");
+        });
+        assertThat(stallSent()).isEqualTo(1);
+        AlertResponse sent = published.stream().map(m -> (AlertResponse) m)
+                .filter(m -> m.type().equals("AGV_STALLED")).findFirst().orElseThrow();
+        assertThat(sent.sinceAt()).isEqualTo("2026-11-16T18:00:00+09:00"); // 멈춤 시작 시각, KST
+
+        stalledB04(true); // 주행 재개
+        service.evaluate();
+
+        assertThat(stallRows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED, AlertEventType.CLEARED);
+    }
+
+    @Test
+    void 기준정보_반영_뒤에도_열린_진행_없음을_이어서_보고_해제한다() {
+        stalledB04(false);
+        service.evaluate();
+        clock.advance(Duration.ofSeconds(20));
+        service.evaluate();
+
+        service.reload(AlertFixtures.settings(), AlertFixtures.master());
+        clock.advance(Duration.ofSeconds(1));
+        service.evaluate();
+        assertThat(stallSent()).isEqualTo(1); // 다시 열거나 바꾸지 않는다
+
+        stalledB04(true);
+        service.evaluate();
+        assertThat(stallRows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+    }
+
+    @Test
+    void 진행_없음이_열리는_그_판정에서_정지_권고도_그_AGV를_쉬는_AGV로_세지_않는다() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 30);
+        bf(store, LineCondition.RUN, 1);
+        stalledB04(false);
+        store.putAgv(new AgvStatus("AGV-B04", 0.0, 0.0, 0.0, "D_WB", false, 80, "T-000123", List.of(), List.of(),
+                0, 0, false, 1, T0, T0)); // 대기 장소(BF까지 18초): 모양은 쉬는 AGV
+        service.evaluate();
+        assertThat(lineStopOpened()).isFalse(); // 쉬는 AGV로 세면 여유가 충분하다
+
+        clock.advance(Duration.ofSeconds(20));
+        service.evaluate(); // 진행 없음을 먼저 열고, 같은 판정에서 정지 권고가 그것을 본다
+
+        Alert lineStop = repository.rows().stream().filter(a -> a.type() == AlertType.LINE_STOP_RISK)
+                .findFirst().orElseThrow();
+        assertThat(lineStop.level()).isEqualTo(AlertLevel.CRITICAL);
+        assertThat(lineStop.causes().getFirst().message()).contains("진행 없음: AGV-B04(D_WB, 18:00:00부터)");
+        assertThat(lineStop.actions()).extracting(a -> a.code()).containsExactly("CALL_FMS");
+    }
+
+    @Test
+    void 재시작_대기_중에는_진행_없음을_세지_않는다() {
+        stalledB04(false);
+        service.restore(); // 차체 AGV state를 기다림(최대 통신 끊김 판정 5초)
+        service.evaluate();
+
+        clock.advance(Duration.ofSeconds(5)); // 대기 끝: 여기서부터 센다
+        service.evaluate();
+        clock.advance(Duration.ofSeconds(15)); // T0+20: 대기 중에도 셌다면 여기서 열린다
+        service.evaluate();
+        assertThat(stallRows()).isEmpty();
+
+        clock.advance(Duration.ofSeconds(5)); // 센 지 20초
+        service.evaluate();
+        assertThat(stallRows()).hasSize(1);
+    }
+
     // ---- 정지 권고 ----
 
     @Test

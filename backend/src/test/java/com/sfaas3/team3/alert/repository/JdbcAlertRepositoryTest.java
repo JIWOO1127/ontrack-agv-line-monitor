@@ -66,6 +66,19 @@ class JdbcAlertRepositoryTest {
     }
 
     @Test
+    void 진행_없음의_멈춤_시작_시각을_저장하고_읽는다() {
+        Alert stall = Alert.open(new Alert.Key(AlertType.AGV_STALLED, TargetKind.AGV, "AGV-B04"), AlertLevel.WARNING,
+                List.of(new AlertNote("AGV_STALLED", "AGV-B04 진행 없음")), List.of(), T0, T0.plusSeconds(20));
+
+        Alert read = repository.findById(repository.save(stall, AlertEventType.OPENED, null).id()).orElseThrow();
+
+        assertThat(read.type()).isEqualTo(AlertType.AGV_STALLED);
+        assertThat(read.sinceAt()).isEqualTo(T0);
+        assertThat(repository.findById(repository.save(risk(), AlertEventType.OPENED, null).id()).orElseThrow()
+                .sinceAt()).isNull(); // 다른 종류는 null
+    }
+
+    @Test
     void id_없이_같은_경보를_두_번_저장해도_1행이다() {
         repository.save(risk(), AlertEventType.OPENED, null);
         repository.save(risk(), AlertEventType.OPENED, null); // 같은 자연키 → ON CONFLICT

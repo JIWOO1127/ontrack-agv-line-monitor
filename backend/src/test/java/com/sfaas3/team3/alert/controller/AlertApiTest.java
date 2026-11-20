@@ -124,7 +124,8 @@ class AlertApiTest {
         Map<String, Object> json = JsonPath.read(body(detail), "$");
         assertThat(json).containsOnlyKeys("id", "type", "level", "status", "target", "target_kind", "margin_s",
                 "margin_state", "calc", "causes", "actions", "opened_at", "updated_at", "acked_by", "acked_at",
-                "cleared_at");
+                "cleared_at", "since_at");
+        assertThat(json).containsEntry("since_at", null); // AGV_STALLED만 값이 있다 (T3-75)
         assertThat(json).containsEntry("margin_state", null); // 기본 경보는 여유가 없다
         assertThat(json).containsEntry("type", "EQUIP_FAULT").containsEntry("level", "CRITICAL")
                 .containsEntry("status", "OPEN").containsEntry("target_kind", "EQUIPMENT");

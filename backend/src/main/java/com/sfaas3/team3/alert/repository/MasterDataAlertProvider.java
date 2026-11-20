@@ -14,12 +14,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * M9 기준값(AlertSettings)과 계산용 기준정보(AlertMasterData)를 M7 공용 조회 서비스(MasterDataQueryService)로 읽는다.
  * 숫자는 모두 시트에서 온다. 시트에 없는 두 값(해제 유지 시간, 인버터 설비)만 설정에서 받는다 (decision D-057, D-059).
  */
 public class MasterDataAlertProvider {
+
+    private static final Logger log = LoggerFactory.getLogger(MasterDataAlertProvider.class);
 
     // 운영 기준 시트(settings)의 item 이름
     static final String TAKT = "정격 택트";
@@ -32,6 +36,10 @@ public class MasterDataAlertProvider {
     static final String INSPECTION_STOP = "검사 라인 대기 정지 기준";
     static final String INSPECTION_RESTART = "검사 라인 재가동 여유";
     static final String COMM_LOST = "통신 끊김 판정 시간"; // M8과 같은 값 (D-032)
+    static final String AGV_STALL = "AGV 진행 없음 판정 시간"; // FMS T3-77과 같은 행
+
+    // 시트에 행이 없을 때만 쓰는 기본값. 근거: 11/18 T3-24 F 정상 정차 최대 6.3초, 멈춤 588초+ (계산값, docs/plan/T3-75.md)
+    static final Duration DEFAULT_AGV_STALL = Duration.ofSeconds(20);
 
     // 구역·AGV·스테이션 시트의 구분 값
     static final String CONVEYOR = "컨베이어";
@@ -74,7 +82,18 @@ public class MasterDataAlertProvider {
                 required(values, CHARGE_ENTRY),
                 optional(values, INSPECTION_STOP),   // "결정 필요"면 null (11/17 확인)
                 optional(values, INSPECTION_RESTART),
-                Duration.ofMillis(Math.round(required(values, COMM_LOST) * 1000)));
+                Duration.ofMillis(Math.round(required(values, COMM_LOST) * 1000)),
+                agvStallAfter(values));
+    }
+
+    /** 선택값. 행이 없거나 숫자가 아니면 기본 20초 + 로그 (읽을 때마다 한 번, 판정 때마다는 아님) */
+    private static Duration agvStallAfter(Map<String, Object> values) {
+        Double seconds = optional(values, AGV_STALL);
+        if (seconds == null) {
+            log.info("운영 기준 '{}' 행이 없어 기본 {}초를 쓴다", AGV_STALL, DEFAULT_AGV_STALL.toSeconds());
+            return DEFAULT_AGV_STALL;
+        }
+        return Duration.ofMillis(Math.round(seconds * 1000));
     }
 
     public AlertMasterData master() {

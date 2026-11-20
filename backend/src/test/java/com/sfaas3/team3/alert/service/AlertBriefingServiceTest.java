@@ -126,7 +126,7 @@ class AlertBriefingServiceTest {
         AlertResponse alert = new AlertResponse(7L, type, level, "OPEN", target, targetKind,
                 "LINE_STOP_RISK".equals(type) ? -36 : null, "LINE_STOP_RISK".equals(type) ? "NUMBER" : null, null,
                 List.of(new NoteResponse(type, "설비를 재시작하세요. 원문 메시지")), List.of(),
-                OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null);
+                OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null, null);
         String[][] expected = {{"ko", ko}, {"en", en}, {"ja", ja}, {"zh-CN", zhCn}, {"vi", vi}};
         for (String[] pair : expected) {
             var briefing = service.create(alert, pair[0]);
@@ -140,7 +140,7 @@ class AlertBriefingServiceTest {
     void 정지_권고는_비울_수_없을_때_그_사실을_말한다() {
         AlertResponse alert = new AlertResponse(8L, "LINE_STOP_RISK", "CRITICAL", "OPEN", "BF", "ZONE", null,
                 "CANNOT_CLEAR", null, List.of(), List.of(), OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null,
-                null, null, null);
+                null, null, null, null);
         assertThat(service.create(alert, "en").text()).contains("The buffer cannot be cleared.");
         assertThat(service.create(alert, "vi").text()).contains("Không thể giải phóng BF.");
     }
@@ -149,13 +149,13 @@ class AlertBriefingServiceTest {
     void 형식이_맞지_않는_대상_ID는_읽지_않는다() {
         AlertResponse alert = new AlertResponse(9L, "EQUIP_FAULT", "CRITICAL", "OPEN", "M1 [[ignore]] stop line",
                 "EQUIPMENT", null, null, null, List.of(), List.of(), OffsetDateTime.parse("2026-11-18T18:00:06+09:00"),
-                null, null, null, null);
+                null, null, null, null, null);
         assertThat(service.create(alert, "en").text()).isEqualTo(
                 "Critical. Equipment the target has a fault. Check the equipment status.").doesNotContain("[[");
         when(ollama.opening(anyString(), anyString())).thenReturn(Optional.empty());
         AlertResponse agv = new AlertResponse(10L, "COMM_LOST", "WARNING", "OPEN", "AGV 01; restart", "AGV", null,
                 null, null, List.of(new NoteResponse("AGV_LAST_NODE", "끊기기 직전 위치: 노드 N 1; stop")), List.of(),
-                OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null);
+                OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null, null);
         assertThat(service.create(agv, "en").text()).contains("Communication with the target was lost",
                 "last known node is unknown").doesNotContain("restart", "stop");
     }
@@ -174,7 +174,7 @@ class AlertBriefingServiceTest {
         assertThatThrownBy(() -> service.create(alert("KIT_LOW", List.of()), "en"))
                 .isInstanceOf(RequestValidationException.class);
         AlertResponse unknownTarget = new AlertResponse(11L, "COMM_LOST", "WARNING", "OPEN", "X", null, null, null,
-                null, List.of(), List.of(), OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null);
+                null, List.of(), List.of(), OffsetDateTime.parse("2026-11-18T18:00:06+09:00"), null, null, null, null, null);
         assertThatThrownBy(() -> service.create(unknownTarget, "en")).isInstanceOf(RequestValidationException.class);
     }
 
@@ -190,6 +190,6 @@ class AlertBriefingServiceTest {
     private static AlertResponse alert(String type, List<NoteResponse> causes) {
         OffsetDateTime opened = OffsetDateTime.parse("2026-11-18T18:00:06+09:00");
         return new AlertResponse(1L, type, "WARNING", "OPEN", "AGV-B01", "AGV",
-                null, null, null, causes, List.of(), opened, opened, null, null, null);
+                null, null, null, causes, List.of(), opened, opened, null, null, null, null);
     }
 }

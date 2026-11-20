@@ -73,7 +73,7 @@ class MasterDataQueryServiceTest {
     @Test
     void 내부_조회는_16개_시트_모두_읽고_모르는_시트는_거부한다() {
         assertThat(service.rows("routing")).hasSize(12);
-        assertThat(service.rows("settings")).hasSize(35);
+        assertThat(service.rows("settings")).hasSize(36); // T3-75 "AGV 진행 없음 판정 시간" 추가
         assertThatThrownBy(() -> service.rows("no-such-sheet"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no-such-sheet");

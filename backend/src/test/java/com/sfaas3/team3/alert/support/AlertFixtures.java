@@ -29,11 +29,11 @@ public final class AlertFixtures {
 
     /**
      * 택트 124, BF 2칸, 주의 124, 정지 권고 0, 해제 154, 판정 1초, 해제 유지 10초, 충전 진입 20%, 검사 라인 기준 "결정 필요",
-     * 통신 끊김 판정 5초
+     * 통신 끊김 판정 5초, AGV 진행 없음 판정 20초
      */
     public static AlertSettings settings() {
         return new AlertSettings(124, 2, 124, 0, 154, Duration.ofSeconds(1), Duration.ofSeconds(10), 20, null, null,
-                Duration.ofSeconds(5));
+                Duration.ofSeconds(5), Duration.ofSeconds(20));
     }
 
     public static AlertMasterData master() {

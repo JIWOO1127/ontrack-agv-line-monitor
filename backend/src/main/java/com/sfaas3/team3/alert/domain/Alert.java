@@ -10,6 +10,7 @@ import java.util.List;
  * @param id       DB 번호. 저장하기 전에는 null
  * @param marginS  정지 권고 여유(초, 내림). 무한대·기본 경보는 null
  * @param calc     정지 권고 계산 값. 기본 경보는 null
+ * @param sinceAt  상태가 시작된 시각. AGV_STALLED는 멈춤 시작 시각(화면이 경과 시간을 계산, T3-75). 다른 종류는 null
  */
 public record Alert(
         Long id,
@@ -26,7 +27,8 @@ public record Alert(
         Instant updatedAt,
         String ackedBy,
         Instant ackedAt,
-        Instant clearedAt) {
+        Instant clearedAt,
+        Instant sinceAt) {
 
     public Alert {
         causes = List.copyOf(causes);
@@ -44,7 +46,14 @@ public record Alert(
     public static Alert open(Key key, AlertLevel level, Integer marginS, MarginCalc calc,
                              List<AlertNote> causes, List<AlertNote> actions, Instant now) {
         return new Alert(null, key.type(), key.targetKind(), key.target(), level, AlertStatus.OPEN, marginS, calc,
-                causes, actions, now, now, null, null, null);
+                causes, actions, now, now, null, null, null, null);
+    }
+
+    /** 시작 시각이 있는 기본 경보(AGV_STALLED, T3-75). 여유·계산 값은 없다 */
+    public static Alert open(Key key, AlertLevel level, List<AlertNote> causes, List<AlertNote> actions,
+                             Instant sinceAt, Instant now) {
+        return new Alert(null, key.type(), key.targetKind(), key.target(), level, AlertStatus.OPEN, null, null,
+                causes, actions, now, now, null, null, null, sinceAt);
     }
 
     public boolean active() {
@@ -53,7 +62,7 @@ public record Alert(
 
     public Alert withId(long newId) {
         return new Alert(newId, type, targetKind, target, level, status, marginS, calc, causes, actions,
-                openedAt, updatedAt, ackedBy, ackedAt, clearedAt);
+                openedAt, updatedAt, ackedBy, ackedAt, clearedAt, sinceAt);
     }
 
     /**
@@ -73,7 +82,7 @@ public record Alert(
         }
         return new Alert(id, type, targetKind, target, newLevel, escalated ? AlertStatus.OPEN : status,
                 newMargin, newCalc, newCauses, newActions, openedAt, now,
-                escalated ? null : ackedBy, escalated ? null : ackedAt, null);
+                escalated ? null : ackedBy, escalated ? null : ackedAt, null, sinceAt); // 시작 시각은 열린 동안 그대로
     }
 
     /** 기본 경보는 계산 값이 없어 null */
@@ -83,11 +92,11 @@ public record Alert(
 
     public Alert acknowledge(String employeeNo, Instant now) {
         return new Alert(id, type, targetKind, target, level, AlertStatus.ACKED, marginS, calc, causes, actions,
-                openedAt, now, employeeNo, now, null);
+                openedAt, now, employeeNo, now, null, sinceAt);
     }
 
     public Alert clear(Instant now) {
         return new Alert(id, type, targetKind, target, level, AlertStatus.CLEARED, marginS, calc, causes, actions,
-                openedAt, now, ackedBy, ackedAt, now);
+                openedAt, now, ackedBy, ackedAt, now, sinceAt);
     }
 }

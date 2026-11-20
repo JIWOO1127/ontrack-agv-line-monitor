@@ -35,7 +35,8 @@
   "updated_at": "2026-11-16T18:02:41+09:00",
   "acked_by": null,
   "acked_at": null,
-  "cleared_at": null
+  "cleared_at": null,
+  "since_at": null
 }
 ```
 
@@ -54,6 +55,7 @@
 | `opened_at` / `updated_at` | 처음 열린 시각 / 마지막으로 바뀐 시각(단계·원인·여유·여유 상태가 바뀔 때) |
 | `acked_by` / `acked_at` | 확인한 사람의 사번과 시각. 확인 전 `null` |
 | `cleared_at` | 해제 시각. 열려 있으면 `null` |
+| `since_at` | 상태가 시작된 시각(timestamptz, +09:00). **`AGV_STALLED`만 값이 있다:** AGV가 멈춘 시각(판정 시간을 세기 시작한 시각). 화면은 `지금 − since_at`으로 경과 시간을 보인다. 열린 동안 바뀌지 않는다. 다른 종류는 `null` (T3-75) |
 
 ### 종류
 
@@ -65,6 +67,7 @@
 | `EQUIP_FAULT` | 설비 (EQUIPMENT) | CRITICAL | 설비 상태 `FAULT` → 열림, 다른 상태 → 해제 |
 | `INV_TRIP` | 인버터 설비 (EQUIPMENT) | CRITICAL | 인버터 설비(지금은 `Q-CV1`)가 `FAULT`면 `EQUIP_FAULT` 대신 이것 |
 | `COMM_LOST` | 설비·구역·AGV | WARNING | M8이 통신 끊김으로 판정 → 열림, 다시 받으면 해제. AGV는 끊기기 직전 위치·작업·적재와 현장 확인 안내가 붙는다(아래 "AGV 통신 끊김 원인·조치") |
+| `AGV_STALLED` | AGV | WARNING | 작업 중인 AGV가 "AGV 진행 없음 판정 시간"(기본 20초) 동안 서 있음 → 열림, 조건이 하나라도 깨지면 해제(아래 "AGV 진행 없음 원인·조치", T3-75). 1초 판정에서 정지 권고보다 먼저 본다 |
 
 ### 원인·조치 코드 (정지 권고)
 
@@ -72,13 +75,37 @@
 | --- | --- |
 | `CELL_FAULT` | BF 맨 앞 차의 목적 셀(기본·넘침)이 고장 또는 통신 끊김 |
 | `CELL_FULL` | 목적 셀에 차가 있어 받을 수 없음(남은 작업 시간) |
-| `BODY_AGV_SHORTAGE` | 쉬는 차체 AGV가 없거나 멂(작업 중·충전 필요·통신 끊김 포함) |
+| `BODY_AGV_SHORTAGE` | 쉬는 차체 AGV가 없거나 멂(작업 중·진행 없음·충전 필요·통신 끊김 포함). 진행 없음 AGV가 있으면 끝에 ` · 진행 없음: AGV-B04(D_Q1, 18:00:00부터)` |
 | `KIT_SHORTAGE` | 셀 키트 결품. **키트 데이터가 없어 지금은 나오지 않는다** |
 
 | `actions[].code` | 뜻 |
 | --- | --- |
-| `PRIORITIZE_IDLE_AGV` | 유휴 차체 AGV를 BF에 우선 배정 |
+| `PRIORITIZE_IDLE_AGV` | 유휴 차체 AGV를 BF에 우선 배정. 진행 없음 AGV가 있으면 이것 대신 그 `AGV_STALLED`의 조치(`FIELD_CHECK`·`OBSTACLE_CHECK`·`CALL_FMS`)를 넣는다 |
 | `USE_S4` | S4(유연 셀) 대체 투입 |
+
+### AGV 진행 없음 원인·조치 (T3-75)
+
+**열리는 조건(모두):** 통신 정상 + 서 있음(`driving=false`) + 남은 노드를 앎 + `order_id`로 찾은 FMS 작업이 이 AGV에 배정돼 있고 상태가 `ASSIGNED`·`TO_PICKUP`·`TO_DROPOFF`. 이 상태(규칙·작업·작업 상태가 같음)가 판정 시간 동안 이어지면 연다.
+
+| 규칙 | 추가 조건 | 예 (11/18 시연) |
+| --- | --- | --- |
+| ① 작업 상태 불일치 | 남은 노드 0 | AGV는 주문을 끝내고 섰는데 FMS는 `TO_PICKUP` |
+| ② 경로 중간 정지 | 남은 노드 1 이상 (위치는 보지 않음) | BF로 가다가 일시 정지 |
+
+- 열리지 않음: `LOADING`·`UNLOADING`(서 있는 게 정상), 끝난 작업 뒤 대기, 작업 없음(충전 등), 남은 노드 모름, 작업이 다른 AGV에 배정됨.
+- 해제: 주행 재개, 작업 상태 바뀜, 작업 끝남, 남은 노드가 바뀌어 규칙이 바뀜, 통신 끊김(그때부터는 `COMM_LOST`가 맡는다). 바뀐 조건으로 다시 판정 시간을 센다.
+- 재시작 직후 차체 AGV state를 기다리는 동안은 판정하지 않는다(정지 권고와 같다).
+- 판정 시간: 운영 기준 "AGV 진행 없음 판정 시간". 행이 없으면 기본 20초(서버 로그에 한 번 남김). 근거: 11/18 측정에서 정상 정차는 최대 6.3초, 멈춤은 588초 이상(계산값).
+
+| | `code` | `message` 예 |
+| --- | --- | --- |
+| `causes` 1줄 | `AGV_STALLED` | `AGV-B04 진행 없음: 위치 D_Q1, 작업 T-000123(TO_PICKUP), 18:00:00부터 정지` (위치를 모르면 `위치 모름`) |
+| `actions` 1줄 (위에서부터 먼저 맞는 것) | `FIELD_CHECK` | `AGV-B04 현장 확인(D_Q1)` — AGV `errors`가 있거나 배터리 ≤ 충전 진입 기준 |
+| | `OBSTACLE_CHECK` | `AGV-B04 주변 장애물 확인` — 규칙 ② |
+| | `CALL_FMS` | `FMS 담당 호출: AGV-B04 작업 상태 불일치` — 규칙 ① |
+
+- 멈춘 시각은 `since_at` 필드로 준다(예: `"since_at": "2026-11-18T18:00:00+09:00"`, 그래서 `opened_at`은 대개 판정 시간 20초 뒤). 문구의 시각(KST `HH:mm:ss`)도 같은 값이다. 문구에 매초 바뀌는 "n초째"를 쓰지 않아서, 같은 상태면 다시 저장·전송하지 않는다. 경과 시간은 화면이 `since_at`으로 계산한다.
+- `COMM_LOST`와 달리 열린 동안 조치가 바뀔 수 있다(예: 오류가 생기면 `FIELD_CHECK`로 갱신, `updated_at`이 바뀜).
 
 ### AGV 통신 끊김 원인·조치 (T3-61)
 
@@ -139,7 +166,8 @@ AGV `COMM_LOST`는 응답 모양을 바꾸지 않고 `causes`·`actions` 줄로 
   "updated_at": "2026-11-16T18:00:06+09:00",
   "acked_by": null,
   "acked_at": null,
-  "cleared_at": null
+  "cleared_at": null,
+  "since_at": null
 }
 ```
 

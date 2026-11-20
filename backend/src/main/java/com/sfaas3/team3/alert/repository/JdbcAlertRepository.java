@@ -29,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class JdbcAlertRepository implements AlertRepository {
 
     private static final String COLUMNS = "id, type, target_kind, target, level, status, margin_s, calc::text AS calc, "
-            + "causes::text AS causes, actions::text AS actions, opened_at, updated_at, acked_by, acked_at, cleared_at";
+            + "causes::text AS causes, actions::text AS actions, opened_at, updated_at, acked_by, acked_at, cleared_at, "
+            + "since_at"; // since_at: T3-75 마이그레이션(사람 반영) 필요
     private static final int RECENT_CLEARED = 50;
     private static final int CLEARED_LIMIT = 100;
     private static final TypeReference<List<AlertNote>> NOTES = new TypeReference<>() {
@@ -63,8 +64,8 @@ public class JdbcAlertRepository implements AlertRepository {
     private long insert(Alert a) {
         Long id = jdbc.queryForObject("""
                 INSERT INTO alert (type, target_kind, target, level, status, margin_s, calc, causes, actions,
-                                   opened_at, updated_at, acked_by, acked_at, cleared_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)
+                                   opened_at, updated_at, acked_by, acked_at, cleared_at, since_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (type, target_kind, target, opened_at) DO UPDATE SET
                     level = EXCLUDED.level, status = EXCLUDED.status, margin_s = EXCLUDED.margin_s,
                     calc = EXCLUDED.calc, causes = EXCLUDED.causes, actions = EXCLUDED.actions,
@@ -74,7 +75,7 @@ public class JdbcAlertRepository implements AlertRepository {
                 """, Long.class, a.type().name(), a.targetKind().name(), a.target(), a.level().name(),
                 a.status().name(), a.marginS(), calcJson(a.calc()), json.writeValueAsString(a.causes()),
                 json.writeValueAsString(a.actions()), ts(a.openedAt()), ts(a.updatedAt()), a.ackedBy(),
-                ts(a.ackedAt()), ts(a.clearedAt()));
+                ts(a.ackedAt()), ts(a.clearedAt()), ts(a.sinceAt())); // since_at은 열 때만 쓰고 UPDATE하지 않는다
         return id;
     }
 
@@ -131,7 +132,8 @@ public class JdbcAlertRepository implements AlertRepository {
                 instant(rs, "updated_at"),
                 rs.getString("acked_by"),
                 instant(rs, "acked_at"),
-                instant(rs, "cleared_at"));
+                instant(rs, "cleared_at"),
+                instant(rs, "since_at"));
     }
 
     private String calcJson(MarginCalc c) {

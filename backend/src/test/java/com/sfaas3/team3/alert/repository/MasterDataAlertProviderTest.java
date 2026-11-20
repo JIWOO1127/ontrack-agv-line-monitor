@@ -11,8 +11,12 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** M9 기준값·기준정보를 M7 공용 조회 서비스로 읽는다. 기준정보는 docs/design/master-data 실제 JSON */
+@ExtendWith(OutputCaptureExtension.class)
 class MasterDataAlertProviderTest {
 
     private final FakeMasterDataReader reader = FakeMasterDataReader.real();
@@ -35,6 +39,7 @@ class MasterDataAlertProviderTest {
         assertThat(s.chargeEntryPct()).isEqualTo(20);   // 충전 진입 기준
         assertThat(s.clearHold()).isEqualTo(Duration.ofSeconds(10)); // 설정값
         assertThat(s.commLostAfter()).isEqualTo(Duration.ofSeconds(5)); // 통신 끊김 판정 시간 (재시작 뒤 AGV 기다림, D-065)
+        assertThat(s.agvStallAfter()).isEqualTo(Duration.ofSeconds(20)); // AGV 진행 없음 판정 시간 (T3-75)
     }
 
     @Test
@@ -50,6 +55,26 @@ class MasterDataAlertProviderTest {
         reader.removeRows("settings.json", "item", "정지 권고 해제 기준");
 
         assertThatThrownBy(() -> provider().settings()).hasMessageContaining("정지 권고 해제 기준");
+    }
+
+    @Test
+    void AGV_진행_없음_판정_시간_행이_없으면_기본_20초를_쓰고_로그를_한_번_남긴다(CapturedOutput output) {
+        reader.removeRows("settings.json", "item", "AGV 진행 없음 판정 시간");
+
+        AlertSettings s = provider().settings();
+
+        assertThat(s.agvStallAfter()).isEqualTo(Duration.ofSeconds(20));
+        assertThat(output.getAll().split("AGV 진행 없음 판정 시간", -1)).hasSize(2); // 메시지가 정확히 한 번
+    }
+
+    @Test
+    void AGV_진행_없음_판정_시간_행이_있으면_그_값을_쓴다(CapturedOutput output) {
+        reader.editRow("settings.json", "item", "AGV 진행 없음 판정 시간", row -> row.put("value", 30));
+
+        AlertSettings s = provider().settings();
+
+        assertThat(s.agvStallAfter()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(output.getAll()).doesNotContain("AGV 진행 없음 판정 시간");
     }
 
     @Test

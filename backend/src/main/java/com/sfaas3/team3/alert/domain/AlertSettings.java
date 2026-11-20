@@ -16,6 +16,7 @@ import java.time.Duration;
  * @param inspectionIdleStop      검사 라인 대기 정지 기준(초). "결정 필요"면 null
  * @param inspectionRestartMargin 검사 라인 재가동 여유(초). "결정 필요"면 null
  * @param commLostAfter           통신 끊김 판정 시간. 재시작 뒤 차체 AGV state를 이만큼까지 기다린다 (decision D-065)
+ * @param agvStallAfter           AGV 진행 없음 판정 시간. 작업 중 AGV가 이만큼 서 있으면 AGV_STALLED (T3-75)
  */
 public record AlertSettings(
         double takt,
@@ -28,5 +29,6 @@ public record AlertSettings(
         double chargeEntryPct,
         Double inspectionIdleStop,
         Double inspectionRestartMargin,
-        Duration commLostAfter) { // 운영 기준 "통신 끊김 판정 시간". 재시작 뒤 AGV state를 기다리는 최대 시간 (D-065)
+        Duration commLostAfter, // 운영 기준 "통신 끊김 판정 시간". 재시작 뒤 AGV state를 기다리는 최대 시간 (D-065)
+        Duration agvStallAfter) { // 운영 기준 "AGV 진행 없음 판정 시간". 행이 없으면 기본 20초 (T3-75)
 }

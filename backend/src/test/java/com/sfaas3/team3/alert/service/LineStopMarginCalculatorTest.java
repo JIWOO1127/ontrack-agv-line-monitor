@@ -10,6 +10,8 @@ import static com.sfaas3.team3.alert.support.AlertFixtures.idleAgv;
 import static com.sfaas3.team3.alert.support.AlertFixtures.line;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sfaas3.team3.alert.domain.Alert;
+import com.sfaas3.team3.alert.domain.AlertLevel;
 import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.MarginCalc;
@@ -32,13 +34,15 @@ class LineStopMarginCalculatorTest {
     private static final Instant NOW = T0.plusSeconds(600);
 
     private InMemoryCurrentStateStore store;
+    private AlertBook book;
     private LineStopMarginCalculator calculator;
 
     @BeforeEach
     void setUp() {
         store = new InMemoryCurrentStateStore();
+        book = new AlertBook();
         calculator = new LineStopMarginCalculator(store, AlertFixtures.master(), AlertFixtures.settings(),
-                new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings()));
+                new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings(), book));
     }
 
     /** 기본 장면: M5 차(t_next 52초) + 대기 장소의 쉬는 AGV(18초) */
@@ -95,7 +99,7 @@ class LineStopMarginCalculatorTest {
     void BF가_없는_빈_기준정보면_예외_없이_판단하지_않는다() {
         AlertMasterData empty = AlertMasterData.empty(Set.of());
         LineStopMarginCalculator noBf = new LineStopMarginCalculator(store, empty, AlertFixtures.settings(),
-                new AgvPositionEtaSource(store, empty, AlertFixtures.settings()));
+                new AgvPositionEtaSource(store, empty, AlertFixtures.settings(), book));
         bf(store, LineCondition.BLOCKED, 2); // 다른 기준정보의 BF 상태가 남아 있어도 보지 않는다
 
         assertThat(noBf.calculate(NOW)).isEmpty();
@@ -143,6 +147,23 @@ class LineStopMarginCalculatorTest {
         assertThat(result.causes().getFirst().message())
                 .contains("쉬는 차체 AGV 없음", "작업 중 1대", "충전 필요 1대", "통신 끊김 1대", "받은 적 없음 1대");
         assertThat(result.actions()).extracting(AlertNote::code).containsExactly(AlertNote.PRIORITIZE_IDLE_AGV);
+    }
+
+    @Test
+    void 진행_없음_AGV가_있으면_AGV_부족_설명에_적고_조치는_AGV_배정_대신_사람_할_일() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", NOW, 72);
+        idleAgv(store, "AGV-B04", "D_Q1"); // 모양은 쉬는 AGV지만 진행 없음 (11/18 B04)
+        AlertNote callFms = new AlertNote(AlertNote.CALL_FMS, "FMS 담당 호출: AGV-B04 작업 상태 불일치");
+        book.put(Alert.open(AgvStallJudge.key("AGV-B04"), AlertLevel.WARNING,
+                List.of(new AlertNote("AGV_STALLED", "AGV-B04 진행 없음")), List.of(callFms), T0,
+                T0.plusSeconds(20)).withId(1)); // T0(18:00:00 KST)부터 멈춤
+        bf(store, LineCondition.RUN, 1);
+
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.calc().etaAgv()).isInfinite(); // 쉬는 AGV로 세지 않는다
+        assertThat(result.causes().getFirst().message()).contains("진행 없음 1대", "진행 없음: AGV-B04(D_Q1, 18:00:00부터)");
+        assertThat(result.actions()).containsExactly(callFms);
     }
 
     // ---- 목적 셀 ----

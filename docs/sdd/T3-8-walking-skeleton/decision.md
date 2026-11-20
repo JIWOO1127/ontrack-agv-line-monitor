@@ -1109,3 +1109,17 @@
 - 근거: `MasterDataStartEmptyTest`(M8·M9 켜고 빈 시작 → 기본값 → 업로드·적용 → 새 기준정보로 메시지 받음), `MasterDataDbModeStartEmptyTest`, provider·계산기 단위 시험
 - 출처: Claude 제안 → 서지우 확인(11/18)
 - 영향도: moderate (설정 추가, `enabled=false`일 때 M8이 시작 실패 대신 빈 구조로 뜸)
+
+## D-077 AGV 진행 없음 경보 AGV_STALLED (T3-75)
+- 날짜: 2026-11-19 (번호는 머지 직전 확인: #85가 D-076)
+- 문제: 11/18 T3-24 시연에서 AGV가 주문을 끝내고 서 있는데(FMS는 TO_PICKUP) 경보가 없었다. 정지 권고는 그 AGV를 쉬는 AGV로 세어 여유를 크게 잡았고, LINE_BLOCKED가 나서야 알았다.
+- 선택
+  - 후보: 통신 정상 + `driving=false` + 남은 노드를 앎 + `order_id`의 FMS 작업이 이 AGV에 배정 + 상태 `ASSIGNED`·`TO_PICKUP`·`TO_DROPOFF`. 규칙 ① 남은 노드 0(작업 상태 불일치), ② 1 이상(경로 중간 정지, 위치 비교 없음). 같은 규칙·작업·상태가 N초 이어지면 WARNING
+  - N = 운영 기준 "AGV 진행 없음 판정 시간"(FMS T3-77과 같은 행). 행이 없으면 기본 20초 + 로그. 기본값은 `MasterDataAlertProvider` 한곳(#85 `EmptyMasterDataDefaults`와 머지 순서에 따라 옮길 수 있음)
+  - 진행 없음 AGV는 정지 권고 ETA의 쉬는 AGV에서 빼고, AGV 부족 설명에 적고, 조치는 "AGV 우선 배정" 대신 그 경보의 사람 할 일(FIELD_CHECK·OBSTACLE_CHECK·CALL_FMS)
+  - 문구 시각은 "n초째"가 아니라 멈춘 시각(KST). 매초 문구가 바뀌면 `Alert.update`가 매초 저장·전송한다(11/19 서지우)
+  - 화면 경과 시간용으로 `alert.since_at timestamptz`(NULL 허용, AGV_STALLED만 값) 컬럼과 응답 필드 `since_at`을 둔다. 재시작 복구·기준정보 반영 뒤에도 정확하다(11/19 서지우). 응답 키가 하나 늘어난다
+- 근거: 11/18 T3-24 F 정차 표(계산값, `docs/plan/T3-75.md`): 정상 정차 최대 6.3초, 멈춤 588.6초 이상 → 20초는 정상과 겹치지 않는다. 시험 `AgvStallJudgeTest` 24개, `AlertServiceTest` 4개, `AgvPositionEtaSourceTest` 2개, `LineStopMarginCalculatorTest` 1개, `MasterDataAlertProviderTest` 2개, `JdbcAlertRepositoryTest` 1개(V-파일 반영 뒤 통과)
+- 출처: 서지우 결정(11/19) → Claude 구현
+- 영향도: significant (DB 제약·컬럼 변경안 `docs/plan/T3-75-migration-proposal.sql`, 응답 필드 추가, 정지 권고 시각이 11/18 측정과 달라질 수 있음)
+- 충돌: 원인인 FMS·AGV 시뮬레이터 연동(출발 셀 자동 적재)은 별도. 화면은 T3-76

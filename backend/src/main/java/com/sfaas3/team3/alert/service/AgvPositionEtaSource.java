@@ -1,12 +1,17 @@
 package com.sfaas3.team3.alert.service;
 
+import com.sfaas3.team3.alert.domain.Alert;
 import com.sfaas3.team3.alert.domain.AlertMasterData;
+import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -18,18 +23,25 @@ import java.util.Optional;
  * orderId는 보지 않는다: VDA 5050은 주문을 끝내거나 취소해도 orderId를 남긴다.
  * 남은 노드·엣지 수를 모르면(메시지에 없음, 재시작 직후) 쉬는 것으로 세지 않는다(위험 쪽으로 본다).
  * 위치는 VDA 5050 lastNodeId → 노드 시트의 스테이션 → 거리표. 노드가 스테이션이 아니면(통로 중간) 위치 모름으로 본다.
+ * 진행 없음(열린 AGV_STALLED) AGV도 쉬는 것으로 세지 않는다. 모양은 쉬는 AGV와 같아서 11/18에 여유를 크게 잡았다 (T3-75).
  * M8 상태는 CurrentStateStore(인터페이스)로만 읽는다.
  */
 public class AgvPositionEtaSource implements EtaSource {
 
+    private static final DateTimeFormatter HMS =
+            DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT).withZone(ZoneId.of("Asia/Seoul"));
+
     private final CurrentStateStore store;
     private final AlertMasterData master;
     private final AlertSettings settings;
+    private final AlertBook book; // 열린 AGV_STALLED를 본다. AlertService가 정지 권고보다 먼저 판정해 넣는다
 
-    public AgvPositionEtaSource(CurrentStateStore store, AlertMasterData master, AlertSettings settings) {
+    public AgvPositionEtaSource(CurrentStateStore store, AlertMasterData master, AlertSettings settings,
+                                AlertBook book) {
         this.store = store;
         this.master = master;
         this.settings = settings;
+        this.book = book;
     }
 
     @Override
@@ -37,6 +49,8 @@ public class AgvPositionEtaSource implements EtaSource {
         double best = Double.POSITIVE_INFINITY;
         String bestAgv = null;
         int noData = 0, lost = 0, busy = 0, unknownWork = 0, lowBattery = 0, unknownPlace = 0;
+        List<String> stalled = new ArrayList<>();
+        List<AlertNote> stalledActions = new ArrayList<>();
         for (String agvId : master.bodyAgvIds().stream().sorted().toList()) {
             Optional<AgvStatus> found = store.getAgv(agvId);
             if (found.isEmpty()) {
@@ -44,8 +58,16 @@ public class AgvPositionEtaSource implements EtaSource {
                 continue;
             }
             AgvStatus agv = found.get();
+            Optional<Alert> stall = book.active(AgvStallJudge.key(agvId));
             if (agv.commLost()) {
                 lost++;
+            } else if (stall.isPresent()) {
+                // 진행 없음: 쉬는 AGV로 세지 않는다. 시작 시각은 AGV_STALLED의 since_at (없으면 연 시각 − 판정 시간)
+                Instant since = stall.get().sinceAt() != null ? stall.get().sinceAt()
+                        : stall.get().openedAt().minus(settings.agvStallAfter());
+                stalled.add(agvId + "(" + (agv.lastNodeId() == null ? "위치 모름" : agv.lastNodeId()) + ", "
+                        + HMS.format(since) + "부터)");
+                stalledActions.addAll(stall.get().actions());
             } else if (agv.driving() || !agv.loads().isEmpty()) {
                 busy++; // 남은 노드 수를 몰라도 확실히 작업 중
             } else if (agv.remainingNodes() == null || agv.remainingEdges() == null) {
@@ -65,22 +87,25 @@ public class AgvPositionEtaSource implements EtaSource {
             }
         }
         return new AgvEta(best, bestAgv,
-                summary(bestAgv, best, busy, unknownWork, lowBattery, lost, unknownPlace, noData));
+                summary(bestAgv, best, busy, stalled, unknownWork, lowBattery, lost, unknownPlace, noData),
+                stalledActions);
     }
 
-    private static String summary(String bestAgv, double best, int busy, int unknownWork, int lowBattery, int lost,
-                                  int unknownPlace, int noData) {
+    private static String summary(String bestAgv, double best, int busy, List<String> stalled, int unknownWork,
+                                  int lowBattery, int lost, int unknownPlace, int noData) {
         List<String> parts = new ArrayList<>();
         if (busy > 0) parts.add("작업 중 " + busy + "대");
+        if (!stalled.isEmpty()) parts.add("진행 없음 " + stalled.size() + "대");
         if (unknownWork > 0) parts.add("작업 여부 모름 " + unknownWork + "대");
         if (lowBattery > 0) parts.add("충전 필요 " + lowBattery + "대");
         if (lost > 0) parts.add("통신 끊김 " + lost + "대");
         if (unknownPlace > 0) parts.add("위치 모름 " + unknownPlace + "대");
         if (noData > 0) parts.add("받은 적 없음 " + noData + "대");
         String others = parts.isEmpty() ? "" : " (" + String.join(", ", parts) + ")";
+        String stalledNote = stalled.isEmpty() ? "" : " · 진행 없음: " + String.join(", ", stalled);
         if (bestAgv == null) {
-            return "쉬는 차체 AGV 없음" + others;
+            return "쉬는 차체 AGV 없음" + others + stalledNote;
         }
-        return "가장 가까운 쉬는 차체 AGV: " + bestAgv + " " + Math.round(best) + "초" + others;
+        return "가장 가까운 쉬는 차체 AGV: " + bestAgv + " " + Math.round(best) + "초" + others + stalledNote;
     }
 }

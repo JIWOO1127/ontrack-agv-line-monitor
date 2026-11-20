@@ -4,6 +4,9 @@ import static com.sfaas3.team3.alert.support.AlertFixtures.T0;
 import static com.sfaas3.team3.alert.support.AlertFixtures.agvState;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sfaas3.team3.alert.domain.Alert;
+import com.sfaas3.team3.alert.domain.AlertLevel;
+import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.support.AlertFixtures;
 import com.sfaas3.team3.tracking.dto.AgvStateMessage.Load;
 import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
@@ -19,8 +22,37 @@ import org.junit.jupiter.api.Test;
 class AgvPositionEtaSourceTest {
 
     private final InMemoryCurrentStateStore store = new InMemoryCurrentStateStore();
+    private final AlertBook book = new AlertBook();
     private final AgvPositionEtaSource source =
-            new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings());
+            new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings(), book);
+
+    /** AGV_STALLED가 T0+25초에 열려 있고, 멈춤 시작은 T0+5초(18:00:05 KST) */
+    private void stalled(String agvId, AlertNote action) {
+        book.put(Alert.open(AgvStallJudge.key(agvId), AlertLevel.WARNING,
+                List.of(new AlertNote("AGV_STALLED", agvId + " 진행 없음")), List.of(action), T0.plusSeconds(5),
+                T0.plusSeconds(25)).withId(1));
+    }
+
+    @Test
+    void 진행_없음_AGV는_쉬는_AGV로_세지_않고_진행_없음으로_세고_위치와_시작_시각을_적는다() {
+        agvState(store, "AGV-B04", "D_WB", "T-000123", false, List.of(), 0, 0); // 모양은 쉬는 AGV (11/18 B04)
+        AlertNote callFms = new AlertNote(AlertNote.CALL_FMS, "FMS 담당 호출: AGV-B04 작업 상태 불일치");
+        stalled("AGV-B04", callFms);
+
+        EtaSource.AgvEta eta = source.etaToBf(T0.plusSeconds(80));
+
+        assertThat(eta.seconds()).isInfinite();
+        assertThat(eta.summary()).contains("쉬는 차체 AGV 없음", "진행 없음 1대")
+                .endsWith(" · 진행 없음: AGV-B04(D_WB, 18:00:05부터)"); // since_at
+        assertThat(eta.stalledActions()).containsExactly(callFms); // 조치는 AGV_STALLED의 사람 할 일
+    }
+
+    @Test
+    void 진행_없음이_없으면_조치를_넘기지_않는다() {
+        agvState(store, "AGV-B01", "D_WB", "T-000123", false, List.of(), 0, 0);
+
+        assertThat(source.etaToBf(T0).stalledActions()).isEmpty();
+    }
 
     @Test
     void 일을_끝낸_뒤_orderId가_남아도_nodeStates_edgeStates가_비면_쉬는_AGV다() {

@@ -22,7 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 경보·정지 권고(M9)의 입구. 판단은 계산 클래스(BasicAlertRules, LineStopMarginCalculator, LineStopRiskJudge)가 하고,
+ * 경보·정지 권고(M9)의 입구. 판단은 계산 클래스(BasicAlertRules, AgvStallJudge, LineStopMarginCalculator, LineStopRiskJudge)가 하고,
  * 여기서는 바뀐 경보를 저장(DB가 원본) → 열린 목록(AlertBook) 갱신 → /topic/alerts 전송을 한 곳에서 한다.
  *
  * - onTrackingChange·evaluate는 판정 스레드 하나(AlertWorker)에서 불린다. 확인(acknowledge)은 HTTP 스레드에서 오므로 synchronized
@@ -38,18 +38,19 @@ public class AlertService {
     private final RealtimePublisher publisher;
     private final CurrentStateStore store;
     private final AlertBook book;
-    // 아래 넷은 기준정보에서 만든 계산 클래스다. 기준정보 반영(T3-24) 때 reload가 바꾼다(모두 synchronized 안에서만 읽고 쓴다)
+    // 아래 다섯은 기준정보에서 만든 계산 클래스다. 기준정보 반영(T3-24) 때 reload가 바꾼다(모두 synchronized 안에서만 읽고 쓴다)
     private BasicAlertRules rules;
     private LineStopMarginCalculator calculator;
     private LineStopRiskJudge lineStopJudge;
     private InspectionIdleJudge inspectionJudge;
+    private AgvStallJudge stallJudge;
     private final AgvWarmup warmup;
     private final Clock clock;
 
     public AlertService(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                         AlertBook book, BasicAlertRules rules, LineStopMarginCalculator calculator,
-                        LineStopRiskJudge lineStopJudge, InspectionIdleJudge inspectionJudge, AgvWarmup warmup,
-                        Clock clock) {
+                        LineStopRiskJudge lineStopJudge, InspectionIdleJudge inspectionJudge,
+                        AgvStallJudge stallJudge, AgvWarmup warmup, Clock clock) {
         this.repository = repository;
         this.publisher = publisher;
         this.store = store;
@@ -58,6 +59,7 @@ public class AlertService {
         this.calculator = calculator;
         this.lineStopJudge = lineStopJudge;
         this.inspectionJudge = inspectionJudge;
+        this.stallJudge = stallJudge;
         this.warmup = warmup;
         this.clock = clock;
     }
@@ -68,12 +70,13 @@ public class AlertService {
         AlertBook book = new AlertBook();
         Judges j = Judges.of(book, store, settings, master);
         return new AlertService(repository, publisher, store, book, j.rules(), j.calculator(), j.lineStopJudge(),
-                j.inspectionJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock);
+                j.inspectionJudge(), j.stallJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock);
     }
 
     /**
      * 기준정보 반영(T3-24) 뒤 새 기준값·기준정보로 계산 클래스를 바꾼다. 다음 판정부터 새 값을 쓴다.
      * 열린 경보(AlertBook)와 재시작 대기(AgvWarmup)는 그대로 둔다. 정지 권고 해제 대기 시간은 처음부터 다시 센다(해제가 늦어지는 쪽).
+     * AGV 진행 없음도 아직 열리지 않은 후보는 처음부터 다시 센다(열림이 늦어지는 쪽). 열린 것은 그대로 이어 본다.
      * 판정 주기("정지 권고 판정 주기")는 시작할 때 정한 스케줄이라 바꾸지 않는다(AlertRunner, 재시작해야 반영).
      */
     public synchronized void reload(AlertSettings settings, AlertMasterData master) {
@@ -82,21 +85,23 @@ public class AlertService {
         this.calculator = j.calculator();
         this.lineStopJudge = j.lineStopJudge();
         this.inspectionJudge = j.inspectionJudge();
+        this.stallJudge = j.stallJudge();
     }
 
     /** 기준값·기준정보로 만드는 계산 클래스. ETA는 오늘 버전(AGV 위치 + 거리표, D-056), 검사 라인 다음 차 예상은 아직 없음(D-060) */
     private record Judges(BasicAlertRules rules, LineStopMarginCalculator calculator, LineStopRiskJudge lineStopJudge,
-                          InspectionIdleJudge inspectionJudge) {
+                          InspectionIdleJudge inspectionJudge, AgvStallJudge stallJudge) {
 
         static Judges of(AlertBook book, CurrentStateStore store, AlertSettings settings, AlertMasterData master) {
-            EtaSource eta = new AgvPositionEtaSource(store, master, settings);
+            EtaSource eta = new AgvPositionEtaSource(store, master, settings, book);
             String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
             return new Judges(new BasicAlertRules(book, master.inverterEquipIds()),
                     new LineStopMarginCalculator(store, master, settings, eta),
                     new LineStopRiskJudge(settings, master.bfZone()),
                     inverter == null ? null
                             : new InspectionIdleJudge(settings, InspectionIdleJudge.NextArrivalEstimator.NOT_YET,
-                                    inverter));
+                                    inverter),
+                    new AgvStallJudge(book, store, settings));
         }
     }
 
@@ -132,13 +137,15 @@ public class AlertService {
         changed.forEach(after -> apply(after, null));
     }
 
-    /** 1초 판정 (운영 기준 "정지 권고 판정 주기"): 메인 라인 정지 권고, 검사 라인 대기 권고(자리) */
+    /** 1초 판정 (운영 기준 "정지 권고 판정 주기"): AGV 진행 없음, 메인 라인 정지 권고, 검사 라인 대기 권고(자리) */
     @Transactional
     public synchronized void evaluate() {
         Instant now = clock.instant();
         if (!warmupDone(now)) {
-            return; // 재시작 직후: 정지 권고는 열지도, 바꾸지도 않는다
+            return; // 재시작 직후: 진행 없음·정지 권고는 열지도, 바꾸지도 않는다
         }
+        // 진행 없음을 먼저 판정한다: 정지 권고 ETA가 열린 AGV_STALLED를 보고 그 AGV를 쉬는 AGV에서 뺀다 (T3-75)
+        stallJudge.judge(now).forEach(after -> apply(after, null));
         Alert current = book.active(lineStopJudge.key()).orElse(null);
         lineStopJudge.judge(current, calculator.calculate(now).orElse(null), calculator.lineBlocked(), now)
                 .ifPresent(after -> apply(after, null));

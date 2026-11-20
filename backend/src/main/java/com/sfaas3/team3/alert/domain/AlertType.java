@@ -13,5 +13,7 @@ public enum AlertType {
     /** 통신 끊김: 설비·구역·AGV (B07) */
     COMM_LOST,
     /** 인버터 트립 (B07). 지금은 인버터 설비의 FAULT로 판단한다 (decision D-059) */
-    INV_TRIP
+    INV_TRIP,
+    /** AGV 진행 없음 (T3-75). 작업 중인 AGV가 판정 시간 동안 서 있음. WARNING */
+    AGV_STALLED
 }

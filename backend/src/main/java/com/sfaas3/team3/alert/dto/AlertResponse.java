@@ -31,7 +31,8 @@ public record AlertResponse(
         OffsetDateTime updatedAt,
         String ackedBy,
         OffsetDateTime ackedAt,
-        OffsetDateTime clearedAt) {
+        OffsetDateTime clearedAt,
+        OffsetDateTime sinceAt) { // AGV_STALLED의 멈춤 시작 시각(화면 경과 시간용, T3-75). 다른 종류는 null
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
@@ -63,7 +64,7 @@ public record AlertResponse(
                 a.targetKind().name(), a.marginS(), a.calc() == null ? null : a.calc().state().name(),
                 CalcResponse.from(a.calc()), NoteResponse.from(a.causes()),
                 NoteResponse.from(a.actions()), kst(a.openedAt()), kst(a.updatedAt()), a.ackedBy(), kst(a.ackedAt()),
-                kst(a.clearedAt()));
+                kst(a.clearedAt()), kst(a.sinceAt()));
     }
 
     private static OffsetDateTime kst(Instant instant) {
