@@ -80,7 +80,7 @@ public class BfPickupEtaSource implements EtaSource {
         if (best != null) {
             String summary = "BF 픽업 담당 " + best.agvId() + " " + best.pickupEtaS() + "초"
                     + (unknown.isEmpty() ? "" : " · " + String.join(", ", unknown));
-            return new AgvEta(best.pickupEtaS(), best.agvId(), summary);
+            return new AgvEta(best.pickupEtaS(), best.agvId(), summary, List.of(), Kind.PICKUP);
         }
 
         // 담당 AGV가 모두 무효: 오고 있다고 볼 근거가 없다. 쉬는 AGV 계산으로 대체 (결정 (b))
@@ -90,7 +90,7 @@ public class BfPickupEtaSource implements EtaSource {
             s.actions().stream().filter(a -> !actions.contains(a)).forEach(actions::add);
         }
         return new AgvEta(idle.seconds(), idle.agvId(),
-                "BF 픽업 담당 " + String.join(", ", unknown) + " · " + idle.summary(), actions);
+                "BF 픽업 담당 " + String.join(", ", unknown) + " · " + idle.summary(), actions, idle.kind());
     }
 
     /** @return 무효 이유. 유효하면 null */

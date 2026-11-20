@@ -146,7 +146,9 @@ class LineStopMarginCalculatorTest {
         assertThat(result.causes()).extracting(AlertNote::code).containsExactly(AlertNote.BODY_AGV_SHORTAGE);
         assertThat(result.causes().getFirst().message())
                 .contains("쉬는 차체 AGV 없음", "작업 중 1대", "충전 필요 1대", "통신 끊김 1대", "받은 적 없음 1대");
-        assertThat(result.actions()).extracting(AlertNote::code).containsExactly(AlertNote.PRIORITIZE_IDLE_AGV);
+        // 배정할 쉬는 AGV가 없으니 "우선 배정"을 권하지 않고 못 하는 이유를 보인다 (T3-87 5번)
+        assertThat(result.actions()).containsExactly(
+                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "AGV 우선 배정 불가: 쉬는 차체 AGV 없음"));
     }
 
     @Test
@@ -186,6 +188,8 @@ class LineStopMarginCalculatorTest {
         assertThat(result.causes().getFirst().message()).contains("S2", "120초", "S4(S4-EQ2 FAULT)");
         assertThat(result.actions()).extracting(AlertNote::code)
                 .doesNotContain(AlertNote.USE_S4); // S4도 고장이라 제안하지 않는다
+        assertThat(result.actions()).contains(
+                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 고장(S4-EQ2 FAULT)"));
     }
 
     @Test
@@ -195,7 +199,11 @@ class LineStopMarginCalculatorTest {
         carInBf(store, "PV5-261116-0009", "CARGO", NOW, 30);
         carWorking(store, "PV5-261116-0007", "CARGO", "S2", NOW, 100);
 
-        assertThat(calc().etaCell()).isZero();
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.calc().etaCell()).isZero();
+        // S4가 비어 있고 고장도 아니니 실제로 할 수 있는 대응이다 (T3-87 5번)
+        assertThat(result.actions()).contains(new AlertNote(AlertNote.USE_S4, "S4(유연 셀) 대체 투입"));
     }
 
     @Test
@@ -209,7 +217,86 @@ class LineStopMarginCalculatorTest {
         MarginResult result = calculator.calculate(NOW).orElseThrow();
 
         assertThat(result.calc().etaCell()).isEqualTo(20);
-        assertThat(result.actions()).extracting(AlertNote::code).contains(AlertNote.USE_S4);
+        // S4에 차가 있으면 대체 투입을 권하지 않고 이유를 보인다 (T3-87 5번, 예전에는 USE_S4를 냈다)
+        assertThat(result.actions()).extracting(AlertNote::code).doesNotContain(AlertNote.USE_S4);
+        assertThat(result.actions()).contains(
+                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 작업 중, 남은 20초"));
+    }
+
+    // ---- 실행할 수 있는 대응만 (T3-87 5번) ----
+
+    @Test
+    void 쉬는_AGV가_있으면_우선_배정을_권한다() {
+        baseScene();
+        bf(store, LineCondition.RUN, 1);
+
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.actions()).containsExactly(
+                new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
+    }
+
+    @Test
+    void BF_픽업_담당_AGV가_오고_있으면_AGV_배정을_권하지_않는다() {
+        LineStopMarginCalculator withPickup = new LineStopMarginCalculator(store, AlertFixtures.master(),
+                AlertFixtures.settings(), new BfPickupEtaSource(store, AlertFixtures.master(), book,
+                new AgvPositionEtaSource(store, AlertFixtures.master(), AlertFixtures.settings(), book),
+                BfPickupEtaSource.DEFAULT_STALE_AFTER));
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", NOW, 72);
+        busyAgv(store, "AGV-B01", "D_S2");
+        store.putTask(new com.sfaas3.team3.tracking.domain.FmsTask("T-1", "BODY_TRANSFER", "TO_PICKUP",
+                "PV5-261116-0009", "PLAN-261116-01", 9, "CARGO", 1, "ST-BF-OUT", "ST-S2-N", null, null, "AGV-B01",
+                90, null, 2, NOW, NOW, 40));
+        bf(store, LineCondition.RUN, 1);
+
+        MarginResult result = withPickup.calculate(NOW).orElseThrow();
+
+        assertThat(result.calc().etaAgv()).isEqualTo(40);
+        assertThat(result.actions()).extracting(AlertNote::code)
+                .doesNotContain(AlertNote.PRIORITIZE_IDLE_AGV, AlertNote.ACTION_UNAVAILABLE);
+    }
+
+    @Test
+    void 기본_셀이_비어_있으면_S4를_권하지_않는다() {
+        baseScene();
+        bf(store, LineCondition.RUN, 1);
+        carInBf(store, "PV5-261116-0009", "CARGO", NOW, 30); // S2·S4 모두 비었다
+
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.actions()).extracting(AlertNote::code)
+                .doesNotContain(AlertNote.USE_S4, AlertNote.ACTION_UNAVAILABLE);
+    }
+
+    @Test
+    void 기본_셀과_S4가_모두_작업_중이면_S4를_권하지_않고_남은_시간을_적는다() {
+        baseScene();
+        bf(store, LineCondition.RUN, 1);
+        carInBf(store, "PV5-261116-0009", "CARGO", NOW, 30);
+        carWorking(store, "PV5-261116-0007", "CARGO", "S2", NOW, 100); // 남은 120
+        carWorking(store, "PV5-261116-0006", "CARGO", "S4", NOW, 180); // 남은 40
+
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.calc().etaCell()).isEqualTo(40);
+        assertThat(result.actions()).containsExactly(
+                new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"),
+                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 작업 중, 남은 40초"));
+    }
+
+    @Test
+    void 사이클이_끝났어도_S4에_차가_남아_있으면_작업_중이다() {
+        baseScene();
+        bf(store, LineCondition.RUN, 1);
+        carInBf(store, "PV5-261116-0009", "CARGO", NOW, 30);
+        carWorking(store, "PV5-261116-0007", "CARGO", "S2", NOW, 100);
+        carWorking(store, "PV5-261116-0006", "CARGO", "S4", NOW, 300); // 사이클 220 넘음, 아직 나가지 않음
+
+        MarginResult result = calculator.calculate(NOW).orElseThrow();
+
+        assertThat(result.actions()).extracting(AlertNote::code).doesNotContain(AlertNote.USE_S4);
+        assertThat(result.actions()).contains(
+                new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 작업 중, 남은 0초"));
     }
 
     @Test

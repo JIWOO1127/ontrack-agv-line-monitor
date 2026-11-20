@@ -108,9 +108,28 @@ public class LineStopMarginCalculator {
 
     // ---- ETA_cell_ready ----
 
-    /** @param seconds 무한대면 목적 셀을 모두 못 씀 */
+    /**
+     * @param seconds  무한대면 목적 셀을 모두 못 씀
+     * @param overflow 넘침 셀(S4)을 권할 수 있는지. 목적 셀이 하나뿐이거나 BF가 비었으면 null
+     */
     private record CellEta(double seconds, String frontBody, String chosenCell, List<String> faults,
-                           List<String> targetCells) {
+                           List<String> targetCells, Overflow overflow) {
+
+        CellEta(double seconds, String frontBody, String chosenCell, List<String> faults, List<String> targetCells) {
+            this(seconds, frontBody, chosenCell, faults, targetCells, null);
+        }
+    }
+
+    /**
+     * 넘침 셀(사양 시트의 마지막 셀, S4) 상태 (T3-87 5번: 실행할 수 있는 대응만 권한다).
+     *
+     * @param broken         고장·통신 끊김 설비. 없으면 빈 목록
+     * @param occupied       셀에 차가 있다(사이클이 끝났어도 아직 나가지 않았으면 있다)
+     * @param remaining      남은 작업 시간(초)
+     * @param primaryBlocked 기본 셀이 하나라도 고장이거나 차가 있다 = 넘침 셀로 돌릴 이유가 있다
+     */
+    private record Overflow(String cell, List<String> broken, boolean occupied, double remaining,
+                            boolean primaryBlocked) {
     }
 
     private CellEta cellEta(List<Vehicle> vehicles, Instant now) {
@@ -140,7 +159,22 @@ public class LineStopMarginCalculator {
                 chosen = cell;
             }
         }
-        return new CellEta(best, front.get().bodyNo(), chosen, faults, cells);
+        return new CellEta(best, front.get().bodyNo(), chosen, faults, cells, overflow(cells, vehicles, now));
+    }
+
+    private Overflow overflow(List<String> cells, List<Vehicle> vehicles, Instant now) {
+        if (cells.size() < 2) {
+            return null; // 넘침 셀이 없는 사양
+        }
+        String overflow = cells.getLast();
+        boolean primaryBlocked = cells.subList(0, cells.size() - 1).stream()
+                .anyMatch(c -> !brokenEquipments(c).isEmpty() || occupied(c, vehicles));
+        return new Overflow(overflow, brokenEquipments(overflow), occupied(overflow, vehicles),
+                cellReady(overflow, vehicles, now), primaryBlocked);
+    }
+
+    private static boolean occupied(String cell, List<Vehicle> vehicles) {
+        return vehicles.stream().anyMatch(v -> isAt(v, cell));
     }
 
     private List<String> brokenEquipments(String cell) {
@@ -176,11 +210,13 @@ public class LineStopMarginCalculator {
         List<AlertNote> actions = new ArrayList<>();
         if (agv.seconds() > 0) {
             causes.add(new Weighted(agv.seconds(), new AlertNote(AlertNote.BODY_AGV_SHORTAGE, agv.summary())));
-            if (agv.stalledActions().isEmpty()) {
-                actions.add(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
-            } else {
+            if (!agv.stalledActions().isEmpty()) {
                 actions.addAll(agv.stalledActions()); // 진행 없음 AGV가 있으면 그 AGV의 사람 할 일이 먼저 (T3-75)
-            }
+            } else if (agv.kind() == EtaSource.Kind.IDLE) {
+                actions.add(new AlertNote(AlertNote.PRIORITIZE_IDLE_AGV, "유휴 차체 AGV를 BF에 우선 배정"));
+            } else if (agv.kind() == EtaSource.Kind.NONE) {
+                actions.add(new AlertNote(AlertNote.ACTION_UNAVAILABLE, "AGV 우선 배정 불가: 쉬는 차체 AGV 없음"));
+            } // PICKUP: 담당 AGV가 이미 오고 있다. 배정할 것이 없다 (T3-87)
         }
         if (cell.seconds() > 0) {
             String front = "BF 맨 앞 " + cell.frontBody();
@@ -193,15 +229,30 @@ public class LineStopMarginCalculator {
                         front + "의 목적 셀 " + cell.chosenCell() + " 작업 중, 남은 " + Math.round(cell.seconds()) + "초"
                                 + faultNote)));
             }
-            List<String> targets = cell.targetCells();
-            String overflow = targets.size() > 1 ? targets.getLast() : null; // 사양 시트의 넘침 셀(S4)
-            boolean overflowBroken = cell.faults().stream().anyMatch(f -> f.startsWith(overflow + "("));
-            if (overflow != null && !overflowBroken) {
-                actions.add(new AlertNote(AlertNote.USE_S4, overflow + "(유연 셀) 대체 투입"));
-            }
         }
+        overflowAction(cell.overflow()).ifPresent(actions::add);
         causes.sort(Comparator.comparingDouble(Weighted::weight).reversed()); // 여유를 더 깎은 원인부터
         return new MarginResult(calc, causes.stream().map(Weighted::note).toList(), actions);
+    }
+
+    /**
+     * 넘침 셀(S4) 대체 투입은 기본 셀이 막혔고 S4가 비어 있고 고장이 아닐 때만 권한다 (T3-87 5번).
+     * 기본 셀이 막혔는데 S4도 못 쓰면 못 하는 이유를 보인다. 기본 셀이 비었으면 아무것도 내지 않는다.
+     * S4로 가는 중인 운반(예약)은 보지 않는다: 셀 → 스테이션 기준정보가 경보 쪽에 없다 (확인 필요).
+     */
+    private static Optional<AlertNote> overflowAction(Overflow o) {
+        if (o == null || !o.primaryBlocked()) {
+            return Optional.empty();
+        }
+        if (!o.broken().isEmpty()) {
+            return Optional.of(new AlertNote(AlertNote.ACTION_UNAVAILABLE,
+                    o.cell() + " 대체 투입 불가: " + o.cell() + " 고장(" + String.join(", ", o.broken()) + ")"));
+        }
+        if (o.occupied()) {
+            return Optional.of(new AlertNote(AlertNote.ACTION_UNAVAILABLE,
+                    o.cell() + " 대체 투입 불가: " + o.cell() + " 작업 중, 남은 " + Math.round(o.remaining()) + "초"));
+        }
+        return Optional.of(new AlertNote(AlertNote.USE_S4, o.cell() + "(유연 셀) 대체 투입"));
     }
 
     // ---- 도움 ----

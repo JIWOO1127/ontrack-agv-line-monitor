@@ -80,8 +80,9 @@
 
 | `actions[].code` | 뜻 |
 | --- | --- |
-| `PRIORITIZE_IDLE_AGV` | 유휴 차체 AGV를 BF에 우선 배정. 진행 없음 AGV가 있으면 이것 대신 그 `AGV_STALLED`의 조치(`FIELD_CHECK`·`OBSTACLE_CHECK`·`CALL_FMS`)를 넣는다 |
-| `USE_S4` | S4(유연 셀) 대체 투입 |
+| `PRIORITIZE_IDLE_AGV` | 유휴 차체 AGV를 BF에 우선 배정. **쉬는 차체 AGV가 실제로 있을 때만** 낸다(T3-87). 진행 없음 AGV가 있으면 이것 대신 그 `AGV_STALLED`의 조치(`FIELD_CHECK`·`OBSTACLE_CHECK`·`CALL_FMS`)를 넣는다. BF 픽업 담당 AGV가 유효하게 오고 있으면 AGV 배정 조치를 내지 않는다 |
+| `USE_S4` | S4(유연 셀) 대체 투입. **기본 셀(S2 등)이 고장이거나 차가 있고, S4가 비어 있고 고장이 아닐 때만** 낸다(T3-87). 기본 셀이 비었으면 내지 않는다. S4로 가는 중인 운반(예약)은 아직 보지 않는다 |
+| `ACTION_UNAVAILABLE` | 권할 조치를 지금 실행할 수 없음과 그 이유(T3-87). 문구: `AGV 우선 배정 불가: 쉬는 차체 AGV 없음` / `S4 대체 투입 불가: S4 작업 중, 남은 40초`(사이클이 끝났어도 차가 남아 있으면 작업 중, 남은 0초) / `S4 대체 투입 불가: S4 고장(S4-EQ2 FAULT)` |
 
 ### AGV 진행 없음 원인·조치 (T3-75)
 
