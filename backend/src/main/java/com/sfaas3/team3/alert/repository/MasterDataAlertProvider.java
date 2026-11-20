@@ -48,6 +48,7 @@ public class MasterDataAlertProvider {
     static final String BUFFER = "버퍼";
     static final String CELL = "셀";
     static final String BODY = "차체";
+    static final String KIT_DROPOFF = "키트 하역"; // 스테이션 시트 station_type (T3-93)
     static final String TIME_EMPTY_PREFIX = "time_empty_s"; // 거리표 열 이름 "time_empty_s (1.2 m/s)"
 
     private final MasterDataQueryService query;
@@ -172,8 +173,22 @@ public class MasterDataAlertProvider {
                 bodyAgvs.add(String.valueOf(a.get("agv_id")));
             }
         }
+        // 결품 판단 (T3-93): 사양 → 키트(키트 시트), 키트 하역 스테이션 → 셀(KIT_SUPPLY의 to_station을 셀로)
+        Map<String, String> specKits = new HashMap<>();
+        for (Map<String, Object> k : query.rows("kits")) {
+            if (k.get("spec_code") != null && k.get("kit_code") != null) {
+                specKits.put(String.valueOf(k.get("spec_code")), String.valueOf(k.get("kit_code")));
+            }
+        }
+        Map<String, String> kitStationZones = new HashMap<>();
+        for (Map<String, Object> st : query.rows("stations")) {
+            if (KIT_DROPOFF.equals(st.get("station_type")) && cells.contains(st.get("zone_id"))) {
+                kitStationZones.put(String.valueOf(st.get("station_id")), String.valueOf(st.get("zone_id")));
+            }
+        }
         return new AlertMasterData(mainZones, bfZone, bfStation, specCells, cellCycles, cellEquipments,
-                nodeStations, timeToBf, bodyAgvs, inverterEquipIds, equipIds, nonMonitoredEquipIds);
+                nodeStations, timeToBf, bodyAgvs, inverterEquipIds, equipIds, nonMonitoredEquipIds,
+                specKits, kitStationZones);
     }
 
     private static Optional<Double> timeEmpty(Map<String, Object> row) {

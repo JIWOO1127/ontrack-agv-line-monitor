@@ -61,7 +61,9 @@ public final class AlertFixtures {
                 Set.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04"),
                 Set.of("Q-CV1"),
                 equipIds,
-                nonMonitoredEquipIds);
+                nonMonitoredEquipIds,
+                Map.of("CARGO", "KIT-S2", "PASSENGER", "KIT-S1", "WAV", "KIT-S3"), // 키트 시트 (T3-93)
+                Map.of("ST-S1-S", "S1", "ST-S2-S", "S2", "ST-S3-S", "S3", "ST-S4-S", "S4")); // 키트 하역 스테이션
     }
 
     // ---- M8 상태 만들기 (CurrentStateStore에 직접 넣는다) ----
@@ -117,6 +119,14 @@ public final class AlertFixtures {
         Instant arrived = now.minusSeconds(secondsAgo);
         store.putVehicle(new Vehicle(bodyNo, spec, null, null, T0,
                 List.of(new StepRecord("BF", 1, arrived, null, null, null, null, false)), null, false));
+    }
+
+    /** 이 구역(셀)에 secondsAgo초 전에 도착했지만 아직 시작(START)하지 않은 차 (T3-93 결품 대기) */
+    public static void carArrived(InMemoryCurrentStateStore store, String bodyNo, String spec, String zone,
+                                  Instant now, long secondsAgo) {
+        Instant arrived = now.minusSeconds(secondsAgo);
+        store.putVehicle(new Vehicle(bodyNo, spec, null, null, T0,
+                List.of(new StepRecord(zone, 1, arrived, null, null, null, null, false)), null, false));
     }
 
     public static void equipment(InMemoryCurrentStateStore store, String equipId, EquipState state) {

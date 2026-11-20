@@ -238,6 +238,36 @@ class KitStockTrackingTest {
         assertThat(kitChanges()).isEmpty();
     }
 
+    // ---- 경보용: 이벤트를 받은 값만 (T3-93) ----
+
+    @Test
+    void 경보용_재고는_이벤트를_받기_전에는_없다() {
+        // init_stock은 받은 값이 아니다(값이 0이어도). 정지 권고가 이것으로 결품을 판단하면 안 된다
+        assertThat(service.reportedKitStock("S4", "KIT-S1")).isEmpty();
+        assertThat(service.reportedKitStock("S2", "KIT-S2")).isEmpty();
+    }
+
+    @Test
+    void 경보용_재고는_이벤트를_받으면_그_stock이다() {
+        accept(kitConsumed("S2-EQ1", "KIT-S2", 0));
+
+        assertThat(service.reportedKitStock("S2", "KIT-S2")).hasValueSatisfying(s -> {
+            assertThat(s.qty()).isZero();
+            assertThat(s.inboundQty()).isZero(); // 공급 중 task 없음
+        });
+        assertThat(service.reportedKitStock("S4", "KIT-S2")).isEmpty(); // 다른 셀은 여전히 못 받음
+    }
+
+    @Test
+    void 경보용_재고는_복원한_이벤트도_받은_값으로_친다() {
+        TrackingService restored = new TrackingService(TestMasterData.basic(), clock,
+                repositoryWith(List.of(new KitEvent(10, "m-10", "S2-EQ1", "KIT-S2", -1, T0))), List.of());
+        restored.restore();
+
+        assertThat(restored.reportedKitStock("S2", "KIT-S2").orElseThrow().qty()).isEqualTo(-1);
+        assertThat(restored.reportedKitStock("S1", "KIT-S1")).isEmpty();
+    }
+
     // ---- 도움 ----
 
     private Msg kitConsumed(String equipId, String kitCode, int stock) {

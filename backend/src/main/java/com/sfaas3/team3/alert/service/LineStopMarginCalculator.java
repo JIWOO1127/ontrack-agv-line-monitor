@@ -4,7 +4,10 @@ import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.alert.domain.MarginCalc;
+import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipState;
+import com.sfaas3.team3.tracking.domain.FmsTask;
+import com.sfaas3.team3.tracking.domain.KitStock;
 import com.sfaas3.team3.tracking.domain.LineCondition;
 import com.sfaas3.team3.tracking.domain.LineState;
 import com.sfaas3.team3.tracking.domain.StepRecord;
@@ -30,21 +33,33 @@ import java.util.Optional;
  *   라인에 차가 없으면 무한대(BF가 찰 일이 없다).
  * - ETA_cell_ready: BF 맨 앞 차(BF에 가장 먼저 도착한 차)의 목적 셀 [기본, 넘침] 중 가장 빨리 받을 수 있는 셀의 시간.
  *   셀 = 사이클 − 작업 경과. 셀 설비 하나라도 고장·통신 끊김이면 그 셀은 무한대. 셀이 없는 사양(CHASSIS)·BF가 비었으면 0.
+ *   셀에 도착했는데 시작하지 않은 차가 결품(그 셀 키트 재고 ≤ 0)이면 키트 공급 도착 예상 + 사이클. 공급이 없으면 무한대,
+ *   공급 ETA를 믿을 수 없으면 무한대 + 모름(UNKNOWN). 원인 줄은 KIT_SHORTAGE (T3-93).
  * - BF 라인 상태를 아직 못 받았거나 통신 끊김이면 계산하지 않는다(empty).
  */
 public class LineStopMarginCalculator {
+
+    private static final String KIT_SUPPLY = "KIT_SUPPLY";
 
     private final CurrentStateStore store;
     private final AlertMasterData master;
     private final AlertSettings settings;
     private final EtaSource etaSource;
+    private final KitStockSource kitStocks;
 
     public LineStopMarginCalculator(CurrentStateStore store, AlertMasterData master, AlertSettings settings,
-                                    EtaSource etaSource) {
+                                    EtaSource etaSource, KitStockSource kitStocks) {
         this.store = store;
         this.master = master;
         this.settings = settings;
         this.etaSource = etaSource;
+        this.kitStocks = kitStocks;
+    }
+
+    /** 키트 재고를 보지 않는 계산 (결품 연결 전과 같다). 시험용 */
+    public LineStopMarginCalculator(CurrentStateStore store, AlertMasterData master, AlertSettings settings,
+                                    EtaSource etaSource) {
+        this(store, master, settings, etaSource, KitStockSource.NONE);
     }
 
     /** M5 또는 BF가 실제로 막혔다: 권고가 아니라 라인 상태 경보(LINE_BLOCKED)로 다룬다 (B15) */
@@ -81,7 +96,7 @@ public class LineStopMarginCalculator {
         CellEta cell = cellEta(vehicles, now);
         double tClear = Math.max(agv.seconds(), cell.seconds());
         MarginCalc calc = new MarginCalc(occupied, capacity, takt, tNext, tFull, tClear, agv.seconds(), cell.seconds(),
-                agv.unknown()); // AGV 쪽에 모르는 것이 있으면 UNKNOWN 판단에 쓴다 (T3-87 4번)
+                agv.unknown(), cell.unknown()); // 모르는 것이 있으면 UNKNOWN 판단에 쓴다 (AGV T3-87 4번, 셀 결품 T3-93)
         return Optional.of(notes(calc, agv, cell));
     }
 
@@ -110,14 +125,20 @@ public class LineStopMarginCalculator {
     // ---- ETA_cell_ready ----
 
     /**
-     * @param seconds  무한대면 목적 셀을 모두 못 씀
-     * @param overflow 넘침 셀(S4)을 권할 수 있는지. 목적 셀이 하나뿐이거나 BF가 비었으면 null
+     * @param seconds     무한대면 목적 셀을 모두 못 씀
+     * @param unknown     목적 셀 중 모르는 셀(결품인데 키트 공급 ETA가 무효)이 있다 (T3-93, MarginCalc.cellUnknown)
+     * @param shortages   결품인 목적 셀의 원인 줄. 목적 셀 순서
+     * @param overflow    넘침 셀(S4)을 권할 수 있는지. 목적 셀이 하나뿐이거나 BF가 비었으면 null
      */
     private record CellEta(double seconds, String frontBody, String chosenCell, List<String> faults,
-                           List<String> targetCells, Overflow overflow) {
+                           List<String> targetCells, boolean unknown, List<Shortage> shortages, Overflow overflow) {
 
         CellEta(double seconds, String frontBody, String chosenCell, List<String> faults, List<String> targetCells) {
-            this(seconds, frontBody, chosenCell, faults, targetCells, null);
+            this(seconds, frontBody, chosenCell, faults, targetCells, false, List.of(), null);
+        }
+
+        boolean shortageAt(String cell) {
+            return shortages.stream().anyMatch(s -> s.cell().equals(cell));
         }
     }
 
@@ -128,9 +149,27 @@ public class LineStopMarginCalculator {
      * @param occupied       셀에 차가 있다(사이클이 끝났어도 아직 나가지 않았으면 있다)
      * @param remaining      남은 작업 시간(초)
      * @param primaryBlocked 기본 셀이 하나라도 고장이거나 차가 있다 = 넘침 셀로 돌릴 이유가 있다
+     * @param shortage       넘침 셀의 차가 키트 결품으로 시작하지 못하고 있다 (T3-93)
      */
     private record Overflow(String cell, List<String> broken, boolean occupied, double remaining,
-                            boolean primaryBlocked) {
+                            boolean primaryBlocked, boolean shortage) {
+    }
+
+    /**
+     * 셀 하나가 차를 받을 수 있게 되는 시간.
+     *
+     * @param unknown  결품인데 키트 공급 ETA를 믿을 수 없어 무한대로 둔 것 (확정이 아님)
+     * @param shortage 결품이면 그 원인 줄, 아니면 null
+     */
+    private record Ready(double seconds, boolean unknown, Shortage shortage) {
+    }
+
+    /** 결품 셀 하나의 원인 줄 (T3-93) */
+    private record Shortage(String cell, AlertNote note) {
+    }
+
+    /** 결품 셀의 키트 공급: 키트가 셀에 오기까지 남은 초(무한대 가능)와 원인 줄 끝에 붙일 설명 */
+    private record Supply(double seconds, boolean unknown, String text) {
     }
 
     private CellEta cellEta(List<Vehicle> vehicles, Instant now) {
@@ -147,20 +186,27 @@ public class LineStopMarginCalculator {
         }
         double best = Double.POSITIVE_INFINITY;
         String chosen = null;
+        boolean unknown = false;
         List<String> faults = new ArrayList<>();
+        List<Shortage> shortages = new ArrayList<>();
         for (String cell : cells) {
             List<String> broken = brokenEquipments(cell);
             if (!broken.isEmpty()) {
                 faults.add(cell + "(" + String.join(", ", broken) + ")");
                 continue;
             }
-            double ready = cellReady(cell, vehicles, now);
-            if (ready < best) {
-                best = ready;
+            Ready ready = cellReady(cell, vehicles, now);
+            unknown |= ready.unknown();
+            if (ready.shortage() != null) {
+                shortages.add(ready.shortage());
+            }
+            if (ready.seconds() < best) {
+                best = ready.seconds();
                 chosen = cell;
             }
         }
-        return new CellEta(best, front.get().bodyNo(), chosen, faults, cells, overflow(cells, vehicles, now));
+        return new CellEta(best, front.get().bodyNo(), chosen, faults, cells, unknown, shortages,
+                overflow(cells, vehicles, now));
     }
 
     private Overflow overflow(List<String> cells, List<Vehicle> vehicles, Instant now) {
@@ -170,8 +216,9 @@ public class LineStopMarginCalculator {
         String overflow = cells.getLast();
         boolean primaryBlocked = cells.subList(0, cells.size() - 1).stream()
                 .anyMatch(c -> !brokenEquipments(c).isEmpty() || occupied(c, vehicles));
-        return new Overflow(overflow, brokenEquipments(overflow), occupied(overflow, vehicles),
-                cellReady(overflow, vehicles, now), primaryBlocked);
+        Ready ready = cellReady(overflow, vehicles, now);
+        return new Overflow(overflow, brokenEquipments(overflow), occupied(overflow, vehicles), ready.seconds(),
+                primaryBlocked, ready.shortage() != null);
     }
 
     private static boolean occupied(String cell, List<Vehicle> vehicles) {
@@ -188,18 +235,119 @@ public class LineStopMarginCalculator {
         return broken;
     }
 
-    /** 셀에 있는 차의 남은 작업 시간 = 사이클 − 경과. 차가 없으면 0 */
-    private double cellReady(String cell, List<Vehicle> vehicles, Instant now) {
+    /**
+     * 셀에 있는 차의 남은 작업 시간 = 사이클 − 경과. 차가 없으면 0.
+     * 도착했는데 시작하지 않은 차가 결품(그 셀 키트 재고 ≤ 0)이면 키트 도착 예상 + 사이클 (T3-93 D1).
+     * 키트가 와야 시작하고, 시작한 뒤 사이클만큼 더 있어야 셀이 빈다.
+     */
+    private Ready cellReady(String cell, List<Vehicle> vehicles, Instant now) {
         double remaining = 0;
+        boolean unknown = false;
+        Shortage shortage = null;
         for (Vehicle v : vehicles) {
             if (!isAt(v, cell)) {
                 continue;
             }
             StepRecord here = current(v);
-            double elapsed = here.startedAt() == null ? 0 : seconds(here.startedAt(), now);
-            remaining = Math.max(remaining, Math.max(0, master.cycleOf(cell, v.spec()) - elapsed));
+            double cycle = master.cycleOf(cell, v.spec());
+            if (here.startedAt() != null) {
+                remaining = Math.max(remaining, Math.max(0, cycle - seconds(here.startedAt(), now)));
+                continue; // 이미 시작했다 = 키트를 이미 썼다. 지금 재고가 0이어도 결품이 아니다
+            }
+            Optional<KitStock> stock = shortStock(cell, v.spec());
+            if (stock.isEmpty()) {
+                remaining = Math.max(remaining, cycle); // 곧 시작한다(또는 재고 값을 몰라 결품으로 보지 않는다)
+                continue;
+            }
+            Supply supply = supply(cell, stock.get(), now);
+            remaining = Math.max(remaining, supply.seconds() + cycle); // 무한대 + 사이클 = 무한대
+            unknown |= supply.unknown();
+            shortage = new Shortage(cell, new AlertNote(AlertNote.KIT_SHORTAGE,
+                    "결품: " + cell + " 키트 " + stock.get().qty() + "개, 공급 중 " + stock.get().inboundQty() + "개 · "
+                            + supply.text()));
         }
-        return remaining;
+        return new Ready(remaining, unknown, shortage);
+    }
+
+    /** 이 사양 차가 이 셀에서 쓸 키트의 재고가 0 이하면 그 재고. 키트가 없는 사양·재고 값 없음(이벤트 못 받음)은 empty */
+    private Optional<KitStock> shortStock(String cell, String spec) {
+        String kit = spec == null ? null : master.specKits().get(spec);
+        if (kit == null) {
+            return Optional.empty();
+        }
+        return kitStocks.find(cell, kit).filter(s -> s.qty() <= 0);
+    }
+
+    /**
+     * 결품 셀로 오는 키트 공급 (T3-93). KIT_SUPPLY의 eta_s는 키트 하역 스테이션 도착(최종 배송 완료)까지 남은 시간이라
+     * 그대로 "키트가 셀에 오는 시간"이다. BF 쪽 pickup_eta_s처럼 받은 값을 그대로 쓴다(ts 이후 경과는 빼지 않는다).
+     *
+     * - 끝나지 않은 KIT_SUPPLY 중 하역 셀·키트가 같은 task만 본다. 없으면 무한대(확정): '공급 작업 없음'
+     * - ETA가 유효한 task를 빠른 순으로 qty를 더해 재고가 1개 이상이 되는 task의 ETA
+     * - 유효한 task로 모자라는데 ETA를 믿을 수 없는 task가 있으면 무한대 + 모름(#128 원칙: 자료 누락만으로 확정하지 않음)
+     * - 모두 유효한데도 모자라면 무한대(확정): '공급 수량 부족'
+     */
+    private Supply supply(String cell, KitStock stock, Instant now) {
+        List<FmsTask> tasks = store.allTasks().stream()
+                .filter(t -> KIT_SUPPLY.equals(t.type()) && !t.finished())
+                .filter(t -> stock.kitCode().equals(t.kitCode()))
+                .filter(t -> cell.equals(master.kitStationZones().get(t.toStation())))
+                .sorted(Comparator.comparing(FmsTask::taskId)) // 같은 입력이면 같은 결과
+                .toList();
+        if (tasks.isEmpty()) {
+            return new Supply(Double.POSITIVE_INFINITY, false, "공급 작업 없음");
+        }
+        List<FmsTask> valid = new ArrayList<>();
+        List<String> invalid = new ArrayList<>();
+        for (FmsTask t : tasks) {
+            String reason = invalidSupplyReason(t, now);
+            if (reason == null) {
+                valid.add(t);
+            } else {
+                invalid.add(supplyLabel(t) + " 도착 확인 필요(" + reason + ")");
+            }
+        }
+        valid.sort(Comparator.comparing(FmsTask::etaS).thenComparing(FmsTask::taskId));
+        int after = stock.qty();
+        for (FmsTask t : valid) {
+            after += t.qty() == null ? 0 : t.qty();
+            if (after >= 1) { // 차 1대당 1키트 (키트 시트 per_vehicle, 가정)
+                return new Supply(t.etaS(), false, supplyLabel(t) + " 도착 " + t.etaS() + "초");
+            }
+        }
+        if (!invalid.isEmpty()) {
+            return new Supply(Double.POSITIVE_INFINITY, true, String.join(", ", invalid));
+        }
+        return new Supply(Double.POSITIVE_INFINITY, false, "공급 수량 부족");
+    }
+
+    /** @return 공급 ETA를 믿을 수 없는 이유. 믿을 수 있으면 null. BfPickupEtaSource와 같은 기준 */
+    private String invalidSupplyReason(FmsTask t, Instant now) {
+        if ("BLOCKED".equals(t.status())) {
+            return "BLOCKED"; // FMS는 BLOCKED에서 마지막 eta_s를 다시 낸다(interface.md §3.7)
+        }
+        if (t.agvId() == null || "PLANNED".equals(t.status())) {
+            return "배정 전";
+        }
+        if (t.etaS() == null) {
+            return "값 없음";
+        }
+        Duration age = Duration.between(t.ts(), now);
+        if (age.compareTo(BfPickupEtaSource.DEFAULT_STALE_AFTER) > 0) {
+            return age.toSeconds() + "초 전 값";
+        }
+        Optional<AgvStatus> agv = store.getAgv(t.agvId());
+        if (agv.isEmpty()) {
+            return "AGV 상태 모름";
+        }
+        if (agv.get().commLost()) {
+            return "통신 끊김";
+        }
+        return null;
+    }
+
+    private static String supplyLabel(FmsTask t) {
+        return t.agvId() != null ? t.agvId() : t.taskId();
     }
 
     // ---- 원인 후보·조치 제안 ----
@@ -218,15 +366,19 @@ public class LineStopMarginCalculator {
         if (cell.seconds() > 0) {
             String front = "BF 맨 앞 " + cell.frontBody();
             if (Double.isInfinite(cell.seconds())) {
-                causes.add(new Weighted(cell.seconds(), new AlertNote(AlertNote.CELL_FAULT,
-                        front + "의 목적 셀을 쓸 수 없음: " + String.join(", ", cell.faults()))));
-            } else {
+                if (!cell.faults().isEmpty()) { // 결품만으로 무한대면 아래 결품 줄이 원인이다
+                    causes.add(new Weighted(cell.seconds(), new AlertNote(AlertNote.CELL_FAULT,
+                            front + "의 목적 셀을 쓸 수 없음: " + String.join(", ", cell.faults()))));
+                }
+            } else if (!cell.shortageAt(cell.chosenCell())) { // 고른 셀이 결품이면 만재가 아니라 결품 줄로 보인다
                 String faultNote = cell.faults().isEmpty() ? "" : " (고장: " + String.join(", ", cell.faults()) + ")";
                 causes.add(new Weighted(cell.seconds(), new AlertNote(AlertNote.CELL_FULL,
                         front + "의 목적 셀 " + cell.chosenCell() + " 작업 중, 남은 " + Math.round(cell.seconds()) + "초"
                                 + faultNote)));
             }
         }
+        // 결품 셀 줄 (T3-93). 무게는 셀 쪽 시간: 다른 셀(S4)이 받을 수 있으면 여유를 깎지 않았으니 뒤로 간다
+        cell.shortages().forEach(s -> causes.add(new Weighted(cell.seconds(), s.note())));
         overflowAction(cell.overflow()).ifPresent(actions::add);
         causes.sort(Comparator.comparingDouble(Weighted::weight).reversed()); // 여유를 더 깎은 원인부터
         return new MarginResult(calc, causes.stream().map(Weighted::note).toList(), actions);
@@ -244,6 +396,10 @@ public class LineStopMarginCalculator {
         if (!o.broken().isEmpty()) {
             return Optional.of(new AlertNote(AlertNote.ACTION_UNAVAILABLE,
                     o.cell() + " 대체 투입 불가: " + o.cell() + " 고장(" + String.join(", ", o.broken()) + ")"));
+        }
+        if (o.shortage()) { // 차가 키트를 기다린다: "작업 중"이 아니다 (T3-93)
+            return Optional.of(new AlertNote(AlertNote.ACTION_UNAVAILABLE,
+                    o.cell() + " 대체 투입 불가: " + o.cell() + " 키트 결품"));
         }
         if (o.occupied()) {
             return Optional.of(new AlertNote(AlertNote.ACTION_UNAVAILABLE,

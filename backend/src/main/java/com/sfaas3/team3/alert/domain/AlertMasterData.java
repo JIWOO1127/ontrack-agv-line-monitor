@@ -20,6 +20,8 @@ import java.util.Set;
  * @param inverterEquipIds 인버터 설비 ID들 (FAULT면 INV_TRIP)
  * @param equipIds        현재 기준정보에 있는 설비 ID들
  * @param nonMonitoredEquipIds 자체 status를 발행하지 않아 통신 끊김을 감시하지 않는 설비 ID들
+ * @param specKits        사양 → 그 사양 차가 셀에서 쓰는 키트 코드 (키트 시트, T3-93). 키트가 없는 사양은 없다
+ * @param kitStationZones 키트 하역 스테이션 → 셀 (스테이션 시트, KIT_SUPPLY task의 to_station을 셀로 바꾼다, T3-93)
  */
 public record AlertMasterData(
         List<String> mainZones,
@@ -33,7 +35,9 @@ public record AlertMasterData(
         Set<String> bodyAgvIds,
         Set<String> inverterEquipIds,
         Set<String> equipIds,
-        Set<String> nonMonitoredEquipIds) {
+        Set<String> nonMonitoredEquipIds,
+        Map<String, String> specKits,
+        Map<String, String> kitStationZones) {
 
     public AlertMasterData {
         mainZones = List.copyOf(mainZones);
@@ -46,6 +50,18 @@ public record AlertMasterData(
         inverterEquipIds = Set.copyOf(inverterEquipIds);
         equipIds = Set.copyOf(equipIds);
         nonMonitoredEquipIds = Set.copyOf(nonMonitoredEquipIds);
+        specKits = Map.copyOf(specKits);
+        kitStationZones = Map.copyOf(kitStationZones);
+    }
+
+    /** 키트 기준정보(T3-93) 추가 전 호출부와의 호환 생성자. 키트 없음 = 결품을 판단하지 않는다 */
+    public AlertMasterData(List<String> mainZones, String bfZone, String bfStation,
+                           Map<String, List<String>> specCells, Map<String, Double> cellCycles,
+                           Map<String, Set<String>> cellEquipments, Map<String, String> nodeStations,
+                           Map<String, Double> timeToBfEmpty, Set<String> bodyAgvIds, Set<String> inverterEquipIds,
+                           Set<String> equipIds, Set<String> nonMonitoredEquipIds) {
+        this(mainZones, bfZone, bfStation, specCells, cellCycles, cellEquipments, nodeStations, timeToBfEmpty,
+                bodyAgvIds, inverterEquipIds, equipIds, nonMonitoredEquipIds, Map.of(), Map.of());
     }
 
     /** 빈 기준정보(T3-24 빈 공장 시작). BF가 없어(null) 정지 권고 계산을 건너뛴다(LineStopMarginCalculator) */

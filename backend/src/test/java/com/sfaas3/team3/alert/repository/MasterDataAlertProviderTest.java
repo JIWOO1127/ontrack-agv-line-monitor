@@ -122,4 +122,23 @@ class MasterDataAlertProviderTest {
         assertThat(m.equipIds()).contains("S2-EQ1", "Q-CV1", "CHA-EQ1", "CHB-EQ1");
         assertThat(m.nonMonitoredEquipIds()).containsExactlyInAnyOrder("CHA-EQ1", "CHB-EQ1");
     }
+
+    @Test
+    void 키트_시트에서_사양별_키트를_스테이션_시트에서_키트_하역_셀을_읽는다() { // T3-93
+        AlertMasterData m = provider().master();
+
+        assertThat(m.specKits()).containsExactlyInAnyOrderEntriesOf(
+                java.util.Map.of("PASSENGER", "KIT-S1", "CARGO", "KIT-S2", "WAV", "KIT-S3"));
+        assertThat(m.kitStationZones()).containsExactlyInAnyOrderEntriesOf(
+                java.util.Map.of("ST-S1-S", "S1", "ST-S2-S", "S2", "ST-S3-S", "S3", "ST-S4-S", "S4"));
+    }
+
+    @Test
+    void 빈_기준정보면_키트_값도_비어_있다() {
+        AlertMasterData m = new MasterDataAlertProvider(new MasterDataQueryService(FakeMasterDataReader.empty()),
+                Duration.ofSeconds(10), Set.of("Q-CV1")).master();
+
+        assertThat(m.specKits()).isEmpty();
+        assertThat(m.kitStationZones()).isEmpty();
+    }
 }

@@ -455,6 +455,15 @@ public class TrackingService {
         return kitStocks.find(masterData, zoneId, kitCode).map(s -> withInbound(s, tasks.all(), masterData));
     }
 
+    /**
+     * 정지 권고(M9)용 셀 키트 재고: 키트 이벤트를 받은(또는 복원한) 셀·키트만 값을 준다 (T3-93).
+     * 이벤트 전 init_stock은 받은 값이 아니라 결품 판단에 쓰지 않는다(init_stock이 0인 조합도 결품이 아니다).
+     */
+    public synchronized Optional<KitStock> reportedKitStock(String zoneId, String kitCode) {
+        MasterData masterData = active.masterData();
+        return kitStocks.findReported(masterData, zoneId, kitCode).map(s -> withInbound(s, tasks.all(), masterData));
+    }
+
     private static KitStock withInbound(KitStock stock, List<FmsTask> currentTasks, MasterData masterData) {
         int inbound = currentTasks.stream()
                 .filter(t -> "KIT_SUPPLY".equals(t.type()) && !t.finished())

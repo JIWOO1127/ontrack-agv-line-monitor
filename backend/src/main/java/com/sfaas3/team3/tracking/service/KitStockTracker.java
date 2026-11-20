@@ -81,6 +81,13 @@ class KitStockTracker {
         return masterData.kitPolicy(zoneId, kitCode).map(this::toStock);
     }
 
+    /** 이벤트를 받은 조합만. 받기 전(init_stock만 있음)이면 empty (T3-93 정지 권고 결품 판단용) */
+    Optional<KitStock> findReported(MasterData masterData, String zoneId, String kitCode) {
+        return masterData.kitPolicy(zoneId, kitCode)
+                .filter(p -> latest.containsKey(new Key(zoneId, kitCode)))
+                .map(this::toStock);
+    }
+
     private KitStock toStock(KitPolicy policy) {
         Key key = new Key(policy.zoneId(), policy.kitCode());
         KitEvent event = latest.get(key);

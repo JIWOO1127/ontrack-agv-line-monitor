@@ -66,6 +66,22 @@ class JdbcAlertRepositoryTest {
     }
 
     @Test
+    void 판단_불가의_모름_표시를_AGV_쪽_셀_쪽_따로_저장하고_읽는다() { // T3-87 4번, T3-93
+        double inf = Double.POSITIVE_INFINITY;
+        Alert unknown = Alert.open(new Alert.Key(AlertType.LINE_STOP_RISK, TargetKind.ZONE, "BF"), AlertLevel.WARNING,
+                null, new MarginCalc(1, 2, 124, 52, 176, inf, 18, inf, false, true),
+                List.of(new AlertNote(AlertNote.KIT_SHORTAGE, "결품: S2 키트 0개, 공급 중 5개 · AGV-P01 도착 확인 필요(값 없음)")),
+                List.of(), T0);
+
+        Alert read = repository.findById(repository.save(unknown, AlertEventType.OPENED, null).id()).orElseThrow();
+
+        assertThat(read.calc().agvUnknown()).isFalse();
+        assertThat(read.calc().cellUnknown()).isTrue();
+        assertThat(read.calc().state()).isEqualTo(com.sfaas3.team3.alert.domain.MarginState.UNKNOWN);
+        assertThat(read.causes()).extracting(AlertNote::code).containsExactly(AlertNote.KIT_SHORTAGE);
+    }
+
+    @Test
     void 진행_없음의_멈춤_시작_시각을_저장하고_읽는다() {
         Alert stall = Alert.open(new Alert.Key(AlertType.AGV_STALLED, TargetKind.AGV, "AGV-B04"), AlertLevel.WARNING,
                 List.of(new AlertNote("AGV_STALLED", "AGV-B04 진행 없음")), List.of(), T0, T0.plusSeconds(20));

@@ -121,5 +121,36 @@ class MarginCalcTest {
     @Test
     void 예전_생성자는_모름_없음() {
         assertThat(new MarginCalc(1, 2, 124, 52, 176, INF, INF, 0).agvUnknown()).isFalse();
+        assertThat(new MarginCalc(1, 2, 124, 52, 176, INF, INF, 0, true).cellUnknown()).isFalse();
+    }
+
+    // ---- 셀 쪽 모름 (T3-93: 결품 셀의 키트 공급 ETA가 무효) ----
+
+    /** 셀 쪽 무한대에 모르는 셀(공급 ETA 무효인 결품 셀)이 섞였는지 cellUnknown */
+    private static MarginCalc clear(double etaAgv, double etaCell, boolean agvUnknown, boolean cellUnknown) {
+        return new MarginCalc(1, 2, 124, 52, 176, Math.max(etaAgv, etaCell), etaAgv, etaCell, agvUnknown,
+                cellUnknown);
+    }
+
+    @Test
+    void 셀_쪽이_무한대이고_모르는_셀이_있으면_UNKNOWN() {
+        assertThat(clear(18, INF, false, true).state()).isEqualTo(MarginState.UNKNOWN); // 키트가 곧 올 수도 있다
+        assertThat(clear(INF, INF, true, true).state()).isEqualTo(MarginState.UNKNOWN); // 양쪽 다 모름
+    }
+
+    @Test
+    void 셀_쪽을_몰라도_AGV_쪽이_확정_무한대면_CANNOT_CLEAR() {
+        // 올 AGV가 확정적으로 없으면 셀이 비어도 BF를 못 비운다
+        assertThat(clear(INF, INF, false, true).state()).isEqualTo(MarginState.CANNOT_CLEAR);
+    }
+
+    @Test
+    void 셀_쪽이_모두_확정_무한대면_CANNOT_CLEAR() {
+        assertThat(clear(18, INF, false, false).state()).isEqualTo(MarginState.CANNOT_CLEAR); // 고장·공급 없는 결품
+    }
+
+    @Test
+    void 셀_쪽_숫자가_나오면_모르는_셀이_있어도_NUMBER() {
+        assertThat(clear(18, 260, false, true).state()).isEqualTo(MarginState.NUMBER); // 다른 셀이 받을 수 있다
     }
 }

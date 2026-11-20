@@ -150,6 +150,7 @@ public class JdbcAlertRepository implements AlertRepository {
         m.put("eta_agv", finite(c.etaAgv()));
         m.put("eta_cell", finite(c.etaCell()));
         m.put("agv_unknown", c.agvUnknown()); // UNKNOWN 판정 복원용 (T3-87 4번). jsonb라 마이그레이션 없음
+        m.put("cell_unknown", c.cellUnknown()); // 셀 쪽 모름 (T3-93 결품 공급 ETA 무효). jsonb라 마이그레이션 없음
         return json.writeValueAsString(m);
     }
 
@@ -160,7 +161,8 @@ public class JdbcAlertRepository implements AlertRepository {
         Map<String, Object> m = json.readValue(text, MAP);
         return new MarginCalc(((Number) m.get("bf_occupied")).intValue(), ((Number) m.get("bf_capacity")).intValue(),
                 num(m, "takt"), num(m, "t_next"), num(m, "t_full"), num(m, "t_clear"), num(m, "eta_agv"),
-                num(m, "eta_cell"), Boolean.TRUE.equals(m.get("agv_unknown"))); // 예전 행은 키가 없어 false
+                num(m, "eta_cell"), Boolean.TRUE.equals(m.get("agv_unknown")), // 예전 행은 키가 없어 false
+                Boolean.TRUE.equals(m.get("cell_unknown")));
     }
 
     /** 무한대는 JSON에 쓸 수 없어 null */

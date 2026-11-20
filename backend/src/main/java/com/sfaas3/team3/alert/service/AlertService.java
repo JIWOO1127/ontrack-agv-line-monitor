@@ -47,11 +47,12 @@ public class AlertService {
     private AgvStallJudge stallJudge;
     private final AgvWarmup warmup;
     private final Clock clock;
+    private final KitStockSource kitStocks; // 결품 판단용 셀 키트 재고 (T3-93). reload 때도 같은 것을 쓴다
 
     public AlertService(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                         AlertBook book, BasicAlertRules rules, LineStopMarginCalculator calculator,
                         LineStopRiskJudge lineStopJudge, InspectionIdleJudge inspectionJudge,
-                        AgvStallJudge stallJudge, AgvWarmup warmup, Clock clock) {
+                        AgvStallJudge stallJudge, AgvWarmup warmup, Clock clock, KitStockSource kitStocks) {
         this.repository = repository;
         this.publisher = publisher;
         this.store = store;
@@ -63,15 +64,24 @@ public class AlertService {
         this.stallJudge = stallJudge;
         this.warmup = warmup;
         this.clock = clock;
+        this.kitStocks = kitStocks;
     }
 
     /** 계산 클래스를 조립한다. ETA는 오늘 버전(AGV 위치 + 거리표, D-056), 검사 라인 다음 차 예상은 아직 없음(D-060) */
     public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                                       AlertSettings settings, AlertMasterData master, Clock clock) {
+        return create(repository, publisher, store, settings, master, clock, KitStockSource.NONE);
+    }
+
+    /** @param kitStocks 셀 키트 재고(이벤트를 받은 값만). 결품을 정지 권고 원인으로 본다 (T3-93) */
+    public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
+                                      AlertSettings settings, AlertMasterData master, Clock clock,
+                                      KitStockSource kitStocks) {
         AlertBook book = new AlertBook();
-        Judges j = Judges.of(book, store, settings, master);
+        Judges j = Judges.of(book, store, settings, master, kitStocks);
         return new AlertService(repository, publisher, store, book, j.rules(), j.calculator(), j.lineStopJudge(),
-                j.inspectionJudge(), j.stallJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock);
+                j.inspectionJudge(), j.stallJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock,
+                kitStocks);
     }
 
     /**
@@ -84,7 +94,7 @@ public class AlertService {
     @Transactional
     public synchronized void reload(AlertSettings settings, AlertMasterData master) {
         var previouslyNonMonitored = rules.nonMonitoredEquipIds();
-        Judges j = Judges.of(book, store, settings, master);
+        Judges j = Judges.of(book, store, settings, master, kitStocks);
         this.rules = j.rules();
         this.calculator = j.calculator();
         this.lineStopJudge = j.lineStopJudge();
@@ -107,13 +117,14 @@ public class AlertService {
     private record Judges(BasicAlertRules rules, LineStopMarginCalculator calculator, LineStopRiskJudge lineStopJudge,
                           InspectionIdleJudge inspectionJudge, AgvStallJudge stallJudge) {
 
-        static Judges of(AlertBook book, CurrentStateStore store, AlertSettings settings, AlertMasterData master) {
+        static Judges of(AlertBook book, CurrentStateStore store, AlertSettings settings, AlertMasterData master,
+                         KitStockSource kitStocks) {
             // BF 픽업 담당 AGV의 pickup_eta_s가 먼저, 없거나 무효면 쉬는 AGV 위치 + 거리표 (T3-87)
             EtaSource eta = new BfPickupEtaSource(store, master, book,
                     new AgvPositionEtaSource(store, master, settings, book), BfPickupEtaSource.DEFAULT_STALE_AFTER);
             String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
             return new Judges(new BasicAlertRules(book, master.inverterEquipIds(), master.nonMonitoredEquipIds()),
-                    new LineStopMarginCalculator(store, master, settings, eta),
+                    new LineStopMarginCalculator(store, master, settings, eta, kitStocks),
                     new LineStopRiskJudge(settings, master.bfZone()),
                     inverter == null ? null
                             : new InspectionIdleJudge(settings, InspectionIdleJudge.NextArrivalEstimator.NOT_YET,
@@ -155,7 +166,7 @@ public class AlertService {
             }).orElse(List.of());
             case VEHICLE -> List.of(); // 차량 변화는 1초 판정에서 본다
             case TASK -> List.of();    // FMS task는 아직 경보에 쓰지 않는다 (M9 연결은 다음 작업, decision D-069)
-            case KIT_STOCK -> List.of(); // 키트 결품(KIT_SHORTAGE) 연결은 T3-64 범위 밖
+            case KIT_STOCK -> List.of(); // 키트 결품은 1초 판정의 정지 권고 원인 줄(KIT_SHORTAGE)로 본다 (T3-93)
         };
         changed.forEach(after -> apply(after, null));
     }

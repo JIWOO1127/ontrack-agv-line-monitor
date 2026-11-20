@@ -8,12 +8,15 @@ import com.sfaas3.team3.alert.service.AlertMasterDataReloader;
 import com.sfaas3.team3.alert.service.AlertService;
 import com.sfaas3.team3.alert.service.AlertTrackingListener;
 import com.sfaas3.team3.alert.service.AlertWorker;
+import com.sfaas3.team3.alert.service.KitStockSource;
 import com.sfaas3.team3.common.realtime.RealtimePublisher;
 import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
+import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Set;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -47,13 +50,19 @@ public class AlertConfig {
         return new JdbcAlertRepository(jdbcTemplate, jsonMapper);
     }
 
-    /** Spring이 프록시로 감싸 @Transactional이 동작한다 */
+    /**
+     * Spring이 프록시로 감싸 @Transactional이 동작한다.
+     * 셀 키트 재고(T3-93)는 TrackingService를 ObjectProvider로 판정 때 꺼낸다: 바로 받으면
+     * TrackingService → 리스너(AlertTrackingListener) → AlertService → TrackingService 순환 참조가 된다.
+     */
     @Bean
     AlertService alertService(AlertRepository alertRepository, RealtimePublisher realtimePublisher,
                               CurrentStateStore currentStateStore, AlertSettings alertSettings,
-                              MasterDataAlertProvider provider, Clock trackingClock) {
+                              MasterDataAlertProvider provider, Clock trackingClock,
+                              ObjectProvider<TrackingService> trackingService) {
+        KitStockSource kitStocks = (zone, kit) -> trackingService.getObject().reportedKitStock(zone, kit);
         return AlertService.create(alertRepository, realtimePublisher, currentStateStore, alertSettings,
-                provider.master(), trackingClock);
+                provider.master(), trackingClock, kitStocks);
     }
 
     @Bean

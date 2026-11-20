@@ -13,6 +13,8 @@ public record AlertNote(String code, String message) {
     public static final String CELL_FAULT = "CELL_FAULT";
     public static final String CELL_FULL = "CELL_FULL";
     public static final String BODY_AGV_SHORTAGE = "BODY_AGV_SHORTAGE";
+    /** 셀 키트 결품: 셀에 차가 도착했는데 키트가 없어 시작하지 못함 (T3-93) */
+    public static final String KIT_SHORTAGE = "KIT_SHORTAGE";
     public static final String PRIORITIZE_IDLE_AGV = "PRIORITIZE_IDLE_AGV";
     public static final String USE_S4 = "USE_S4";
     /** 권할 수 있는 조치가 지금은 실행 불가: "S4 대체 투입 불가: S4 작업 중, 남은 40초" 같이 무엇을 왜 못 하는지 (T3-87) */
