@@ -795,6 +795,7 @@ function parseInspection(text) {
 
 const AGV_COUNTS = {
   '작업 중': 'BUSY',
+  '진행 없음': 'STALLED',
   '작업 여부 모름': 'WORK_UNKNOWN',
   '충전 필요': 'LOW_BATTERY',
   '통신 끊김': 'COMM_LOST',
@@ -802,12 +803,30 @@ const AGV_COUNTS = {
   '받은 적 없음': 'NO_DATA',
 }
 
-function parseShortage(text) {
+// 진행 없음 AGV 목록: "AGV-B04(D_WB, 12:34:56부터), AGV-B05(위치 모름, 01:02:03부터)"
+function parseStalledTail(tail) {
+  const items = []
+  for (const piece of tail.split(/(?<=\)), /)) {
+    const m = new RegExp(`^(${ID})\\(([^,()]+), (\\d{2}:\\d{2}:\\d{2})부터\\)$`).exec(piece)
+    if (!m) return null
+    items.push(
+      part('stalledAgv', {
+        agv_id: m[1],
+        node: m[2] === '위치 모름' ? word('positionUnknown') : m[2],
+        time: m[3],
+      }),
+    )
+  }
+  return part('agvStalled', { agvs: { items, join: ', ' } })
+}
+
+// 쉬는 AGV 요약: 쉬는 차체 AGV 없음 | 가장 가까운 쉬는 차체 AGV: ID N초, 뒤에 (개수들)와 · 진행 없음: 목록
+function parseIdleSummary(text) {
   const m = new RegExp(
-    `^(?:(쉬는 차체 AGV 없음)|가장 가까운 쉬는 차체 AGV: (${ID}) (\\d+)초)(?: \\((.+)\\))?$`,
+    `^(?:(쉬는 차체 AGV 없음)|가장 가까운 쉬는 차체 AGV: (${ID}) (\\d+)초)(?: \\(([^()]+)\\))?(?: · 진행 없음: (.+))?$`,
   ).exec(text)
   if (!m) return null
-  const [, none, agv, seconds, others] = m
+  const [, none, agv, seconds, others, stalledTail] = m
   let counts = ''
   if (others) {
     const items = []
@@ -818,9 +837,69 @@ function parseShortage(text) {
     }
     counts = part('agvCounts', { counts: { items, join: ', ' } })
   }
+  const stalled = stalledTail ? parseStalledTail(stalledTail) : ''
+  if (stalled === null) return null
   return none
-    ? { code: 'BODY_AGV_SHORTAGE.NONE', params: { others: counts } }
-    : { code: 'BODY_AGV_SHORTAGE.NEAREST', params: { agv_id: agv, seconds, others: counts } }
+    ? { code: 'BODY_AGV_SHORTAGE.NONE', params: { others: counts, stalled } }
+    : {
+        code: 'BODY_AGV_SHORTAGE.NEAREST',
+        params: { agv_id: agv, seconds, others: counts, stalled },
+      }
+}
+
+// BF 픽업 담당 AGV의 ETA를 못 쓰는 이유 (BfPickupEtaSource.invalidReason)
+const PICKUP_REASONS = {
+  '값 없음': 'NO_VALUE',
+  'AGV 상태 모름': 'NO_STATUS',
+  '통신 끊김': 'COMM_LOST',
+  '진행 없음': 'STALLED',
+}
+
+// "AGV-B02 ETA 확인 필요(이유), AGV-B03 ETA 확인 필요(이유)"
+function parsePickupUnconfirmed(text) {
+  const items = []
+  for (const piece of text.split(', ')) {
+    const m = new RegExp(`^(${ID}) ETA 확인 필요\\((.+)\\)$`).exec(piece)
+    if (!m) return null
+    const stale = /^(\d+)초 전 값$/.exec(m[2])
+    const reason = stale
+      ? part('pickupReason.STALE', { seconds: stale[1] })
+      : PICKUP_REASONS[m[2]] && part(`pickupReason.${PICKUP_REASONS[m[2]]}`)
+    if (!reason) return null
+    items.push(part('pickupUnconfirmed', { agv_id: m[1], reason }))
+  }
+  return { items, join: ', ' }
+}
+
+function parseShortage(text) {
+  const pickup = /^BF 픽업 담당 (.+)$/.exec(text)
+  if (!pickup) return parseIdleSummary(text)
+  const rest = pickup[1]
+  // 담당 AGV 중 쓸 수 있는 ETA가 있음: "AGV-B01 40초" (+ " · 못 쓰는 AGV 목록")
+  const valid = new RegExp(`^(${ID}) (\\d+)초(?: · (.+))?$`).exec(rest)
+  if (valid) {
+    const [, agv, seconds, unconfirmed] = valid
+    const list = unconfirmed ? parsePickupUnconfirmed(unconfirmed) : ''
+    if (list === null) return null
+    return {
+      code: 'BODY_AGV_SHORTAGE.PICKUP',
+      params: {
+        agv_id: agv,
+        seconds,
+        unconfirmed: list && part('pickupUnconfirmedTail', { list }),
+      },
+    }
+  }
+  // 전부 못 씀: "목록 · 쉬는 AGV 요약"
+  const split = rest.indexOf(' · ')
+  if (split < 0) return null
+  const list = parsePickupUnconfirmed(rest.slice(0, split))
+  const idle = parseIdleSummary(rest.slice(split + 3))
+  if (!list || !idle) return null
+  return {
+    code: 'BODY_AGV_SHORTAGE.PICKUP_UNCONFIRMED',
+    params: { list, idle: { key: `alert.note.${idle.code}`, params: idle.params } },
+  }
 }
 
 // 고장 목록(셀(설비 상태, …))은 식별자와 상태 값이라 원문 그대로 끼운다

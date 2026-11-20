@@ -54,6 +54,34 @@ export const NOTES = [
     ['AGV-B03', '88', '2', '1'],
   ],
   ['BODY_AGV_SHORTAGE', '쉬는 차체 AGV 없음', []],
+  // T3-87: 진행 없음 AGV(AgvPositionEtaSource.summary) — 개수와 꼬리 목록
+  [
+    'BODY_AGV_SHORTAGE',
+    '쉬는 차체 AGV 없음 (통신 끊김 1대, 진행 없음 1대) · 진행 없음: AGV-B04(D_WB, 12:34:56부터)',
+    ['AGV-B04', 'D_WB', '12:34:56'],
+  ],
+  [
+    'BODY_AGV_SHORTAGE',
+    '가장 가까운 쉬는 차체 AGV: AGV-B03 88초 (진행 없음 2대) · 진행 없음: AGV-B04(위치 모름, 12:34:56부터), AGV-B05(D_S2, 01:02:03부터)',
+    ['AGV-B03', '88', 'AGV-B04', 'AGV-B05', 'D_S2', '01:02:03'],
+  ],
+  // T3-87: BF 픽업 담당 AGV(BfPickupEtaSource) — 유효 1대, 유효+무효, 전부 무효 + 쉬는 AGV 요약, 무효 이유 5종
+  ['BODY_AGV_SHORTAGE', 'BF 픽업 담당 AGV-B01 40초', ['AGV-B01', '40']],
+  [
+    'BODY_AGV_SHORTAGE',
+    'BF 픽업 담당 AGV-B01 40초 · AGV-B02 ETA 확인 필요(통신 끊김)',
+    ['AGV-B01', '40', 'AGV-B02'],
+  ],
+  [
+    'BODY_AGV_SHORTAGE',
+    'BF 픽업 담당 AGV-B01 ETA 확인 필요(값 없음), AGV-B02 ETA 확인 필요(35초 전 값) · 쉬는 차체 AGV 없음 (통신 끊김 1대)',
+    ['AGV-B01', 'AGV-B02', '35', '1'],
+  ],
+  [
+    'BODY_AGV_SHORTAGE',
+    'BF 픽업 담당 AGV-B01 ETA 확인 필요(AGV 상태 모름), AGV-B02 ETA 확인 필요(진행 없음) · 가장 가까운 쉬는 차체 AGV: AGV-B03 88초',
+    ['AGV-B01', 'AGV-B02', 'AGV-B03', '88'],
+  ],
   [
     'CELL_FAULT',
     'BF 맨 앞 PV5-261116-0004의 목적 셀을 쓸 수 없음: S1(S1-EQ1 FAULT)',
