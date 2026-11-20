@@ -65,6 +65,9 @@ export const NOTES = [
     ['PV5-261116-0004', 'S2', '41', 'S4(S4-EQ1 COMM_LOST)'],
   ],
   ['KIT_SHORTAGE', 'S2 셀 키트 결품', ['S2']],
-  ['PRIORITIZE_IDLE_AGV', '유휴 차체 AGV를 BF에 우선 배정', []],
+  ['PRIORITIZE_IDLE_AGV', '유휴 차체 AGV를 BF에 우선 배정', []], // 서버는 더 안 보내지만 예전 경보 이력에 남아 있다(#127)
   ['USE_S4', 'S4(유연 셀) 대체 투입', ['S4']],
+  // T3-87(#122): 권할 조치를 지금 실행할 수 없는 이유. S4 두 가지만 화면에 오른다(AGV 우선 배정 안내는 mapAlert 가 거른다). 고장 목록은 식별자·상태라 원문 그대로
+  ['ACTION_UNAVAILABLE', 'S4 대체 투입 불가: S4 작업 중, 남은 40초', ['S4', '40']],
+  ['ACTION_UNAVAILABLE', 'S4 대체 투입 불가: S4 고장(S4-EQ2 FAULT)', ['S4', 'S4-EQ2 FAULT']],
 ]

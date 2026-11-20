@@ -26,10 +26,11 @@ import {
 import { buildFactory } from './buildFactory'
 import { createAgvView, updateAgvView, disposeAgvView } from './agvMesh'
 import { stalledByAgv } from '../control/summary'
-import { agvIssueMap, issueRing } from '../control/agvIssues'
+import { agvIssueMap, issueFocusKey, issueRing } from '../control/agvIssues'
 import { createOverlays } from './overlays'
 import { createBodies } from './bodies'
 import { createZoneStatus } from './zoneStatus'
+import { mountBfCard, openBfAlert } from './bfCard'
 import { createKitStacks } from './kitStacks'
 import { cellKitRows } from '@/domain/kitStock'
 import { disposeObject, setClass, setText } from './sceneUtil'
@@ -60,6 +61,8 @@ let renderer, labelRenderer, scene, camera, controls, ro, raf
 let S = createSceneLayout(null)
 let staticRoot = null // 공장 + 상태 + 차체 + 겹침 표시 (기준정보가 바뀌면 다시 만든다)
 let overlays, bodies, zoneStatus
+let unmountBfCard = null // BF 위험 카드(T3-81)
+let agvIssuesNow = {} // 가장 최근 AGV 이상(agvIssueMap). AGV 이름표를 눌렀을 때 서랍에서 보여 줄 카드를 고른다
 const views = new Map() // agvId → AGV 3D 객체
 let agvRoot
 let hitMeshes = []
@@ -300,6 +303,8 @@ function clearAgvViews() {
 }
 
 function disposeStatic() {
+  unmountBfCard?.()
+  unmountBfCard = null
   overlays?.dispose()
   bodies?.dispose()
   zoneStatus?.dispose()
@@ -337,10 +342,18 @@ function buildStatic(layout) {
   staticRoot.add(factory)
   scene.add(staticRoot)
   bodies = createBodies(staticRoot)
-  zoneStatus = createZoneStatus(staticRoot, S, factory.userData.zoneMats, (zoneId) =>
-    store.select('zone', zoneId),
+  // BF 이름표는 비워 두고 그 자리에 BF 위험 카드를 올린다(서랍을 닫아도 BF 위에 늘 떠 있음, T3-81)
+  zoneStatus = createZoneStatus(
+    staticRoot,
+    S,
+    factory.userData.zoneMats,
+    // BF 카드(이름표)를 누르면 버퍼 정보 카드가 아니라 오른쪽 경보 서랍에서 그 경보를 연다
+    (zoneId) => (zoneStatus?.hosts[zoneId] ? openBfAlert(store) : store.select('zone', zoneId)),
+    { hostBuffer: true },
   )
-  overlays = createOverlays(staticRoot, S)
+  if (zoneStatus.hosts.BF) unmountBfCard = mountBfCard(zoneStatus.hosts.BF, store)
+  // 경보 위치 이름표를 누르면 오른쪽 경보 서랍에서 그 경보를 보여 준다
+  overlays = createOverlays(staticRoot, S, (id) => store.focusAlert(id))
   kitStacks = createKitStacks(staticRoot, S, (zoneId) => store.select('zone', zoneId))
   kitDirty = true
   computeFitPoints()
@@ -367,12 +380,18 @@ function syncAgvs(now) {
   const sel = store.selected
   const stalled = stalledByAgv(store.alerts) // T3-76: 진행 없음 → 이름표 'N분째'
   const issues = agvIssueMap(store.alerts, store.agvs, store.tasks) // T3-76: 심각도 → 고리·이름표 색
+  agvIssuesNow = issues
   const wall = Date.now()
   for (const agv of Object.values(store.agvs)) {
     if (!agv?.agvId) continue
     let v = views.get(agv.agvId)
     if (!v) {
-      v = createAgvView({ ...agv, kind: agvKind(agv) }, (id) => store.select('agv', id))
+      v = createAgvView({ ...agv, kind: agvKind(agv) }, (id) => {
+        store.select('agv', id)
+        // 이상이 있는 AGV 이름표(위험·주의 글자)면 서랍도 열어 그 이상 카드를 보여 준다 (AGV 선택은 그대로)
+        const issue = agvIssuesNow[id]
+        if (issue) store.focusAlert(issueFocusKey(issue))
+      })
       views.set(agv.agvId, v)
       agvRoot.add(v.group)
       changed = true
@@ -841,7 +860,12 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid currentColor;
   border-radius: 2px;
-  pointer-events: none;
+  pointer-events: auto; /* 누르면 경보 서랍에서 그 경보를 보여 준다 */
+  cursor: pointer;
+  user-select: none;
+}
+.fs-alarm:hover {
+  text-decoration: underline;
 }
 .fs-alarm.is-critical {
   color: var(--critical);
@@ -883,6 +907,17 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border-color: var(--unknown);
   border-style: dashed;
+}
+
+/* BF 위험 카드를 올리는 자리 (T3-81). 모양은 BfRiskSummary 가 그린다. 다른 이름표 위에 보이도록 위로 올린다 */
+.fs-bf-host {
+  pointer-events: auto;
+  user-select: none;
+  z-index: 5;
+}
+.fs-bf-host.is-selected > .bf {
+  outline: 3px solid var(--text);
+  outline-offset: 1px;
 }
 
 /* 구역 상태 태그 (항상 보임). 정상은 무채색, 정지·결품·막힘 주황, 고장 빨강, 모름 회색 */

@@ -274,6 +274,7 @@ export const VI_MESSAGES = {
   'Equipment running': 'Thiết bị đang chạy',
   Error: 'Lỗi',
   Errors: 'Lỗi',
+  'Estimated time until BF blocks intake': 'Thời gian dự kiến đến khi BF chặn nhập xe',
   'Estimated time until BF clears': 'Thời gian dự kiến đến khi BF trống',
   'Estimated time until BF is full': 'Thời gian dự kiến đến khi BF đầy',
   Event: 'Sự kiện',
@@ -584,8 +585,8 @@ export const VI_MESSAGES = {
   'This plan has already been released': 'Kế hoạch này đã được phát hành',
   Time: 'Thời gian',
   'Time margin': 'Thời gian dư',
-  'Time until BF is full − time until BF clears':
-    'Thời gian đến khi BF đầy − thời gian đến khi BF trống',
+  'Time until BF blocks intake − time until BF clears':
+    'Thời gian đến khi BF chặn nhập xe − thời gian đến khi BF trống',
   'To pickup': 'Đến điểm nhận',
   "Today's alerts": 'Cảnh báo hôm nay',
   "Today's output": 'Sản lượng hôm nay',
@@ -707,4 +708,49 @@ export const VI_MESSAGES = {
   Signals: 'Tín hiệu',
   Users: 'Người dùng',
   WAV: 'WAV',
+  'No progress': 'Không có tiến triển',
+  'Margin has recovered and the alert was cleared.':
+    'Thời gian dự phòng đã phục hồi và cảnh báo đã được giải trừ.',
+  'Since when': 'Từ khi nào',
+  'Reason unknown · check on site in this order':
+    'Chưa rõ lý do · kiểm tra tại hiện trường theo thứ tự',
+  'Needs check': 'Cần kiểm tra',
+  'Nobody has acknowledged yet': 'Chưa ai xác nhận',
+  'Obstacle or person ahead': 'Chướng ngại vật hoặc người phía trước',
+  'Check the AGV load status and the body for the task':
+    'Kiểm tra tình trạng hàng của AGV và thân xe của tác vụ',
+  'Check whether an idle AGV exists': 'Kiểm tra có AGV rảnh không',
+  'AGV no progress': 'AGV không tiến triển',
+  'AGV critical (red floor ring, spreads if unacknowledged)':
+    'AGV nghiêm trọng (vòng đỏ dưới sàn, lan rộng nếu chưa xác nhận)',
+  'On-site check': 'Kiểm tra tại hiện trường',
+  'Check surrounding obstacles': 'Kiểm tra chướng ngại vật xung quanh',
+  'Call the FMS owner': 'Gọi người phụ trách FMS',
+  'Communication lost · critical': 'Mất kết nối · nghiêm trọng',
+  'Acknowledge again': 'Xác nhận lại',
+  'Shortage · stopped · equipment blocked': 'Thiếu hàng · dừng · thiết bị bị chặn',
+  // T3-81 BF 위험 요약
+  'BF stop risk summary': 'Tóm tắt nguy cơ dừng tại BF',
+  'Acknowledged · risk continues': 'Đã xác nhận · nguy cơ vẫn tiếp diễn',
+  'Acknowledgement (ACK) means the risk was noticed. It does not mean the risk is resolved.':
+    'Xác nhận (ACK) chỉ có nghĩa là đã nhận biết nguy cơ, không có nghĩa là nguy cơ đã được giải quyết.',
+  Resolved: 'Đã giải quyết',
+  'Admin check needed': 'Cần quản trị viên kiểm tra',
+  'Cannot be judged from current data': 'Không thể đánh giá từ dữ liệu hiện tại',
+  'Cannot calculate': 'Không thể tính toán',
+  'Needs check · previous judgment kept': 'Cần kiểm tra · giữ phán định trước đó',
+  'No executable automatic assignment action — check body AGV dispatch, charging and communication status':
+    'Không có thao tác phân công tự động khả thi — kiểm tra điều phối, sạc và trạng thái liên lạc của AGV thân xe',
+  Response: 'Xử lý',
+  'Pickup AGV': 'AGV phụ trách lấy hàng',
+  'No basis · check needed': 'Chưa có căn cứ · cần kiểm tra',
+  'Candidate; may differ from the actual assignment':
+    'Chỉ là ứng viên, có thể khác với phân công thực tế',
+  // T3-81 메인 라인 정지 위험 · 대응 필요
+  'Main line stop risk': 'Nguy cơ dừng dây chuyền chính',
+  'Stop risk · action required': 'Nguy cơ dừng · cần xử lý',
+  'Stop risk. Check the cause first and take the response you can carry out now.':
+    'Có nguy cơ dừng. Hãy kiểm tra nguyên nhân trước và thực hiện biện pháp có thể làm ngay.',
+  'If there is a real safety problem, follow the on-site procedure. The operator HMI decides whether to stop equipment, and OnTrack does not stop equipment directly.':
+    'Nếu có sự cố an toàn thực sự, hãy làm theo quy trình tại hiện trường. HMI vận hành quyết định có dừng thiết bị hay không; OnTrack không trực tiếp dừng thiết bị.',
 }

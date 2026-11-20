@@ -316,11 +316,29 @@ const labels = {
   'BF 점유': ['BF occupancy', 'BF占有数', 'BF占用'],
   택트: ['Takt', 'タクト', '节拍'],
   '다음 차 도착': ['Next vehicle arrival', '次の車両の到着', '下一辆车到达'],
-  'BF 만차 예상': ['Estimated time until BF is full', 'BF満車予測', 'BF满载预计'],
+  'BF 꽉 참 예상': ['Estimated time until BF is full', 'BF満車予測', 'BF满载预计'],
+  '입고 차단 예상': ['Estimated time until BF blocks intake', 'BF入庫停止予測', 'BF入库受阻预计'],
   'BF 비움 예상': ['Estimated time until BF clears', 'BF解消予測', 'BF清空预计'],
   '· AGV 도착': ['· AGV arrival', '・AGV到着', '· AGV到达'],
   '· 셀 비움': ['· Cell clears', '・セル解放', '· 工位清空'],
   '남은 여유': ['Time margin', '残り余裕時間', '剩余裕量'],
+  여유시간: ['Time margin', '余裕時間', '裕量时间'],
+  '관리자 확인 필요': ['Admin check needed', '管理者の確認が必要', '需管理员确认'],
+  '확인 필요 · 직전 판정 유지': [
+    'Needs check · previous judgment kept',
+    '要確認 · 直前の判定を維持',
+    '需确认 · 维持上一次判定',
+  ],
+  '현재 자료로 판단할 수 없음': [
+    'Cannot be judged from current data',
+    '現在のデータでは判断できません',
+    '当前数据无法判断',
+  ],
+  '실행 가능한 자동 배정 조치 없음 — 차체 AGV 배차·충전·통신 상태 확인': [
+    'No executable automatic assignment action — check body AGV dispatch, charging and communication status',
+    '実行可能な自動割当措置なし — 車体AGVの配車・充電・通信状態を確認',
+    '无可执行的自动分配措施 — 请确认车身AGV的派车、充电和通信状态',
+  ],
   '비움 불가': ['Cannot clear', '解消不可', '无法清空'],
   'BF를 비울 AGV·셀이 없음': [
     'No AGV or cell available to clear BF',
@@ -332,10 +350,10 @@ const labels = {
     'リスクなし。ライン上に車両がなくBFは満車になりません。',
     '无风险。产线无车，BF不会满载。',
   ],
-  'BF 만차 예상 − BF 비움 예상': [
-    'Time until BF is full − time until BF clears',
-    'BF満車予測 − BF解消予測',
-    'BF满载预计 − BF清空预计',
+  '입고 차단 예상 − BF 비움 예상': [
+    'Time until BF blocks intake − time until BF clears',
+    'BF入庫停止予測 − BF解消予測',
+    'BF入库受阻预计 − BF清空预计',
   ],
   '계산 근거': ['Calculation details', '計算根拠', '计算依据'],
   '원인 후보': ['Possible causes', '原因候補', '可能原因'],
@@ -570,17 +588,74 @@ const labels = {
   '외관 결함': ['Appearance defect', '外観不良', '外观缺陷'],
   '육안 불량': ['Visual inspection defect', '目視検査不良', '目视检查不良'],
   장애물: ['Obstacle', '障害物', '障碍物'],
+  // T3-81: 메인 라인 '정지 권고' 대신 '정지 위험 · 대응 필요'. 정지 여부는 작업자 HMI에서 판단한다
+  '메인 라인 정지 위험': ['Main line stop risk', 'メインライン停止リスク', '主线停线风险'],
+  '정지 위험 · 대응 필요': [
+    'Stop risk · action required',
+    '停止リスク・要対応',
+    '停线风险 · 需处置',
+  ],
+  '정지 위험입니다. 원인을 확인하고 지금 할 수 있는 대응을 먼저 하세요.': [
+    'Stop risk. Check the cause first and take the response you can carry out now.',
+    '停止リスクがあります。まず原因を確認し、今できる対応を行ってください。',
+    '存在停线风险。请先确认原因，并采取当前可执行的应对措施。',
+  ],
+  '실제 안전 이상이면 현장 절차를 따르세요. 설비 정지 여부는 작업자 HMI에서 판단하며, OnTrack은 설비를 직접 멈추지 않습니다.':
+    [
+      'If there is a real safety problem, follow the on-site procedure. The operator HMI decides whether to stop equipment, and OnTrack does not stop equipment directly.',
+      '実際に安全上の異常がある場合は、現場の手順に従ってください。設備を停止するかどうかは作業者用HMIで判断し、OnTrackが設備を直接停止することはありません。',
+      '如确有安全异常，请遵循现场流程。是否停止设备由操作员HMI判断，OnTrack不会直接停止设备。',
+    ],
+  '이유를 모름 · 현장에서 순서대로 확인': [
+    'Reason unknown · check on site in this order',
+    '理由不明 · 現場で順番に確認',
+    '原因不明 · 请按顺序现场确认',
+  ],
+  '현장 확인': ['On-site check', '現場確認', '现场确认'],
+  '주변 장애물 확인': ['Check surrounding obstacles', '周辺の障害物を確認', '确认周围障碍物'],
+  'FMS 담당 호출': ['Call the FMS owner', 'FMS担当者を呼ぶ', '呼叫FMS负责人'],
+  '통신 끊김 · 위험': ['Communication lost · critical', '通信切断 · 重大', '通信中断 · 严重'],
   '이 브라우저에서 3D를 그릴 수 없습니다 (WebGL을 켜 주세요)': [
     '3D is unavailable. Enable WebGL in this browser.',
     '3D表示を利用できません。このブラウザーでWebGLを有効にしてください。',
     '无法显示3D。请在此浏览器中启用WebGL。',
   ],
+  // T3-81 BF 위험 요약
+  'BF 정지 위험 요약': ['BF stop risk summary', 'BF停止リスクの要約', 'BF停线风险摘要'],
+  '확인함 · 위험 지속': [
+    'Acknowledged · risk continues',
+    '確認済み・リスク継続',
+    '已确认 · 风险持续',
+  ],
+  '확인(ACK)은 위험을 알아봤다는 표시이며, 해소된 것은 아닙니다.': [
+    'Acknowledgement (ACK) means the risk was noticed. It does not mean the risk is resolved.',
+    '確認（ACK）はリスクを認識したという表示であり、解消を意味しません。',
+    '确认（ACK）表示已注意到风险，并不代表风险已解除。',
+  ],
+  해소: ['Resolved', '解消', '已解除'],
+  '위험 없음': ['No risk', 'リスクなし', '无风险'],
+  '계산 불가': ['Cannot calculate', '計算不可', '无法计算'],
+  대응: ['Response', '対応', '应对'],
+  '픽업 담당 AGV': ['Pickup AGV', '集荷担当AGV', '取货负责AGV'],
+  '근거 없음 · 확인 필요': ['No basis · check needed', '根拠なし・要確認', '无依据 · 需确认'],
+  '후보이며 실제 배정과 다를 수 있음': [
+    'Candidate; may differ from the actual assignment',
+    '候補であり、実際の割り当てと異なる場合があります',
+    '为候选，可能与实际分配不同',
+  ],
 }
+
+// 열린 위험·주의인데 조치가 비었을 때의 안내. '대응 불필요·정상'으로 읽히거나 'FMS 가 배정 중'이라는 뜻으로 읽히면 안 된다
+export const NO_ACTION_NOTICE =
+  '실행 가능한 자동 배정 조치 없음 — 차체 AGV 배차·충전·통신 상태 확인'
 
 export function uiText(text) {
   const translation = Object.hasOwn(labels, text) ? labels[text] : null
   return translation ? t(text, ...translation) : text
 }
+
+// '확인 필요'는 uiText 에서 경보 확인 줄의 'Acknowledgment required'(ACK 필요)다. 판단할 자료가 모자란다는 뜻(BF 띠의 판단 불가)은 따로 번역한다
+export const needsCheckText = () => t('확인 필요', 'Needs check', '要確認', '需要核实')
 
 export function localizeAlertTitle(title, fallback) {
   if (language.value === 'ko') return title || fallback
@@ -776,6 +851,7 @@ function parseKitShortage(text) {
   return cell ? { code: 'KIT_SHORTAGE', params: { cell_id: cell } } : null
 }
 
+// 서버는 더 안 보내지만(#127) 예전 경보 이력에 남아 있다. 번역 키·파서는 지우지 않는다
 const parsePrioritize = (text) =>
   text === '유휴 차체 AGV를 BF에 우선 배정' ? { code: 'PRIORITIZE_IDLE_AGV', params: {} } : null
 
@@ -784,8 +860,20 @@ function parseUseS4(text) {
   return cell ? { code: 'USE_S4', params: { cell_id: cell } } : null
 }
 
+// T3-87: 권할 조치를 지금 실행할 수 없는 이유 중 S4 두 가지(#122). 'AGV 우선 배정 불가'는 mapAlert 가 거른다. 고장 목록은 식별자와 상태라 원문 그대로 끼운다
+function parseActionUnavailable(text) {
+  const busy = new RegExp(`^(${ID}) 대체 투입 불가: (${ID}) 작업 중, 남은 ([0-9]+)초$`).exec(text)
+  if (busy)
+    return { code: 'ACTION_UNAVAILABLE.CELL_BUSY', params: { cell_id: busy[2], seconds: busy[3] } }
+  const fault = new RegExp(`^(${ID}) 대체 투입 불가: (${ID}) 고장[(](.+)[)]$`).exec(text)
+  return fault
+    ? { code: 'ACTION_UNAVAILABLE.CELL_FAULT', params: { cell_id: fault[2], faults: fault[3] } }
+    : null
+}
+
 // 서버 원인·조치 코드 → 문구 모양. 코드가 없거나 모르는 코드면 모든 모양을 차례로 맞춰 본다.
 const NOTE_PARSERS = {
+  ACTION_UNAVAILABLE: parseActionUnavailable,
   COMM_LOST: parseSignal,
   AGV_LAST_NODE: parsePosition,
   AGV_TRANSFER: parseTask,

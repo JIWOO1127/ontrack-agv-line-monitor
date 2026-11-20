@@ -6,7 +6,7 @@ import { localizeAlertNotes, uiText } from './displayText'
 // T3-76: 맨 위 "AGV" 칸 = AGV 이상(agvIssues: 통신 끊김·진행 없음 경보 + AGV 오류 + 작업 막힘), 위험 → 주의 → 알림.
 //        진행 없음이 정지 권고의 원인이면 권고 카드 안 '원인' 줄로만 보이고 AGV 칸에 따로 안 띄운다.
 //        같은 종류(이유)가 3개 이상이면 묶고 누르면 펼친다. 기록만 단계(RECORD)는 목록에서 뺀다.
-import { computed, reactive } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useControlLocale } from '@/domain/controlLocale'
 import { ALERT_KIND_LABEL, ALERT_STATE_LABEL, LEVEL_LABEL, hms, label } from './format'
 import {
@@ -14,14 +14,16 @@ import {
   alertTier,
   groupAlerts,
   isAcked,
+  levelTone,
   needsAck,
   sortAlerts,
   stalledCauseOf,
   stalledInfo,
+  worstLevel,
 } from './summary'
 import LineStopRiskCard from './LineStopRiskCard.vue'
 import InspectionIdleCard from './InspectionIdleCard.vue'
-import { agvIssues, groupIssues } from './agvIssues'
+import { agvIssues, groupIssues, issueFocusKey, shownLevel } from './agvIssues'
 import AgvIssueCard from './AgvIssueCard.vue'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
@@ -33,6 +35,8 @@ const props = defineProps({
   ackErrors: { type: Object, default: () => ({}) }, // 확인 실패 { 경보 id: 글자 } (T3-81, 그 카드에 보인다)
   agvs: { type: Object, default: () => ({}) }, // AGV 이상(오류·마지막 노드·적재)
   tasks: { type: Object, default: () => ({}) }, // AGV 이상(작업 막힘 BLOCKED·block_cause)
+  // 경보 보기 신호 { seq, id } (3D BF 카드를 누르면 스토어가 올린다): seq 가 바뀔 때마다 그 경보 카드로 가서 잠깐 강조한다
+  focus: { type: Object, default: () => ({ seq: 0, id: null }) },
 })
 const emit = defineEmits(['ack', 'select-vehicle', 'locate'])
 const { language } = useControlLocale()
@@ -68,7 +72,41 @@ const others = computed(() =>
 )
 const rows = computed(() => groupAlerts(others.value))
 const open = reactive({}) // 묶음 펼침 { kind: true }
-const unack = computed(() => sorted.value.filter(needsAck).length)
+
+// ---- 경보 보기 신호: 묶음이 접혀 있으면 펼치고, 카드로 스크롤하고, 잠깐 강조한다 ----
+const FOCUS_MS = 1600
+const scrollEl = ref(null)
+const focusedId = ref(null)
+let focusTimer = null
+watch(
+  () => props.focus?.seq,
+  async (seq) => {
+    const id = props.focus?.id
+    if (!seq || id == null) return // id 가 없으면 서랍만 열린 상태
+    const key = String(id)
+    for (const row of rows.value)
+      if (row.items?.some((a) => String(a.id) === key)) open[row.kind] = true
+    for (const row of issueRows.value)
+      if (row.items?.some((i) => issueFocusKey(i) === key)) open[row.key] = true
+    await nextTick()
+    const el = scrollEl.value?.querySelector(`[data-alert-id="${CSS.escape(key)}"]`)
+    if (!el) return // 목록에 없는 경보
+    el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }) // (jsdom 시험 환경에는 없다)
+    focusedId.value = key
+    clearTimeout(focusTimer)
+    focusTimer = setTimeout(() => {
+      focusedId.value = null
+    }, FOCUS_MS)
+  },
+)
+const isFocused = (id) => focusedId.value != null && focusedId.value === String(id)
+onBeforeUnmount(() => clearTimeout(focusTimer))
+const unackList = computed(() => sorted.value.filter(needsAck))
+const unack = computed(() => unackList.value.length)
+// 미확인 숫자는 가장 심각한 미확인 경보의 색(위험 빨강·주의 주황)을 따른다
+const unackTone = computed(() =>
+  levelTone(worstLevel(unackList.value, (a) => shownLevel(a, issues.value))),
+)
 const isBusy = (id) => props.busyIds.includes(id)
 const stageOf = (a) => {
   if (a.state === 'CLEARED') return 'cleared'
@@ -81,12 +119,12 @@ const stageOf = (a) => {
 <template>
   <div class="ov-head">
     <span class="ov-title">{{ uiText('권고 · 경보') }}</span>
-    <span v-if="unack" class="is-critical unack"
+    <span v-if="unack" class="unack" :class="unackTone" data-test="unack"
       >{{ uiText('미확인') }} <span class="mono">{{ unack }}</span></span
     >
   </div>
 
-  <div class="ov-scroll">
+  <div ref="scrollEl" class="ov-scroll">
     <div class="ov-sec-title">
       <span
         >AGV <span class="mono">{{ issues.length }}</span></span
@@ -114,6 +152,8 @@ const stageOf = (a) => {
       <AgvIssueCard
         v-for="i in row.items ? (open[row.key] ? row.items : []) : [row.issue]"
         :key="i.key"
+        :data-alert-id="issueFocusKey(i)"
+        :class="{ 'is-focused': isFocused(issueFocusKey(i)) }"
         :issue="i"
         :can-ack="canAck"
         :busy="!!i.alert && isBusy(i.alert.id)"
@@ -135,6 +175,10 @@ const stageOf = (a) => {
     <template v-for="a in recs" :key="a.id">
       <LineStopRiskCard
         v-if="a.kind === 'LINE_STOP_RISK'"
+        :data-alert-id="a.id"
+        :class="{
+          'is-focused': isFocused(a.id) || (causeOf[a.id] || []).some((s) => isFocused(s.alert.id)),
+        }"
         :alert="a"
         :can-ack="canAck"
         :busy="isBusy(a.id)"
@@ -147,6 +191,8 @@ const stageOf = (a) => {
       />
       <InspectionIdleCard
         v-else
+        :data-alert-id="a.id"
+        :class="{ 'is-focused': isFocused(a.id) }"
         :alert="a"
         :can-ack="canAck"
         :busy="isBusy(a.id)"
@@ -185,7 +231,8 @@ const stageOf = (a) => {
       >
         <article
           class="rc"
-          :class="[`st-${stageOf(a)}`, { 'is-acked': isAcked(a) }]"
+          :class="[`st-${stageOf(a)}`, { 'is-acked': isAcked(a), 'is-focused': isFocused(a.id) }]"
+          :data-alert-id="a.id"
           data-test="alert-row"
         >
           <header class="rc-head">

@@ -16,6 +16,21 @@ export function toList(src) {
 }
 
 // 확인 버튼을 보일 경보: 아직 아무도 확인하지 않았다 (해제됐어도 확인 기록은 남긴다)
+// 심각도 → 색 기준(전 화면 공통): 위험(CRITICAL) 빨강, 주의(WARNING) 주황, 알림(INFO)·그 밖은 무채색.
+// 목록에서 가장 심각한 단계와 그 글자 색 클래스. 개수만 보이는 곳(서랍 손잡이·머리)이 가장 심각한 것의 색을 따른다
+// levelOf: 화면이 실제로 보이는 단계를 따로 정할 때(기본은 서버가 준 alert.level)
+export function worstLevel(alerts, levelOf = (a) => a?.level) {
+  let worst = null
+  for (const a of alerts || []) {
+    const level = levelOf(a)
+    if (level === 'CRITICAL') return 'CRITICAL'
+    if (level === 'WARNING') worst = 'WARNING'
+  }
+  return worst
+}
+export const levelTone = (level) =>
+  level === 'CRITICAL' ? 'is-critical' : level === 'WARNING' ? 'is-warning' : ''
+
 export function needsAck(alert) {
   return !!alert && alert.state !== 'ACKED' && !alert.ackedBy && alert.ackedAt == null
 }
@@ -61,6 +76,7 @@ export function bannerItems(alerts) {
     .filter((a) => a.state === 'OPEN' && alertTier(a) === 'DECIDE')
     .map((a) => ({
       id: a.id,
+      kind: a.kind,
       kindLabel: ALERT_KIND_LABEL[a.kind] || '경보',
       title: a.title || ALERT_KIND_LABEL[a.kind] || a.kind,
       target: a.targetLabel || a.target || '', // 묶은 경보는 막힌 구간 이름(targetLabel)을 보인다
@@ -69,18 +85,25 @@ export function bannerItems(alerts) {
 }
 
 // 권고 카드의 단계 표시. stage: 'warning' | 'critical' | 'cleared' | 'stop' | 'restart' | 'info'
+// 권고 카드의 단계. stage·text 는 글자(정지 권고·재가동 권고·살펴보는 중·정지 위험·주의…), tone·cls 는 색이다.
+// 색은 서버 경보 단계(level)를 따른다: 위험 빨강 · 주의 주황 · 그 밖 무채색 — 3D 표시·배너·서랍 손잡이와 같은 기준.
+// (검사 라인 권고는 서버가 level 을 주의로 고정해 보내므로, advice 로 색을 따로 정하면 3D와 서랍 색이 어긋난다)
 export function recommendationStage(alert) {
   if (!alert) return null
-  if (alert.state === 'CLEARED') return { stage: 'cleared', text: '해제', cls: '' }
+  if (alert.state === 'CLEARED') return { stage: 'cleared', text: '해제', cls: '', tone: 'cleared' }
+  const tone =
+    alert.level === 'CRITICAL' ? 'critical' : alert.level === 'WARNING' ? 'warning' : 'info'
+  const cls = levelTone(alert.level)
   if (alert.kind === 'INSPECTION_IDLE') {
-    if (alert.advice === 'RESTART')
-      return { stage: 'restart', text: '재가동 권고', cls: 'is-warning' }
-    if (alert.advice === 'STOP') return { stage: 'stop', text: '정지 권고', cls: 'is-critical' }
-    return { stage: 'info', text: '살펴보는 중', cls: '' }
+    if (alert.advice === 'RESTART') return { stage: 'restart', text: '재가동 권고', cls, tone }
+    if (alert.advice === 'STOP') return { stage: 'stop', text: '정지 권고', cls, tone }
+    return { stage: 'info', text: '살펴보는 중', cls, tone }
   }
-  if (alert.level === 'CRITICAL') return { stage: 'critical', text: '위험', cls: 'is-critical' } // 메인 라인: '정지 권고' 대신 단계만 (11/19)
-  if (alert.level === 'WARNING') return { stage: 'warning', text: '주의', cls: 'is-warning' }
-  return { stage: 'info', text: '알림', cls: '' }
+  // 메인 라인: '정지 권고' 대신 '정지 위험 · 대응 필요' (T3-81). 정지 여부는 작업자 HMI에서 판단한다
+  if (alert.level === 'CRITICAL')
+    return { stage: 'critical', text: '정지 위험 · 대응 필요', cls, tone }
+  if (alert.level === 'WARNING') return { stage: 'warning', text: '주의', cls, tone }
+  return { stage: 'info', text: '알림', cls, tone }
 }
 
 // 차량의 지금 단계: 끝나지 않은 첫 단계 중 들어온(진입·시작) 것, 없으면 마지막으로 끝난 단계

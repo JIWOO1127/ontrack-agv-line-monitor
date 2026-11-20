@@ -14,7 +14,9 @@ import {
   reworkCount,
   sortAlerts,
   toList,
+  levelTone,
   wipVehicles,
+  worstLevel,
   zoneJobs,
 } from '../summary'
 import { hms, mss, pct, ngText, stateClass } from '../format'
@@ -79,8 +81,8 @@ describe('경보 정렬·배너', () => {
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({
       id: 'b',
-      kindLabel: '메인 라인 정지',
-      title: '정지 권고',
+      kindLabel: '메인 라인 정지 위험', // T3-81: '정지 권고' 대신 위험·대응 필요
+      title: '정지 권고', // 서버가 준 제목은 그대로 통과시킨다
     })
   })
   it('묶은 메인 라인 막힘: 대상은 구역 id가 아니라 막힌 구간 이름으로 보인다', () => {
@@ -116,14 +118,42 @@ describe('경보 정렬·배너', () => {
   })
 })
 
+describe('worstLevel · levelTone (심각도 → 색 기준: 위험 빨강, 주의 주황, 알림 무채색)', () => {
+  const at = (level) => ({ level })
+  it('목록에서 가장 심각한 단계를 고른다', () => {
+    expect(worstLevel([at('INFO'), at('WARNING'), at('CRITICAL')])).toBe('CRITICAL')
+    expect(worstLevel([at('INFO'), at('WARNING')])).toBe('WARNING')
+    expect(worstLevel([at('INFO')])).toBeNull()
+  })
+  it('비었거나 모르는 값이면 null', () => {
+    expect(worstLevel([])).toBeNull()
+    expect(worstLevel(null)).toBeNull()
+    expect(worstLevel([at('이상한값'), null])).toBeNull()
+  })
+  it('보이는 단계를 따로 정하면(levelOf) 그 단계로 고른다', () => {
+    const rows = [
+      { level: 'WARNING', shown: 'CRITICAL' },
+      { level: 'INFO', shown: 'WARNING' },
+    ]
+    expect(worstLevel(rows)).toBe('WARNING')
+    expect(worstLevel(rows, (a) => a.shown)).toBe('CRITICAL')
+  })
+  it('단계 → 글자 색 클래스', () => {
+    expect(levelTone('CRITICAL')).toBe('is-critical')
+    expect(levelTone('WARNING')).toBe('is-warning')
+    expect(levelTone('INFO')).toBe('')
+    expect(levelTone(null)).toBe('')
+  })
+})
+
 describe('recommendationStage', () => {
-  it('LINE_STOP_RISK: 주의 · 위험 · 해제 (11/19 정지 권고라고 하지 않음)', () => {
+  it('LINE_STOP_RISK: 주의 · 정지 위험 · 대응 필요 · 해제 (정지 권고라고 하지 않음)', () => {
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'WARNING', state: 'OPEN' }).stage,
     ).toBe('warning')
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'CRITICAL', state: 'OPEN' }).text,
-    ).toBe('위험')
+    ).toBe('정지 위험 · 대응 필요')
     expect(
       recommendationStage({ kind: 'LINE_STOP_RISK', level: 'CRITICAL', state: 'CLEARED' }).stage,
     ).toBe('cleared')
@@ -139,6 +169,25 @@ describe('recommendationStage', () => {
       recommendationStage({ kind: 'INSPECTION_IDLE', advice: null, state: 'OPEN' }).stage,
     ).toBe('info')
     expect(recommendationStage(null)).toBeNull()
+  })
+  // 색은 서버 경보 단계(level)를 따른다 — 3D 표시·배너·손잡이와 같은 기준. 정지·재가동·살펴보는 중은 글자로만 구분한다
+  it('INSPECTION_IDLE: 색(tone·cls)은 advice가 아니라 level을 따른다', () => {
+    const at = (level, advice, state = 'OPEN') =>
+      recommendationStage({ kind: 'INSPECTION_IDLE', level, advice, state })
+    for (const advice of ['STOP', 'RESTART', null]) {
+      expect(at('WARNING', advice)).toMatchObject({ tone: 'warning', cls: 'is-warning' })
+      expect(at('CRITICAL', advice)).toMatchObject({ tone: 'critical', cls: 'is-critical' })
+      expect(at('INFO', advice)).toMatchObject({ tone: 'info', cls: '' })
+    }
+    expect(at('WARNING', 'STOP').text).toBe('정지 권고') // 글자는 advice
+    expect(at('WARNING', 'STOP', 'CLEARED')).toMatchObject({ stage: 'cleared', tone: 'cleared' })
+  })
+  it('LINE_STOP_RISK: tone 은 단계와 같다', () => {
+    const t = (level, state = 'OPEN') =>
+      recommendationStage({ kind: 'LINE_STOP_RISK', level, state }).tone
+    expect(t('WARNING')).toBe('warning')
+    expect(t('CRITICAL')).toBe('critical')
+    expect(t('CRITICAL', 'CLEARED')).toBe('cleared')
   })
 })
 

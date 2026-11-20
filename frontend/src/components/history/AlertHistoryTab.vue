@@ -88,6 +88,8 @@ function marginText(a) {
   if (a.marginState === 'CANNOT_CLEAR')
     return t('BF를 비울 수 없음', 'Cannot clear BF', 'BFを空にできません', '无法清空BF')
   if (a.marginState === 'NO_RISK') return t('찰 일 없음', 'No risk', 'リスクなし', '无风险')
+  if (a.marginState === 'UNKNOWN')
+    return t('관리자 확인 필요', 'Admin check needed', '管理者の確認が必要', '需管理员确认')
   return '—'
 }
 function toggle(id) {

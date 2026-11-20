@@ -141,6 +141,10 @@ describe('LineStopRiskCard 원인 줄', () => {
     const w = mount(LineStopRiskCard, { props: { alert: lsr(), stalled: [cause], canAck: true } })
     const line = w.get('[data-test="stalled-cause"]')
     expect(line.text()).toContain('AGV-B04 진행 없음 · D_Q1 · 3분째')
+    // 진행 없음 AGV 는 위험(빨강)이다. 배너·3D 이름표와 같은 색으로, 권고 카드가 주의(주황)여도 원인 칸은 빨강
+    expect(line.classes()).toContain('st-critical')
+    expect(line.get('b.is-critical').text()).toBe('3분째')
+    expect(line.find('.is-warning').exists()).toBe(false)
     expect(w.text()).toContain('S2 셀 만차')
     expect(w.text().match(/AGV-B04/g)).toHaveLength(1)
   })

@@ -359,8 +359,10 @@ function mainLinePoint(S) {
 }
 
 // 열린 경보(WARNING·CRITICAL) → 바닥 표시 [{ key, x, y, level, rows: [title] }]. 대상이 구역·설비·노드인 것만
+// 경보 위치 표시. focusId = 이름표를 눌렀을 때 서랍에서 보여 줄 경보(그 자리의 가장 심각한 것, 같으면 먼저 온 것)
 export function alertMarks(S, alerts) {
   const byPoint = new Map()
+  const focusRank = new Map() // key → focusId 경보의 단계 순위
   for (const a of Object.values(alerts || {})) {
     if (!a || a.state === 'CLEARED' || !(a.level in LEVEL_RANK) || !a.target) continue
     const isMain = a.id === MAIN_BLOCKED_ID
@@ -371,8 +373,12 @@ export function alertMarks(S, alerts) {
         : zonesOfEquipment(S.layout, a.target)[0] || null
     const p = key && (isMain ? mainLinePoint(S) : pointOf(S, key))
     if (!p) continue
-    const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [] }
+    const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [], focusId: null }
     if (LEVEL_RANK[a.level] < LEVEL_RANK[m.level]) m.level = a.level
+    if (m.focusId == null || LEVEL_RANK[a.level] < focusRank.get(key)) {
+      m.focusId = a.id == null ? null : String(a.id)
+      focusRank.set(key, LEVEL_RANK[a.level])
+    }
     m.rows.push(markText(a))
     byPoint.set(key, m)
   }

@@ -16,6 +16,7 @@ vi.mock('@/api/plant', () => ({ fetchVehicle: (...a) => h.fetchVehicle(...a) }))
 
 import ControlOverlay from '../ControlOverlay.vue'
 import AlertBanner from '../AlertBanner.vue'
+import AlertPanel from '../AlertPanel.vue'
 import VehicleCard from '../../cards/VehicleCard.vue'
 
 const REC = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
@@ -41,6 +42,7 @@ function makePlant(alerts = {}) {
       T2: { taskId: 'T2', status: 'PLANNED', agvId: null },
     },
     alerts,
+    alertFocus: { seq: 0, id: null },
     selected: null,
     select: vi.fn((kind, id) => {
       s.selected = { kind, id: String(id) }
@@ -79,13 +81,109 @@ beforeEach(() => {
 })
 
 describe('ControlOverlay', () => {
-  it('미확인 CRITICAL이 있으면 배너, [자세히]는 오른쪽 서랍을 연다', async () => {
+  // 11/20: 메인 라인 정지 위험은 3D 지도의 BF 카드(BfRiskSummary)가 보인다. 배너와 겹쳐 쌓이지 않게 배너에서는 뺀다
+  it('메인 라인 정지 위험(CRITICAL)은 배너에 올리지 않고, 위쪽 BF 띠도 만들지 않는다', async () => {
+    h.plant = makePlant({ R1: crit })
+    h.plant.layout = {}
+    const w = mount(ControlOverlay)
+    await flushPromises()
+    expect(w.findComponent(AlertBanner).exists()).toBe(false)
+    expect(w.find('[data-test="bf-risk"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  // 3D BF 카드를 누르면 스토어 신호(alertFocus)가 오고, 오른쪽 경보 서랍이 열려 그 경보를 보여 준다
+  it('경보 보기 신호(alertFocus)가 오면 오른쪽 서랍이 열리고 경보 패널이 그 경보를 받는다', async () => {
     h.plant = makePlant({ R1: crit })
     const w = mount(ControlOverlay)
     await flushPromises()
+    expect(w.get('.drawer--right').classes()).not.toContain('is-open')
+    h.plant.alertFocus = { seq: 1, id: 'R1' }
+    await flushPromises()
+    expect(w.get('.drawer--right').classes()).toContain('is-open')
+    expect(w.findComponent(AlertPanel).props('focus')).toEqual({ seq: 1, id: 'R1' })
+    // 서랍을 닫았다가 같은 경보를 다시 누르면 또 열린다(번호가 올라간다)
+    await w.get('.drawer--right .ov-handle, .drawer--right button[aria-expanded]').trigger('click')
+    h.plant.alertFocus = { seq: 2, id: 'R1' }
+    await flushPromises()
+    expect(w.get('.drawer--right').classes()).toContain('is-open')
+    w.unmount()
+  })
+
+  // 심각도 → 색 기준(위험 빨강·주의 주황·알림 무채색)을 손잡이 숫자에도 같게 쓴다
+  describe('서랍 손잡이 숫자 색', () => {
+    const tone = (w, id) => w.get(`[data-test="${id}"]`).classes()
+    const warn = { ...crit, id: 'R2', level: 'WARNING' }
+
+    it('권고 N: 위험 권고가 있으면 빨강, 주의만 있으면 주황, 없으면 색 없음', async () => {
+      for (const [alerts, want] of [
+        [{ R1: crit }, 'is-critical'],
+        [{ R2: warn }, 'is-warning'],
+        [{ R1: crit, R2: warn }, 'is-critical'],
+      ]) {
+        h.plant = makePlant(alerts)
+        const w = mount(ControlOverlay)
+        await flushPromises()
+        expect(tone(w, 'handle-recs')).toContain(want)
+        w.unmount()
+      }
+      h.plant = makePlant({})
+      const w = mount(ControlOverlay)
+      await flushPromises()
+      expect(tone(w, 'handle-recs')).not.toContain('is-warning')
+      expect(tone(w, 'handle-recs')).not.toContain('is-critical')
+      w.unmount()
+    })
+
+    it('미확인 N: 위험이 하나라도 있으면 빨강, 주의뿐이면 주황', async () => {
+      for (const [alerts, want] of [
+        [{ R1: crit }, 'is-critical'],
+        [{ R2: warn }, 'is-warning'],
+        [{ R1: crit, R2: warn }, 'is-critical'],
+      ]) {
+        h.plant = makePlant(alerts)
+        const w = mount(ControlOverlay)
+        await flushPromises()
+        expect(tone(w, 'handle-unack')).toContain(want)
+        w.unmount()
+      }
+    })
+
+    it('서버 단계는 주의여도 화면이 위험으로 보이는 AGV 진행 없음이면 빨강', async () => {
+      const stall = {
+        id: 'S1',
+        kind: 'AGV_STALLED',
+        level: 'WARNING',
+        state: 'OPEN',
+        target: 'AGV-B01',
+        targetKind: 'AGV',
+        title: '진행 없음',
+        causes: [],
+        suggestions: [],
+      }
+      h.plant = makePlant({ S1: stall })
+      const w = mount(ControlOverlay)
+      await flushPromises()
+      expect(tone(w, 'handle-unack')).toContain('is-critical')
+      w.unmount()
+    })
+
+    it('확인한 위험은 미확인에서 빠지고, 남은 주의 색을 따른다', async () => {
+      h.plant = makePlant({ R1: { ...crit, state: 'ACKED' }, R2: warn })
+      const w = mount(ControlOverlay)
+      await flushPromises()
+      expect(tone(w, 'handle-unack')).toContain('is-warning')
+      w.unmount()
+    })
+  })
+
+  it('라인 막힘(LINE_BLOCKED) 미확인은 배너로 뜬다, [자세히]는 오른쪽 서랍을 연다', async () => {
+    h.plant = makePlant({
+      B1: { id: 'B1', kind: 'LINE_BLOCKED', level: 'CRITICAL', state: 'OPEN', title: 'M5 막힘' },
+    })
+    const w = mount(ControlOverlay)
+    await flushPromises()
     expect(w.findComponent(AlertBanner).exists()).toBe(true)
-    const right = w.get('.drawer--right')
-    expect(right.classes()).not.toContain('is-open') // 기본 닫힘
     await w.get('.banner button').trigger('click')
     expect(w.get('.drawer--right').classes()).toContain('is-open')
     w.unmount()
@@ -108,8 +206,11 @@ describe('ControlOverlay', () => {
     w.unmount()
   })
 
-  it('AGV 위험이 메인 라인 정지보다 항상 앞, [자세히]도 AGV 기준', async () => {
-    h.plant = makePlant({ R1: crit })
+  it('AGV 위험이 라인 막힘보다 항상 앞, [자세히]도 AGV 기준 (메인 라인 정지 위험은 배너에 없다)', async () => {
+    h.plant = makePlant({
+      R1: crit,
+      B1: { id: 'B1', kind: 'LINE_BLOCKED', level: 'CRITICAL', state: 'OPEN', title: 'M5 막힘' },
+    })
     h.plant.agvs['AGV-B01'].errors = [{ code: 'actionError', text: '' }]
     const w = mount(ControlOverlay)
     await flushPromises()
@@ -118,7 +219,7 @@ describe('ControlOverlay', () => {
         .findComponent(AlertBanner)
         .props('items')
         .map((i) => i.kindLabel),
-    ).toEqual(['AGV 위험', '메인 라인 정지'])
+    ).toEqual(['AGV 위험', '라인 막힘'])
     await w.get('.banner button').trigger('click')
     expect(h.plant.select).toHaveBeenCalledWith('agv', 'AGV-B01')
     w.unmount()

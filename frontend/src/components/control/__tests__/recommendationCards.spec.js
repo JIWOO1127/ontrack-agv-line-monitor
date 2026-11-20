@@ -16,7 +16,7 @@ const risk = (o = {}) => ({
   updatedAt: 2,
   marginSec: 95,
   causes: ['차체 AGV 부족', 'S2 셀 고장'],
-  suggestions: ['유휴 AGV 우선 배정', 'S4 대체 투입'],
+  suggestions: ['S4 대체 투입', '현장 확인'],
   advice: null,
   ackedBy: null,
   ackedAt: null,
@@ -59,19 +59,28 @@ describe('LineStopRiskCard', () => {
     expect(w.text()).not.toContain('조치 제안')
   })
 
-  // 11/19: 메인 라인은 정지를 권하지 않는다 → '위험' 단계 + 원인을 처리하라는 안내
-  it('위험(CRITICAL): 음수 여유는 빨강, 원인 처리 안내(정지하라는 말 없음)와 확인 필요', () => {
+  // 11/19: 메인 라인은 정지를 권하지 않는다. T3-81: '정지 위험 · 대응 필요' 단계 + 대응 안내,
+  // 정지 여부는 작업자 HMI에서 판단(안전 비상정지 절차는 그대로)
+  it('위험(CRITICAL): 음수 여유는 빨강, 정지 위험·대응 안내(정지하라는 말 없음)와 확인 필요', () => {
     const w = mount(LineStopRiskCard, {
       props: { alert: risk({ level: 'CRITICAL', marginSec: -12 }), canAck: true },
     })
     expect(w.attributes('data-stage')).toBe('critical')
-    expect(w.text()).toContain('위험')
-    expect(w.attributes('aria-label')).toBe('메인 라인 정지')
+    expect(w.get('.stage').text()).toBe('정지 위험 · 대응 필요')
+    expect(w.attributes('aria-label')).toBe('메인 라인 정지 위험')
     expect(w.text()).not.toContain('권고')
     expect(w.get('[data-test="margin"]').text()).toBe('−0:12')
     expect(w.get('[data-test="margin"]').classes()).toContain('is-critical')
-    expect(w.get('[data-test="guide"]').text()).toContain('메인 라인이 멈추지 않게')
-    expect(w.get('[data-test="guide"]').text()).not.toContain('정지하세요')
+    const guide = w.get('[data-test="guide"]').text()
+    // 대응 안내가 먼저, 실제 안전 이상은 별개 문장 (승재님 11/20): 기본 행동이 '정지'로 읽히지 않게
+    expect(guide).toContain('원인을 확인하고 지금 할 수 있는 대응을 먼저 하세요')
+    expect(guide).not.toContain('작업자 HMI')
+    expect(guide).not.toContain('정지하세요')
+    const safety = w.get('[data-test="guide-safety"]').text()
+    expect(safety).toContain('실제 안전 이상이면 현장 절차를 따르세요')
+    expect(safety).toContain('설비 정지 여부는 작업자 HMI에서 판단하며')
+    expect(safety).toContain('OnTrack은 설비를 직접 멈추지 않습니다')
+    expect(safety).not.toContain('정지하세요')
     expect(w.text()).toContain('확인 필요')
   })
 
@@ -97,6 +106,43 @@ describe('LineStopRiskCard', () => {
         .find('[data-test="calc"]')
         .exists(),
     ).toBe(false)
+  })
+
+  // T3-87: t_full_s 는 BF 가 차는 시점이 아니라 다음 차체를 못 받는 '입고 차단' 시점이다 (BF 1/2, 다음 52초, 택트 124초 → 꽉 참 52초, 입고 차단 176초)
+  it('계산 근거: t_full_s 는 입고 차단 예상, t_bf_full_s 가 있으면 BF 꽉 참 예상을 따로 보인다', () => {
+    const calc = {
+      bfOccupied: 1,
+      bfCapacity: 2,
+      taktS: 124,
+      tNextS: 52,
+      tFullS: 176,
+      tBfFullS: 52,
+      tClearS: 88,
+      etaAgvS: 88,
+      etaCellS: 0,
+    }
+    const w = mount(LineStopRiskCard, { props: { alert: risk({ marginSec: 88, calc }) } })
+    const rows = Object.fromEntries(
+      w
+        .get('[data-test="calc"]')
+        .findAll('dt')
+        .map((dt) => [dt.text(), dt.element.nextElementSibling.textContent]),
+    )
+    expect(rows['입고 차단 예상']).toBe('2:56')
+    expect(rows['BF 꽉 참 예상']).toBe('0:52')
+    expect(w.text()).not.toContain('만차')
+    expect(w.text()).toContain('입고 차단 예상 − BF 비움 예상')
+    // 값이 없는 예전 서버: 꽉 참 줄은 만들지 않고 입고 차단 줄만 보인다
+    const old = mount(LineStopRiskCard, {
+      props: { alert: risk({ marginSec: 88, calc: { ...calc, tBfFullS: undefined } }) },
+    })
+    expect(old.text()).toContain('입고 차단 예상')
+    expect(old.text()).not.toContain('BF 꽉 참 예상')
+    // 차가 더 안 오면 서버가 null(∞)을 보낸다
+    const never = mount(LineStopRiskCard, {
+      props: { alert: risk({ marginSec: 88, calc: { ...calc, tBfFullS: null } }) },
+    })
+    expect(never.get('[data-test="calc"]').text()).toContain('BF 꽉 참 예상∞')
   })
 
   it('여유 null(무한대로 계산됨): 비움 불가, 단계 색', () => {
@@ -195,6 +241,47 @@ describe('LineStopRiskCard', () => {
   })
 })
 
+describe('LineStopRiskCard 판단 불가(UNKNOWN, #128)', () => {
+  const calc = { bfOccupied: 1, bfCapacity: 2, taktS: 124, tNextS: 52, tFullS: 176, tClearS: null }
+  const unk = (level, o = {}) =>
+    mount(LineStopRiskCard, {
+      props: { alert: risk({ level, marginSec: null, marginState: 'UNKNOWN', calc, ...o }) },
+    })
+  it('"비움 불가"가 아니라 "관리자 확인 필요"(처음부터 UNKNOWN = 주의)', () => {
+    const w = unk('WARNING')
+    const m = w.get('[data-test="margin"]')
+    expect(m.text()).toBe('관리자 확인 필요')
+    expect(m.text()).not.toContain('비움 불가')
+    expect(m.classes()).not.toContain('is-critical')
+    expect(w.text()).not.toContain('BF를 비울 AGV·셀이 없음')
+  })
+  it('위험이던 경보는 위험 색을 유지하고 "확인 필요 · 직전 판정 유지"', () => {
+    const m = unk('CRITICAL').get('[data-test="margin"]')
+    expect(m.text()).toBe('확인 필요 · 직전 판정 유지')
+    expect(m.classes()).toContain('is-critical')
+  })
+  it('UNKNOWN 중 확인(ACK)을 눌러도 상태는 그대로 보인다', () => {
+    const m = unk('CRITICAL', { state: 'ACKED', ackedBy: '관제 요원', ackedAt: 3 }).get(
+      '[data-test="margin"]',
+    )
+    expect(m.text()).toBe('확인 필요 · 직전 판정 유지')
+  })
+})
+
+describe('LineStopRiskCard 빈 조치 안내', () => {
+  const NOTICE = '실행 가능한 자동 배정 조치 없음 — 차체 AGV 배차·충전·통신 상태 확인'
+  const noAction = (o) =>
+    mount(LineStopRiskCard, { props: { alert: risk(o) } }).find('[data-test="no-action"]')
+  it('열린 위험·주의인데 조치가 없으면 안내를 보인다 (대응 불필요로 읽히지 않게)', () => {
+    for (const level of ['WARNING', 'CRITICAL'])
+      expect(noAction({ level, suggestions: [] }).text()).toContain(NOTICE)
+  })
+  it('조치가 있거나 해소된 권고에는 안내가 없다', () => {
+    expect(noAction({}).exists()).toBe(false)
+    expect(noAction({ state: 'CLEARED', suggestions: [] }).exists()).toBe(false)
+  })
+})
+
 describe('InspectionIdleCard', () => {
   it('정지 권고(STOP): 다음 차 도착·셀·차·Q-CV1 상태와 정지 안내', () => {
     const w = mount(InspectionIdleCard, { props: { alert: idle(), canAck: true } })
@@ -215,6 +302,29 @@ describe('InspectionIdleCard', () => {
     expect(w.text()).toContain('재가동 권고')
     expect(w.get('[data-test="qcv"]').classes()).toContain('is-warning')
     expect(w.get('[data-test="guide"]').text()).toContain('다시 가동')
+  })
+
+  // 색은 서버 경보 단계(level)를 따른다(3D·배너·손잡이와 같은 기준). 정지·재가동·살펴보는 중은 글자로만 구분
+  it('색은 advice가 아니라 level: 정지·재가동 권고 모두 주의(주황), 위험이면 빨강', () => {
+    for (const advice of ['STOP', 'RESTART']) {
+      const warn = mount(InspectionIdleCard, { props: { alert: idle({ advice }) } })
+      expect(warn.classes()).toContain('st-warning')
+      expect(warn.get('.ov-tag.stage').classes()).toContain('is-warning')
+      expect(warn.get('[data-test="guide"]').classes()).toContain('is-warn')
+      const crit = mount(InspectionIdleCard, {
+        props: { alert: idle({ advice, level: 'CRITICAL' }) },
+      })
+      expect(crit.classes()).toContain('st-critical')
+      expect(crit.get('.ov-tag.stage').classes()).toContain('is-critical')
+      expect(crit.get('[data-test="guide"]').classes()).toContain('is-crit')
+    }
+  })
+
+  it('advice가 없는 서버 응답(살펴보는 중)도 level 색을 받는다', () => {
+    const w = mount(InspectionIdleCard, { props: { alert: idle({ advice: null }) } })
+    expect(w.text()).toContain('살펴보는 중')
+    expect(w.classes()).toContain('st-warning')
+    expect(w.get('.ov-tag.stage').classes()).toContain('is-warning')
   })
 
   it('셀 없는 차(BF에서 옴)와 들어올 차 없음', () => {

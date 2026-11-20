@@ -4,7 +4,9 @@
 // - 구역 3D 색: 정상 흰색, DOWN 빨강, STOP·STARVED·BLOCKED 주황, UNKNOWN 회색 (buildFactory의 구역별 재질을 바꿈)
 //   라인 막힘 경보(LINE_BLOCKED)가 열린 구역은 빨강 (T3-81, 색은 zoneStates의 tone을 그대로 따른다)
 // - 선택 구역 테두리(진한 선), 선택 설비(셀의 ①·②) 테두리
-// createZoneStatus(root, S, zoneMats, onSelect) → { update(states, selected), dispose() }
+// createZoneStatus(root, S, zoneMats, onSelect, { hostBuffer }) → { update(states, selected), dispose(), hosts }
+//   hostBuffer=true(T3-81): 버퍼 구역(BF)의 이름표를 비워 두고 hosts[zoneId] 요소로 내준다. 그 안에 BF 위험 카드(bfCard.js)를 올린다.
+//   이름표를 누르면 구역을 고르고, 선택이면 is-selected 클래스가 붙는다(기본 이름표와 같다). 끄면 hosts 는 비어 있다
 
 import * as THREE from 'three'
 import { COLORS, STATE_LABEL, toneColor } from './colors'
@@ -43,13 +45,14 @@ function frameGeometry(tw, x0, y0, x1, y1, w, y = 0.06) {
   return geo
 }
 
-export function createZoneStatus(root, S, zoneMats, onSelect) {
+export function createZoneStatus(root, S, zoneMats, onSelect, options = {}) {
   const group = new THREE.Group()
   group.name = 'zone-status'
   root.add(group)
 
   // ---------- 1) 상태 태그 ----------
   const lineY = S.runs[0]?.cy ?? 0
+  const hosts = {} // hostBuffer 일 때 카드를 올릴 이름표 요소 (zoneId → 요소)
   // 출고(검사 흐름 끝 입출 구역)는 태그 없음
   const tagZones = S.PRODUCTION_ZONES.filter(
     (id) =>
@@ -60,9 +63,30 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
     const units = S.unitsOfZone(zoneId).filter((u) => u.signal === 'STATUS')
     // 메인 라인 위 구역은 구역 북쪽 가장자리 위로, 그 밖은 가운데보다 조금 남쪽에서 아래로 늘어뜨린다
     const south = e.y + e.d / 2 > lineY + 1
-    const { obj, el } = makeLabel('fs-st', 0.5, south ? 0 : 1)
+    const isBuffer = e.zoneType === '버퍼'
+    const host = isBuffer && !!options.hostBuffer
+    // BF 카드는 기준점에서 오른쪽으로 비껴 선다(0.3): 위쪽 M5 이름표와 겹치지 않게
+    const { obj, el } = makeLabel(host ? 'fs-bf-host' : 'fs-st', host ? 0.3 : 0.5, south ? 0 : 1)
     const c = S.toWorld(e.x + e.w / 2, south ? e.y + e.d / 2 + 1.5 : e.y + 1.2)
     obj.position.set(c.x, south ? e.h + 0.5 : e.h + 0.6, c.z)
+    if (host) {
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        onSelect(zoneId)
+      })
+      group.add(obj)
+      hosts[zoneId] = el
+      return {
+        zoneId,
+        units: [],
+        isBuffer,
+        host: true,
+        el,
+        stateEl: null,
+        dotEls: [],
+        infoEl: null,
+      }
+    }
     const head = document.createElement('div')
     head.className = 'fs-st-head'
     const idEl = document.createElement('span')
@@ -77,7 +101,6 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
     el.appendChild(head)
     let dotEls = []
     let infoEl = null
-    const isBuffer = e.zoneType === '버퍼'
     if (units.length || isBuffer) {
       const row = document.createElement('div')
       row.className = 'fs-st-row'
@@ -110,6 +133,11 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
           ? S.layout?.unitById?.[selected.id]?.zoneId
           : null
     for (const t of tags) {
+      if (t.host) {
+        // 카드가 내용을 그린다. 선택 표시만 클래스로 (className 을 덮어쓰지 않는다)
+        t.el.classList.toggle('is-selected', selZone === t.zoneId)
+        continue
+      }
       const z = states.get(t.zoneId)
       const state = z?.state || null
       // 메인 라인(IN·M1~M5)이 막히면 구역마다 "막힘"을 찍지 않고 첫 막힌 구역에만 "메인 라인 막힘"
@@ -213,5 +241,5 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
     selMat.dispose()
   }
 
-  return { update, dispose }
+  return { update, dispose, hosts }
 }

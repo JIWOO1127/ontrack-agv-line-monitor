@@ -14,12 +14,10 @@
   width: 3px;
   background: var(--line-strong);
 }
-.rc.st-critical::before,
-.rc.st-stop::before {
+.rc.st-critical::before {
   background: var(--critical);
 }
-.rc.st-warning::before,
-.rc.st-restart::before {
+.rc.st-warning::before {
   background: var(--warning);
 }
 .rc.st-cleared {
@@ -114,4 +112,19 @@
 .rc-calc dd {
   margin: 0;
   text-align: right;
+}
+
+/* 3D BF 카드에서 넘어온 경보 카드: 잠깐 윤곽선으로 알린다 (T3-81) */
+.rc.is-focused {
+  outline: 3px solid var(--text);
+  outline-offset: -3px;
+}
+
+/* 심각도별 카드 바탕 (전 화면 공통 기준: 위험 빨강 · 주의 주황 · 알림 무채색). 배너·3D BF 카드와 같은 규칙이다.
+   색만으로 구분하지 않게 카드마다 '위험'·'주의' 글자도 같이 둔다. 확인함(is-acked)은 바탕을 평소로 낮추고 띠 색만 남긴다 */
+.rc.st-critical:not(.is-acked) {
+  background: var(--critical-bg);
+}
+.rc.st-warning:not(.is-acked) {
+  background: var(--warning-bg);
 }

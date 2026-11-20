@@ -27,6 +27,9 @@ export const DEFAULT_CONFIG = {
   stallAfterMs: 20000, // 멈춘 뒤 이만큼 지나면 AGV_STALLED 경보 (서버 판정 시간 흉내)
   stallHoldMs: 110000, // 멈춰 있는 시간
   stallFirstMs: null, // 첫 진행 없음까지 (null = stallEveryMs / 3). 장면 바로가기 ?scene=stall 은 0
+  // BF 정지 위험 요약(T3-81) 확인용 고정 장면: warning | critical | acked | cleared | unknown | unknown-held | cannot-clear.
+  // 켜면 무작위 LINE_STOP_RISK 대신 그 상태의 경보 하나를 계속 둔다 (장면 바로가기 ?scene=bf-…)
+  bfRiskScene: null,
   // 멈출 때마다 돌아가며 쓰는 이유 (T3-76 AGV 이상 심각도). 백엔드가 이미 주는 값만 흉내 낸다:
   //   NONE 이유 없음 → AGV_STALLED 경보(위험·이유 모름), ACTION_ERROR AGV errors actionError(위험),
   //   CANCELLED_LOADED task BLOCKED·ORDER_CANCELLED_LOADED(위험), AGV_LOST task BLOCKED·AGV_LOST(주의),
@@ -1037,7 +1040,102 @@ export function createGenerator(sheets, opts = {}) {
     return c ? [c, ...(base || [])] : [...(base || [])]
   }
 
+  // BF 정지 위험 요약 확인용 고정 장면 (T3-81). 값 모양은 화면이 쓰는 경보와 같다(marginSec·marginState·calc).
+  // 여유 = tFullS − tClearS. 무한대는 null + marginState(CANNOT_CLEAR 위험 / NO_RISK 안전).
+  const BF_SCENES = {
+    warning: {
+      level: 'WARNING',
+      marginSec: 80,
+      marginState: 'NUMBER',
+      occupied: 1,
+      calc: { tNextS: 60, tFullS: 140, tBfFullS: 60, tClearS: 60, etaAgvS: 45, etaCellS: 0 },
+    },
+    critical: {
+      level: 'CRITICAL',
+      marginSec: -20,
+      marginState: 'NUMBER',
+      occupied: 'full',
+      calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: 60, etaAgvS: 60, etaCellS: 0 },
+    },
+    acked: {
+      level: 'CRITICAL',
+      state: 'ACKED',
+      marginSec: -20,
+      marginState: 'NUMBER',
+      occupied: 'full',
+      calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: 60, etaAgvS: 60, etaCellS: 0 },
+    },
+    cleared: {
+      level: 'WARNING',
+      state: 'CLEARED',
+      marginSec: 160,
+      marginState: 'NUMBER',
+      occupied: 1,
+      calc: { tNextS: 60, tFullS: 220, tBfFullS: 60, tClearS: 60, etaAgvS: 45, etaCellS: 0 },
+    },
+    // 서버가 계산 근거(calc)도 여유도 안 준 경우: 화면은 임의 숫자 없이 '확인 필요'
+    // 판단 불가(#128 서버 모양): margin_state UNKNOWN, margin_s null. 처음부터면 WARNING, 위험이던 것은 CRITICAL 유지(직전 판정 유지)
+    unknown: { level: 'WARNING', marginSec: null, marginState: 'UNKNOWN', occupied: 1, calc: null },
+    'unknown-held': {
+      level: 'CRITICAL',
+      marginSec: null,
+      marginState: 'UNKNOWN',
+      occupied: 'full',
+      calc: null,
+    },
+    'cannot-clear': {
+      level: 'CRITICAL',
+      marginSec: null,
+      marginState: 'CANNOT_CLEAR',
+      occupied: 'full',
+      calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: null, etaAgvS: null, etaCellS: 0 },
+    },
+  }
+  function stepBfRiskScene() {
+    const sc = BF_SCENES[cfg.bfRiskScene]
+    if (!sc) return
+    const s = scen.LINE_STOP_RISK
+    if (!s.alert) {
+      const noCalc = sc.calc == null
+      const unknown = sc.marginState === 'UNKNOWN'
+      const a = openAlert({
+        kind: 'LINE_STOP_RISK',
+        level: sc.level,
+        title: '메인 라인 정지 위험',
+        target: 'BF',
+        marginSec: sc.marginSec,
+        marginState: sc.marginState,
+        calc: noCalc
+          ? null
+          : {
+              bfOccupied: sc.occupied === 'full' ? bfCapacity : sc.occupied,
+              bfCapacity,
+              taktS: 124,
+              ...sc.calc,
+            },
+        causes: unknown
+          ? ['AGV-B01 통신 끊김']
+          : sc.marginState === 'CANNOT_CLEAR'
+            ? ['쉬는 차체 AGV 없음']
+            : ['차체 AGV 부족 (AGV-B02 충전 중)', 'S2 셀 만차'],
+        suggestions: unknown
+          ? []
+          : sc.marginState === 'CANNOT_CLEAR'
+            ? ['충전 중인 차체 AGV 복귀 확인']
+            : ['S4 대체 투입'],
+      })
+      s.alert = a
+      if (sc.state === 'ACKED')
+        updateAlert(a, { state: 'ACKED', ackedBy: '관제 요원 0001', ackedAt: now })
+      if (sc.state === 'CLEARED') clearAlert(a)
+      return
+    }
+    // 해제된 경보는 60초 뒤 목록에서 지워지니, 장면이 계속 보이게 주기적으로 갱신한다
+    if (sc.state === 'CLEARED' && now - s.alert.updatedAt > 30000) updateAlert(s.alert, {})
+  }
+
   function stepLineStopRisk() {
+    if (cfg.bfRiskScene) return stepBfRiskScene()
     const s = scen.LINE_STOP_RISK
     if (!s.alert) {
       if (now < s.nextAt) return
@@ -1055,11 +1153,11 @@ export function createGenerator(sheets, opts = {}) {
       s.alert = openAlert({
         kind: 'LINE_STOP_RISK',
         level: 'WARNING',
-        title: '메인 라인 정지',
+        title: '메인 라인 정지 위험',
         target: 'BF',
         marginSec: s.margin,
         causes: lsrCauses(s.base),
-        suggestions: ['유휴 차체 AGV 우선 배정', 'S4 대체 투입'],
+        suggestions: ['S4 대체 투입'],
       })
       return
     }
@@ -1086,7 +1184,7 @@ export function createGenerator(sheets, opts = {}) {
       {
         marginSec: s.margin,
         level,
-        title: '메인 라인 정지',
+        title: '메인 라인 정지 위험',
         causes: lsrCauses(s.base),
       },
       { reopen: level === 'CRITICAL' && a.level !== 'CRITICAL' },

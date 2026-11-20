@@ -476,4 +476,110 @@ describe('장면 바로가기 ?scene=stall', () => {
     expect(a).toBeTruthy()
     expect(a.item.target).toMatch(/^AGV-B/)
   })
+
+  // T3-81 BF 정지 위험 요약 장면
+  describe('BF 위험 장면 (?scene=bf-…)', () => {
+    const BF_SCENES = [
+      'bf-warning',
+      'bf-critical',
+      'bf-acked',
+      'bf-cleared',
+      'bf-unknown',
+      'bf-unknown-held',
+      'bf-cannot-clear',
+    ]
+    // 장면을 켜고 ms만큼 돌려 LINE_STOP_RISK 경보 메시지만 모은다
+    const risks = (scene, ms = 3000) => {
+      const gen = createGenerator(sheets, {
+        now: T0,
+        random: seededRandom(5),
+        config: { warmupMs: 0, ...fakeSceneConfig(`?scene=${scene}`, null) },
+      })
+      gen.tick(T0)
+      return run(gen, T0, T0 + ms, 500)
+        .filter((m) => m.kind === 'alert' && m.item.kind === 'LINE_STOP_RISK')
+        .map((m) => m.item)
+    }
+
+    it('장면 이름마다 설정이 있고 다른 이상 흉내는 꺼진다', () => {
+      for (const name of BF_SCENES) {
+        const cfg = fakeSceneConfig(`?scene=${name}`, null)
+        expect(cfg.bfRiskScene).toBe(name.replace('bf-', ''))
+        expect(cfg.stallEveryMs).toBe(0)
+        expect(cfg.commLossEveryMs).toBe(0)
+      }
+    })
+
+    it('장면을 안 켜면 기본 설정에는 BF 장면이 없다', () => {
+      expect(fakeSceneConfig('', null)).toEqual({})
+      expect(fakeSceneConfig('?scene=stall', null).bfRiskScene).toBeUndefined()
+    })
+
+    it('주의: 여유 80초, 점유 1/2, 원인·대응이 있다', () => {
+      const a = risks('bf-warning').at(-1)
+      expect(a).toMatchObject({
+        level: 'WARNING',
+        state: 'OPEN',
+        marginSec: 80,
+        marginState: 'NUMBER',
+        target: 'BF',
+      })
+      expect(a.calc).toMatchObject({ bfOccupied: 1, tFullS: 140, tClearS: 60 })
+      expect(a.calc.tFullS - a.calc.tClearS).toBe(a.marginSec)
+      // 빈 칸 1개, 다음 차 60초 → BF 가 꽉 차는 시점 60초 (T3-87: t_full_s 는 입고 차단 시점이라 따로 둔다)
+      expect(a.calc.tBfFullS).toBe(60)
+      expect(a.causes.length).toBeGreaterThan(0)
+      expect(a.suggestions.length).toBeGreaterThan(0)
+    })
+
+    it('위험: 여유 음수, BF 만차', () => {
+      const a = risks('bf-critical').at(-1)
+      expect(a).toMatchObject({ level: 'CRITICAL', state: 'OPEN', marginSec: -20 })
+      expect(a.calc.bfOccupied).toBe(a.calc.bfCapacity)
+      expect(a.calc.tFullS - a.calc.tClearS).toBe(a.marginSec)
+      expect(a.calc.tBfFullS).toBe(0) // 이미 꽉 참
+    })
+
+    it('확인함: 위험 단계는 그대로이고 상태만 ACKED, 누가 언제 확인했는지 있다', () => {
+      const a = risks('bf-acked').at(-1)
+      expect(a).toMatchObject({ level: 'CRITICAL', state: 'ACKED', marginSec: -20 })
+      expect(a.ackedBy).toBeTruthy()
+      expect(a.ackedAt).toBeGreaterThan(0)
+      expect(a.clearedAt).toBeNull()
+    })
+
+    it('해소: 상태 CLEARED, 60초가 지나도 목록에서 지워지지 않게 갱신된다', () => {
+      const a = risks('bf-cleared', 3000).at(-1)
+      expect(a).toMatchObject({ state: 'CLEARED' })
+      expect(a.clearedAt).toBeGreaterThan(0)
+      const later = risks('bf-cleared', 100000).at(-1)
+      expect(later.state).toBe('CLEARED')
+      expect(later.updatedAt).toBeGreaterThan(T0 + 60000)
+    })
+
+    // 서버(#128) 모양: margin_state UNKNOWN + margin_s null, 단계는 그대로(처음부터 UNKNOWN 이면 WARNING, 위험이던 것은 CRITICAL 유지)
+    it('판단 불가: 여유 null, 상태 UNKNOWN, 처음부터면 주의 (임의 숫자 없음)', () => {
+      const a = risks('bf-unknown').at(-1)
+      expect(a).toMatchObject({ level: 'WARNING', marginSec: null, marginState: 'UNKNOWN' })
+      expect(a.suggestions).toEqual([])
+    })
+
+    it('직전 판정 유지: 위험이던 경보가 UNKNOWN (CRITICAL 유지)', () => {
+      const a = risks('bf-unknown-held').at(-1)
+      expect(a).toMatchObject({ level: 'CRITICAL', marginSec: null, marginState: 'UNKNOWN' })
+    })
+
+    it('비울 수 없음: 여유는 null, 상태 CANNOT_CLEAR, 비움 예상도 null', () => {
+      const a = risks('bf-cannot-clear').at(-1)
+      expect(a).toMatchObject({ level: 'CRITICAL', marginSec: null, marginState: 'CANNOT_CLEAR' })
+      expect(a.calc.tClearS).toBeNull()
+    })
+
+    it('경보는 하나만 열리고 무작위 정지 권고로 바뀌지 않는다', () => {
+      for (const name of BF_SCENES) {
+        const ids = new Set(risks(name, 60000).map((a) => a.id))
+        expect(ids.size).toBe(1)
+      }
+    })
+  })
 })

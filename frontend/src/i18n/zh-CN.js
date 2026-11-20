@@ -1,6 +1,9 @@
 // 简体中文基本文案。键与 ko.js 相同 (i18n.spec.js)。
 // 자리표시자 {name}은 번역하지 않는다. 식별자·숫자는 자리표시자로 넘긴다.
 export default {
+  'alert.note.ACTION_UNAVAILABLE.CELL_BUSY':
+    '无法改投 {cell_id}：{cell_id} 作业中，剩余{seconds}秒',
+  'alert.note.ACTION_UNAVAILABLE.CELL_FAULT': '无法改投 {cell_id}：{cell_id} 故障（{faults}）',
   'alert.note.AGV_LAST_NODE.COORDS': '断开前位置：节点未知（坐标 x={x} y={y}）',
   'alert.note.AGV_LAST_NODE.NODE': '断开前位置：节点 {node_id}',
   'alert.note.AGV_LAST_NODE.UNKNOWN': '断开前位置：未知',
@@ -65,7 +68,7 @@ export default {
   'status.alert.kind.INSPECTION_IDLE': '检查线待机建议',
   'status.alert.kind.INV_TRIP': '变频器跳闸',
   'status.alert.kind.LINE_BLOCKED': '产线阻塞',
-  'status.alert.kind.LINE_STOP_RISK': '主线停线建议',
+  'status.alert.kind.LINE_STOP_RISK': '主线停线风险',
   'status.alert.level.CRITICAL': '严重',
   'status.alert.level.INFO': '提示',
   'status.alert.level.WARNING': '警告',

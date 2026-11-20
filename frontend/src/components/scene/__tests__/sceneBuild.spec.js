@@ -105,6 +105,84 @@ describe('3D 장면 만들기 (jsdom)', () => {
     disposeAll(k)
   })
 
+  // T3-81: BF 위험 카드를 올릴 빈 이름표. 켜면 버퍼 구역의 기본 글자(이름·상태·n/m칸)를 만들지 않는다
+  it('hostBuffer: 버퍼 이름표를 비워 두고 카드를 올릴 요소로 내준다 (끄면 기본 이름표)', () => {
+    const S = createSceneLayout(L)
+    const scene = new THREE.Scene()
+    const factory = buildFactory(S)
+    scene.add(factory)
+    const picked = []
+    const zs = createZoneStatus(scene, S, factory.userData.zoneMats, (id) => picked.push(id), {
+      hostBuffer: true,
+    })
+    const host = zs.hosts.BF
+    expect(host).toBeInstanceOf(HTMLElement)
+    expect(host.classList.contains('fs-bf-host')).toBe(true)
+    expect(host.children).toHaveLength(0) // 기본 이름표 글자 없음
+    // 카드는 BF 기준점에서 오른쪽으로 비껴 서서 위쪽 M5 이름표와 겹치지 않게 한다(0.5 = 가운데 정렬)
+    let label = null
+    scene.traverse((o) => {
+      if (o.element === host) label = o
+    })
+    expect(label.center.x).toBeLessThan(0.5)
+    host.click()
+    expect(picked).toEqual(['BF']) // 누르면 BF 구역을 고른다 (기존 이름표와 같다)
+    zs.update(
+      zoneStates(
+        S,
+        {},
+        { BF: { zoneId: 'BF', state: 'BLOCKED', bufferUsed: 2, bufferCapacity: 2 } },
+      ),
+      { kind: 'zone', id: 'BF' },
+    )
+    expect(host.classList.contains('is-selected')).toBe(true)
+    expect(host.classList.contains('fs-bf-host')).toBe(true) // 갱신이 클래스를 덮어쓰지 않는다
+    zs.update(zoneStates(S, {}, {}), null)
+    expect(host.classList.contains('is-selected')).toBe(false)
+    zs.dispose()
+    disposeObject(scene)
+
+    const plain = buildAll(L)
+    expect(plain.zs.hosts).toEqual({}) // 기본은 내줄 요소가 없다
+    disposeAll(plain)
+  })
+
+  // 경보 위치 이름표를 누르면 그 경보를 서랍에서 보여 달라고 알린다 (이름표 안의 가장 심각한 경보)
+  it('경보 이름표를 누르면 onAlarm(그 자리의 가장 심각한 경보 id)', () => {
+    const S = createSceneLayout(L)
+    const scene = new THREE.Scene()
+    const picked = []
+    const ov = createOverlays(scene, S, (id) => picked.push(id))
+    const marks = alertMarks(S, {
+      1: { id: '1', level: 'WARNING', state: 'OPEN', target: 'BF', title: '정지 주의' },
+      2: { id: '2', level: 'CRITICAL', state: 'OPEN', target: 'BF', title: '정지 위험' },
+    })
+    ov.update({ agv: null, view: null, route: null, marks }, 1)
+    let label = null
+    scene.traverse((o) => {
+      if (o.isCSS2DObject && o.element.classList.contains('fs-alarm')) label = o.element
+    })
+    expect(label.textContent).toBe('정지 주의\n정지 위험')
+    label.click()
+    expect(picked).toEqual(['2'])
+    // 경보가 바뀌면 같은 이름표가 새 경보를 가리킨다
+    ov.update(
+      {
+        agv: null,
+        view: null,
+        route: null,
+        marks: alertMarks(S, {
+          3: { id: '3', level: 'WARNING', state: 'OPEN', target: 'BF', title: '다른 경보' },
+        }),
+      },
+      2,
+    )
+    label.click()
+    expect(picked).toEqual(['2', '3'])
+    ov.dispose()
+    disposeObject(scene)
+  })
+
   it('기준정보가 없으면 빈 바닥만', () => {
     const k = buildAll(null)
     expect(k.factory.userData.zoneHits).toEqual([])

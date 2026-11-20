@@ -1,6 +1,10 @@
 // Bản dịch tiếng Việt cơ bản. Khóa giống ko.js (i18n.spec.js).
 // 자리표시자 {name}은 번역하지 않는다. 식별자·숫자는 자리표시자로 넘긴다.
 export default {
+  'alert.note.ACTION_UNAVAILABLE.CELL_BUSY':
+    'Không thể đưa vào {cell_id} thay thế: {cell_id} đang làm việc, còn {seconds} giây',
+  'alert.note.ACTION_UNAVAILABLE.CELL_FAULT':
+    'Không thể đưa vào {cell_id} thay thế: {cell_id} bị lỗi ({faults})',
   'alert.note.AGV_LAST_NODE.COORDS':
     'Vị trí trước khi mất kết nối: không rõ nút (tọa độ x={x} y={y})',
   'alert.note.AGV_LAST_NODE.NODE': 'Vị trí trước khi mất kết nối: nút {node_id}',
@@ -73,7 +77,7 @@ export default {
   'status.alert.kind.INSPECTION_IDLE': 'Khuyến nghị chờ dây chuyền kiểm tra',
   'status.alert.kind.INV_TRIP': 'Biến tần ngắt',
   'status.alert.kind.LINE_BLOCKED': 'Dây chuyền bị chặn',
-  'status.alert.kind.LINE_STOP_RISK': 'Khuyến nghị dừng dây chuyền chính',
+  'status.alert.kind.LINE_STOP_RISK': 'Nguy cơ dừng dây chuyền chính',
   'status.alert.level.CRITICAL': 'Nghiêm trọng',
   'status.alert.level.INFO': 'Thông tin',
   'status.alert.level.WARNING': 'Cảnh báo',

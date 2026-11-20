@@ -18,12 +18,14 @@ import {
   bannerItems,
   doneText,
   kpis,
+  levelTone,
   needsAck,
   stalledByAgv,
   taskBoard,
+  worstLevel,
 } from './summary'
 import { kpiTargets } from './kpiTargets'
-import { agvBannerItems, agvIssues } from './agvIssues'
+import { agvBannerItems, agvIssues, shownLevel } from './agvIssues'
 import OvDrawer from './OvDrawer.vue'
 import OvIcon from './OvIcon.vue'
 import AlertBanner from './AlertBanner.vue'
@@ -58,9 +60,19 @@ const unackCount = computed(() => panelAlerts.value.filter(needsAck).length)
 const issues = computed(() => agvIssues(panelAlerts.value, plant.agvs, plant.tasks))
 const agvCritical = computed(() => issues.value.filter((i) => i.severity === 'CRITICAL').length)
 // 배너: AGV 위험이 항상 먼저(사용자 11/19 — 바로 손댈 대상이 AGV), 그다음 메인 라인 정지·라인 막힘
-const banner = computed(() => [...agvBannerItems(issues.value), ...bannerItems(plant.alerts)])
-const activeRecs = computed(
-  () => (plant.recommendations || []).filter((a) => a.state !== 'CLEARED').length,
+// 메인 라인 정지 위험은 3D 지도의 BF 위험 카드(scene/bfCard.js)가 같은 내용을 보이니 배너에서 뺀다(위가 겹쳐 정신없던 것, 11/20)
+const banner = computed(() => [
+  ...agvBannerItems(issues.value),
+  ...bannerItems(plant.alerts).filter((i) => i.kind !== 'LINE_STOP_RISK'),
+])
+const activeRecList = computed(() =>
+  (plant.recommendations || []).filter((a) => a.state !== 'CLEARED'),
+)
+const activeRecs = computed(() => activeRecList.value.length)
+// 손잡이 숫자는 가장 심각한 것의 색을 따른다: 위험 빨강 · 주의 주황 · 그 밖 무채색 (카드·배너와 같은 기준)
+const recsTone = computed(() => levelTone(worstLevel(activeRecList.value)))
+const unackTone = computed(() =>
+  levelTone(worstLevel(panelAlerts.value.filter(needsAck), (a) => shownLevel(a, issues.value))),
 )
 const canAck = computed(() => session.can('ack'))
 
@@ -86,6 +98,13 @@ async function onAck(id) {
     busyIds.value = busyIds.value.filter((x) => x !== id)
   }
 }
+// 3D BF 카드를 누르면 스토어가 경보 보기 신호를 보낸다: 오른쪽 서랍을 연다(그 경보 카드로 가는 건 AlertPanel)
+watch(
+  () => plant.alertFocus?.seq,
+  (seq) => {
+    if (seq) ui.right = true
+  },
+)
 function onBannerView(item) {
   ui.right = true
   if (item?.agvId) onLocate(item.agvId) // AGV 위험이면 그 AGV를 고르고 3D로 옮긴다
@@ -289,6 +308,7 @@ onBeforeUnmount(() => {
     >
       <AlertPanel
         :alerts="panelAlerts"
+        :focus="plant.alertFocus"
         :can-ack="canAck"
         :busy-ids="busyIds"
         :ack-errors="ackErrors"
@@ -300,10 +320,10 @@ onBeforeUnmount(() => {
       />
       <template #handle>
         <b>{{ uiText('권고 · 경보') }}</b>
-        <span class="h-num" :class="{ 'is-warning': activeRecs }"
+        <span class="h-num" :class="recsTone" data-test="handle-recs"
           >{{ uiText('권고') }} <span class="mono">{{ activeRecs }}</span></span
         >
-        <span v-if="unackCount" class="h-num is-critical"
+        <span v-if="unackCount" class="h-num" :class="unackTone" data-test="handle-unack"
           >{{ uiText('미확인') }} <span class="mono">{{ unackCount }}</span></span
         >
         <span v-if="agvCritical" class="h-num is-critical" data-test="handle-agv-critical"

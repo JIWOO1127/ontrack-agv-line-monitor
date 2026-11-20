@@ -1,6 +1,10 @@
 // 日本語の基本文言。キーは ko.js と同じ (i18n.spec.js)。
 // 자리표시자 {name}은 번역하지 않는다. 식별자·숫자는 자리표시자로 넘긴다.
 export default {
+  'alert.note.ACTION_UNAVAILABLE.CELL_BUSY':
+    '{cell_id}での代替投入不可：{cell_id}は作業中、残り{seconds}秒',
+  'alert.note.ACTION_UNAVAILABLE.CELL_FAULT':
+    '{cell_id}での代替投入不可：{cell_id}は故障（{faults}）',
   'alert.note.AGV_LAST_NODE.COORDS': '切断直前の位置：ノード不明（座標 x={x} y={y}）',
   'alert.note.AGV_LAST_NODE.NODE': '切断直前の位置：ノード {node_id}',
   'alert.note.AGV_LAST_NODE.UNKNOWN': '切断直前の位置：不明',
@@ -67,7 +71,7 @@ export default {
   'status.alert.kind.INSPECTION_IDLE': '検査ライン待機推奨',
   'status.alert.kind.INV_TRIP': 'インバータトリップ',
   'status.alert.kind.LINE_BLOCKED': 'ライン閉塞',
-  'status.alert.kind.LINE_STOP_RISK': 'メインライン停止推奨',
+  'status.alert.kind.LINE_STOP_RISK': 'メインライン停止リスク',
   'status.alert.level.CRITICAL': '重大',
   'status.alert.level.INFO': '通知',
   'status.alert.level.WARNING': '注意',

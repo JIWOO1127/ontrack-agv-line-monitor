@@ -153,10 +153,6 @@ ul {
   font-size: var(--fs-sm);
   text-align: right;
 }
-/* 위험은 바탕까지 칠해 목록에서 먼저 눈에 띄게 (색만으로 구분하지 않게 '위험' 글자도 같이) */
-.rc.st-critical {
-  background: var(--critical-bg);
-}
 .compact {
   padding-bottom: 6px;
 }

@@ -1,7 +1,14 @@
 // T3-76 AGV 이상 심각도: 백엔드가 이미 주는 값(통신 끊김 경보, AGV errors, task BLOCKED·block_cause)으로
 // AGV 한 대당 이상 하나를 만들고 위험·주의·알림으로 나눈다. 이유를 모르면 위험.
 import { describe, expect, it } from 'vitest'
-import { agvBannerItems, agvIssueMap, agvIssues, groupIssues, issueRing } from '../agvIssues'
+import {
+  agvBannerItems,
+  agvIssueMap,
+  agvIssues,
+  groupIssues,
+  issueFocusKey,
+  issueRing,
+} from '../agvIssues'
 
 const T = Date.parse('2026-11-19T10:00:00+09:00')
 const agv = (o = {}) => ({
@@ -334,5 +341,15 @@ describe('진행 없음 이유는 서버 조치 코드로 (#105 T3-75)', () => {
       {},
     )
     expect(i.code).toBe('ACTION_ERROR')
+  })
+})
+
+// 3D AGV 이름표를 누르면 서랍이 그 이상 카드로 간다: 경보가 있으면 경보 id, 없으면(AGV 오류·작업 막힘) agv-<AGV id>
+describe('issueFocusKey', () => {
+  it('경보가 있는 이상은 경보 id, 없으면 agv-AGV id (배너 id와 같은 규칙)', () => {
+    expect(issueFocusKey({ agvId: 'AGV-B01', alert: { id: 'S1' } })).toBe('S1')
+    expect(issueFocusKey({ agvId: 'AGV-B01', alert: null })).toBe('agv-AGV-B01')
+    expect(issueFocusKey({ agvId: 'AGV-B01' })).toBe('agv-AGV-B01')
+    expect(issueFocusKey(null)).toBeNull()
   })
 })

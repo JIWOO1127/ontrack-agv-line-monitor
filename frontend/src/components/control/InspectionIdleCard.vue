@@ -18,12 +18,16 @@ const props = defineProps({
 const emit = defineEmits(['ack', 'select-vehicle'])
 
 const stage = computed(() => recommendationStage(props.alert))
+// 안내 문단 색도 경보 단계(level)를 따른다 (위험 빨강 · 주의 주황)
+const guideTone = computed(
+  () => ({ critical: 'is-crit', warning: 'is-warn' })[stage.value.tone] || '',
+)
 </script>
 
 <template>
   <article
     class="rc"
-    :class="[`st-${stage.stage}`, { 'is-acked': isAcked(alert) }]"
+    :class="[`st-${stage.tone}`, { 'is-acked': isAcked(alert) }]"
     :data-stage="stage.stage"
     :aria-label="uiText('검사 라인 대기 권고')"
   >
@@ -86,10 +90,10 @@ const stage = computed(() => recommendationStage(props.alert))
       </template>
     </dl>
 
-    <p v-if="stage.stage === 'stop'" class="guide is-crit" data-test="guide">
+    <p v-if="stage.stage === 'stop'" class="guide" :class="guideTone" data-test="guide">
       {{ uiText('확인 후 작업자 HMI에서 Q-CV1(검사 라인)을 정지하세요. 차가 오래 오지 않습니다.') }}
     </p>
-    <p v-else-if="stage.stage === 'restart'" class="guide is-warn" data-test="guide">
+    <p v-else-if="stage.stage === 'restart'" class="guide" :class="guideTone" data-test="guide">
       {{ uiText('곧 차가 도착합니다. 작업자 HMI에서 Q-CV1을 다시 가동하세요 (가속 시간 포함).') }}
     </p>
     <p v-else-if="stage.stage === 'cleared'" class="guide" data-test="guide">

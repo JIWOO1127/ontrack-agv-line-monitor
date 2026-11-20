@@ -82,6 +82,8 @@ export const usePlantStore = defineStore('plant', () => {
   const loading = ref(false)
   // 카메라 명령 (계약 밖): 3D 씬이 seq가 바뀌면 실행. name = 'overview' | 'top' | 'follow'
   const cameraCommand = ref({ seq: 0, name: null })
+  // 경보 보기 신호 (3D BF 카드 → 오른쪽 경보 서랍): 누를 때마다 seq 가 올라가 같은 경보를 다시 눌러도 새 신호가 된다
+  const alertFocus = ref({ seq: 0, id: null })
 
   const maps = { agvs, equipments, zones, vehicles, tasks, alerts, kitStocks }
 
@@ -407,6 +409,11 @@ export const usePlantStore = defineStore('plant', () => {
     cameraCommand.value = { seq: cameraCommand.value.seq + 1, name }
   }
 
+  // 경보 서랍을 열고 그 경보 카드를 보여 달라는 신호. id 가 없으면(경보 없음) 서랍만 연다
+  function focusAlert(id = null) {
+    alertFocus.value = { seq: alertFocus.value.seq + 1, id: id == null ? null : String(id) }
+  }
+
   return {
     layout,
     masterError,
@@ -423,6 +430,7 @@ export const usePlantStore = defineStore('plant', () => {
     selected,
     loading,
     cameraCommand,
+    alertFocus,
     openAlerts,
     recommendations,
     start,
@@ -435,5 +443,6 @@ export const usePlantStore = defineStore('plant', () => {
     flush,
     ackAlert,
     camera,
+    focusAlert,
   }
 })

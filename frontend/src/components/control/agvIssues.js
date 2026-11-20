@@ -9,6 +9,19 @@
 import { isAcked, needsAck } from './summary'
 import { localizeAlertNote, localizeAlertNotes, uiText } from './displayText'
 
+// 화면이 보이는 경보 단계: 진행 없음 AGV 는 위험(빨강), AGV 이상으로 묶인 경보(통신 끊김 등)는 그 이상의 심각도,
+// 나머지는 서버가 준 단계. 개수만 보이는 곳(서랍 손잡이·머리)의 색이 카드·배너와 어긋나지 않게 한다
+export function shownLevel(alert, issues) {
+  if (alert?.kind === 'AGV_STALLED') return 'CRITICAL'
+  const issue = (issues || []).find((i) => i.alert?.id === alert?.id)
+  return issue?.severity ?? alert?.level ?? null
+}
+
+// 3D AGV 이름표를 눌렀을 때 서랍에서 보여 줄 카드의 열쇠: 서버 경보가 있으면 그 경보 id, 없으면(AGV 오류·작업 막힘) agv-<AGV id>.
+// 배너 항목 id(agv-<AGV id>)와 같은 규칙이다
+export const issueFocusKey = (issue) =>
+  !issue ? null : issue.alert?.id != null ? String(issue.alert.id) : `agv-${issue.agvId}`
+
 export const SEVERITY_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 }
 const rank = (s) => SEVERITY_RANK[s] ?? 9
 

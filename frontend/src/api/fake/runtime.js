@@ -64,8 +64,17 @@ export function warmupMsFor(start, sheets, now = Date.now()) {
 //   stall-lost   작업 막힘 AGV_LOST(재배정 대기) → 주의
 //   stall-cancel 작업 막힘 ORDER_CANCELLED(빈 차 취소) → 알림
 //   comm         통신 끊김 경보 (끊길 때 싣고 있으면 위험, 아니면 주의). 20초 뒤 1분 동안
+// BF 정지 위험 요약(T3-81)을 단계별로 고정해서 보는 장면 (다른 이상 흉내는 꺼서 장면만 보인다):
+//   bf-warning       주의 (여유 1:20)
+//   bf-critical      정지 위험·대응 필요 (여유 −0:20, BF 만차)
+//   bf-acked         확인함 · 위험 지속 (위험을 확인만 한 상태)
+//   bf-cleared       해소
+//   bf-unknown       서버 margin_state=UNKNOWN(처음부터, 주의) → 확인 필요
+//   bf-unknown-held  UNKNOWN 인데 위험(CRITICAL) 유지 → 확인 필요 · 직전 판정 유지
+//   bf-cannot-clear  BF를 비울 수 없음(여유 무한대, 위험)
 const SCENE_KEY = 'ontrack.fake.scene'
 const now = { stallFirstMs: 0, stallAfterMs: 3000 }
+const bf = (bfRiskScene) => ({ bfRiskScene, stallEveryMs: 0, commLossEveryMs: 0 })
 export const SCENES = {
   stall: { ...now },
   'stall-error': { ...now, stallReasons: ['ACTION_ERROR'] },
@@ -73,6 +82,13 @@ export const SCENES = {
   'stall-lost': { ...now, stallReasons: ['AGV_LOST'] },
   'stall-cancel': { ...now, stallReasons: ['ORDER_CANCELLED'] },
   comm: { commLossEveryMs: 40000, commLossMs: 60000, stallEveryMs: 0 },
+  'bf-warning': bf('warning'),
+  'bf-critical': bf('critical'),
+  'bf-acked': bf('acked'),
+  'bf-cleared': bf('cleared'),
+  'bf-unknown': bf('unknown'),
+  'bf-unknown-held': bf('unknown-held'),
+  'bf-cannot-clear': bf('cannot-clear'),
 }
 export function fakeSceneConfig(search, store) {
   let name

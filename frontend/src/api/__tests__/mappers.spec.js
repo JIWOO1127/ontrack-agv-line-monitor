@@ -454,7 +454,7 @@ describe('mappers: tracking.md 응답 모양', () => {
           message: '쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)',
         },
       ],
-      actions: [{ code: 'PRIORITIZE_IDLE_AGV', message: '유휴 차체 AGV를 BF에 우선 배정' }],
+      actions: [{ code: 'USE_S4', message: 'S4(유연 셀) 대체 투입', params: { cell_id: 'S4' } }],
       opened_at: '2026-11-16T18:02:10+09:00',
       updated_at: '2026-11-16T18:02:41+09:00',
       acked_by: null,
@@ -472,8 +472,8 @@ describe('mappers: tracking.md 응답 모양', () => {
       marginState: 'NUMBER',
       causes: ['쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)'],
       causeCodes: ['BODY_AGV_SHORTAGE'],
-      suggestions: ['유휴 차체 AGV를 BF에 우선 배정'],
-      actionCodes: ['PRIORITIZE_IDLE_AGV'],
+      suggestions: ['S4(유연 셀) 대체 투입'],
+      actionCodes: ['USE_S4'],
       nextArrivalSec: 52,
       ackedBy: null,
       clearedAt: null,
@@ -489,6 +489,69 @@ describe('mappers: tracking.md 응답 모양', () => {
     ])
     expect(a.calc).toMatchObject({ bfOccupied: 2, taktS: 124, tFullS: 52, tClearS: 88 })
     expect(a.openedAt).toBe(Date.parse('2026-11-16T09:02:10Z'))
+  })
+
+  // 11/20 결정: 유휴 AGV 우선 배정은 FMS 가 알아서 정한다 → 화면에 '할 일'로 올리지 않는다.
+  // 서버(#120·#122)는 아직 PRIORITIZE_IDLE_AGV 와 'AGV 우선 배정 불가' 안내를 보내므로 프론트에서 거른다
+  it('경보 조치: AGV 우선 배정 조치와 배정 불가 안내는 거르고, 나머지 줄의 code·params 짝은 유지한다', () => {
+    const a = mapAlert({
+      id: 20,
+      type: 'LINE_STOP_RISK',
+      actions: [
+        { code: 'PRIORITIZE_IDLE_AGV', message: '유휴 차체 AGV를 BF에 우선 배정' },
+        { code: 'ACTION_UNAVAILABLE', message: 'AGV 우선 배정 불가: 쉬는 차체 AGV 없음' },
+        { code: 'USE_S4', message: 'S4(유연 셀) 대체 투입', params: { cell_id: 'S4' } },
+        {
+          code: 'ACTION_UNAVAILABLE',
+          message: 'S4 대체 투입 불가: S4 작업 중, 남은 40초',
+          params: { cell_id: 'S4', seconds: 40 },
+        },
+        { code: 'FIELD_CHECK', message: '현장 확인 필요: AGV-B01' },
+      ],
+    })
+    expect(a.suggestions).toEqual([
+      'S4(유연 셀) 대체 투입',
+      'S4 대체 투입 불가: S4 작업 중, 남은 40초',
+      '현장 확인 필요: AGV-B01',
+    ])
+    expect(a.actionCodes).toEqual(['USE_S4', 'ACTION_UNAVAILABLE', 'FIELD_CHECK'])
+    expect(a.actionNoteCodes).toEqual(['USE_S4', 'ACTION_UNAVAILABLE', 'FIELD_CHECK'])
+    expect(a.actionNoteParams).toEqual([{ cell_id: 'S4' }, { cell_id: 'S4', seconds: 40 }, null])
+  })
+
+  it('경보 조치: AGV 우선 배정만 있으면 조치 목록이 빈다 (원인은 그대로)', () => {
+    const a = mapAlert({
+      id: 21,
+      type: 'LINE_STOP_RISK',
+      causes: [{ code: 'BODY_AGV_SHORTAGE', message: '쉬는 차체 AGV 없음' }],
+      actions: [{ code: 'PRIORITIZE_IDLE_AGV', message: '유휴 차체 AGV를 BF에 우선 배정' }],
+    })
+    expect(a.suggestions).toEqual([])
+    expect(a.actionCodes).toEqual([])
+    expect(a.causes).toEqual(['쉬는 차체 AGV 없음'])
+  })
+
+  // 성원님 #128: margin_state 에 UNKNOWN 이 추가된다(margin_s 는 null). 모르는 값처럼 버리면 화면이 옛 규칙(calc 대체)으로 넘어간다
+  it('경보: margin_state UNKNOWN 을 그대로 받는다(여유는 null, 단계는 그대로)', () => {
+    const a = mapAlert({
+      id: 9,
+      type: 'LINE_STOP_RISK',
+      level: 'CRITICAL',
+      margin_s: null,
+      margin_state: 'UNKNOWN',
+    })
+    expect(a).toMatchObject({ marginSec: null, marginState: 'UNKNOWN', level: 'CRITICAL' })
+    expect(mapAlert({ id: 1, margin_state: '이상한값' }).marginState).toBeNull()
+  })
+
+  // T3-87 3번(#123): t_bf_full_s = BF 가 꽉 차는 시점(표시용). 없는 응답(예전 서버)과 null(차가 안 와 ∞)을 구분한다
+  it('경보 calc: t_bf_full_s 는 있으면 받고, 없으면 undefined, null 이면 null', () => {
+    const calc = (extra) => mapAlert({ id: 1, calc: { t_full_s: 176, ...extra } }).calc
+    expect(calc({ t_bf_full_s: 52 })).toMatchObject({ tFullS: 176, tBfFullS: 52 })
+    expect(calc({ t_bf_full_s: 0 }).tBfFullS).toBe(0)
+    expect(calc({ t_bf_full_s: null }).tBfFullS).toBeNull()
+    expect(calc({}).tBfFullS).toBeUndefined()
+    expect(calc({ t_bf_full_s: 'x' }).tBfFullS).toBeNull()
   })
 
   it('경보: 기본 경보·확인 응답·여유 무한대(null)', () => {

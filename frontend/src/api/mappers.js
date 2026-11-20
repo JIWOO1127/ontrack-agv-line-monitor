@@ -345,11 +345,17 @@ const ALERT_STATES = ['OPEN', 'ACKED', 'CLEARED']
 const LEVELS = ['INFO', 'WARNING', 'CRITICAL']
 const TARGET_KINDS = ['ZONE', 'EQUIPMENT', 'AGV']
 // 여유 상태: NUMBER 값 있음 / CANNOT_CLEAR BF를 비울 수 없음(위험) / NO_RISK 라인에 차가 없어 BF가 차지 않음(안전)
-const MARGIN_STATES = ['NUMBER', 'CANNOT_CLEAR', 'NO_RISK']
+// UNKNOWN(#128): 모름이 판정을 바꿀 수 있어 서버가 판단하지 못함(margin_s 는 null, 단계 level 은 그대로)
+const MARGIN_STATES = ['NUMBER', 'CANNOT_CLEAR', 'NO_RISK', 'UNKNOWN']
 
 // 원인·조치 한 줄: 서버 {code, message} 또는 문자열 → 화면 글자
 const textOf = (c) => (c && typeof c === 'object' ? String(c.message ?? c.code ?? '') : String(c))
 const codeOf = (c) => (c && typeof c === 'object' ? (c.code ?? null) : null)
+// 11/20 결정: 유휴 AGV 를 BF 에 우선 배정하는 일은 FMS 가 알아서 정한다. 서버(#120·#122)가 아직 보내는
+// PRIORITIZE_IDLE_AGV 조치와 'AGV 우선 배정 불가' 안내는 화면의 '할 일'에 올리지 않는다(S4 대체 투입 등 다른 조치는 그대로)
+const isAgvAssignAction = (c) =>
+  codeOf(c) === 'PRIORITIZE_IDLE_AGV' ||
+  (codeOf(c) === 'ACTION_UNAVAILABLE' && textOf(c).startsWith('AGV 우선 배정 불가'))
 // 원인·조치 자리표시자 값(fake 데이터·향후 서버). 없으면 null → 화면이 문구에서 ID·숫자를 꺼낸다
 const paramsOf = (c) =>
   c && typeof c === 'object' && c.params && typeof c.params === 'object' ? c.params : null
@@ -361,7 +367,10 @@ function mapCalc(c) {
     bfCapacity: num(c.bf_capacity),
     taktS: num(c.takt_s),
     tNextS: num(c.t_next_s),
+    // t_full_s = 다음 차체를 못 받는(입고 차단) 시점. BF 가 꽉 차는 시점은 t_bf_full_s (T3-87).
+    // 필드가 없는 응답(예전 서버)은 undefined 로 남겨 화면이 줄을 숨기고, null 은 ∞ 로 보인다
     tFullS: num(c.t_full_s),
+    tBfFullS: 't_bf_full_s' in c ? num(c.t_bf_full_s) : undefined,
     tClearS: num(c.t_clear_s),
     etaAgvS: num(c.eta_agv_s),
     etaCellS: num(c.eta_cell_s),
@@ -375,7 +384,7 @@ export function mapAlert(s) {
   const ackedBy = pick(s, 'acked_by', 'ackedBy')
   const calc = mapCalc(s.calc)
   const causes = arr(s.causes)
-  const actions = arr(s.actions ?? s.suggestions)
+  const actions = arr(s.actions ?? s.suggestions).filter((c) => !isAgvAssignAction(c))
   const targetKind = pick(s, 'target_kind', 'targetKind')
   return {
     id: String(s.id ?? pick(s, 'alert_id', 'alertId')),

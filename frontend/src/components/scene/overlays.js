@@ -1,6 +1,7 @@
 // 3D 위에 겹쳐 그리는 표시: 선택 AGV(바닥 링·남은 경로 점선·목적지 핀), 열린 경보 위치(주황·빨강 링 + 제목).
 // 정상 상태에서는 아무것도 그리지 않는다. 경보 표시만 빨강/주황을 쓴다.
-// createOverlays(root, S) → { update({ agv, view, route, marks }, timeSec), dispose() }
+// createOverlays(root, S, onAlarm) → { update({ agv, view, route, marks }, timeSec), dispose() }
+//   경보 위치 이름표를 누르면 onAlarm(경보 id) — 서랍에서 그 경보를 보여 준다 (T3-81)
 
 import * as THREE from 'three'
 import { COLORS, agvColor } from './colors'
@@ -71,7 +72,7 @@ function writeDashes(tw, buf, pts, y) {
   return n * 6
 }
 
-export function createOverlays(root, S) {
+export function createOverlays(root, S, onAlarm = () => {}) {
   const tw = S.toWorld
   const group = new THREE.Group()
   group.name = 'overlays'
@@ -126,7 +127,11 @@ export function createOverlays(root, S) {
     const label = makeLabel('fs-alarm', 1, 0) // 링 왼쪽 아래 (위로 뜨는 태그와 겹치지 않게)
     label.obj.position.set(w.x - 1.8, 0.2, w.z)
     group.add(ring, label.obj)
-    a = { ring, label }
+    a = { ring, label, focusId: null }
+    label.el.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      if (a.focusId != null) onAlarm(a.focusId)
+    })
     alarmMarks.set(m.key, a)
     return a
   }
@@ -183,6 +188,7 @@ export function createOverlays(root, S) {
       const m = byKey.get(key)
       a.ring.visible = a.label.obj.visible = !!m
       if (!m) continue
+      a.focusId = m.focusId ?? null
       a.ring.material = levelMat[m.level] || levelMat.WARNING
       a.ring.scale.setScalar(pulse)
       setText(a.label.el, m.rows.join('\n'))

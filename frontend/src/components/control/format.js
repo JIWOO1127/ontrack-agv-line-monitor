@@ -50,7 +50,7 @@ export const SPEC_LABEL = { CARGO: '카고', PASSENGER: '패신저', WAV: 'WAV',
 export const LEVEL_LABEL = { INFO: '알림', WARNING: '주의', CRITICAL: '위험' }
 export const ALERT_STATE_LABEL = { OPEN: '미확인', ACKED: '확인함', CLEARED: '해제' }
 export const ALERT_KIND_LABEL = {
-  LINE_STOP_RISK: '메인 라인 정지', // 정지를 권하지 않는다: 멈추지 않게 원인을 처리하라는 경보 (11/19)
+  LINE_STOP_RISK: '메인 라인 정지 위험', // 정지를 직접 권하지 않는다: 위험과 대응 필요를 알린다. 정지 여부는 작업자 HMI에서 판단 (T3-81)
   INSPECTION_IDLE: '검사 라인 대기 권고',
   LINE_BLOCKED: '라인 막힘',
   EQUIP_DOWN: '설비 고장',

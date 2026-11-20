@@ -1,8 +1,9 @@
 <script setup>
-import { localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
-// 메인 라인 정지 카드 (LINE_STOP_RISK, 11/19부터 화면 글자에 '권고'를 쓰지 않음, 화면 설계서 §3.4 · interface.md "정지 권고 규칙")
-// 여유 = T_full − T_clear. 여유 < 1택트 → 주의(WARNING), 여유 < 0 → 정지 권고(CRITICAL), 회복 후 10초 → 해제.
-// 라인을 멈추라고 하지 않는다(11/19): 남은 여유 안에 원인(AGV·셀)을 처리해 라인이 계속 돌게 하는 것이 목적. 이 카드는 상황과 [확인]만.
+import { NO_ACTION_NOTICE, localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
+// 메인 라인 정지 위험 카드 (LINE_STOP_RISK, 화면 글자에 '권고'를 쓰지 않음, 화면 설계서 §3.4 · interface.md "정지 권고 규칙")
+// 여유 = T_full − T_clear. 여유 < 1택트 → 주의(WARNING), 여유 < 0 → 정지 위험 · 대응 필요(CRITICAL), 회복 후 10초 → 해제.
+// 라인을 멈추라고 하지 않는다(11/19, T3-81): 남은 여유 안에 원인(AGV·셀)을 처리해 라인이 계속 돌게 하는 것이 목적.
+// 설비 정지 여부는 작업자 HMI에서 판단한다(안전 비상정지 절차는 그대로). 이 카드는 상황과 [확인]만.
 import { computed } from 'vue'
 import { hms, mss, sinceText } from './format'
 import { isAcked, needsAck, recommendationStage } from './summary'
@@ -44,11 +45,29 @@ const marginOpen = computed(
 const nullKind = computed(() => {
   if (!marginOpen.value) return null
   const ms = props.alert.marginState
-  if (ms === 'CANNOT_CLEAR' || ms === 'NO_RISK') return ms
+  if (ms === 'CANNOT_CLEAR' || ms === 'NO_RISK' || ms === 'UNKNOWN') return ms
   return props.alert.calc != null && props.alert.calc.tFullS == null ? 'NO_RISK' : 'CANNOT_CLEAR'
 })
 const neverFull = computed(() => nullKind.value === 'NO_RISK')
 const noClear = computed(() => nullKind.value === 'CANNOT_CLEAR')
+// 판단 불가(#128): 서버가 모름을 알렸다. '비움 불가'로 보이면 안 된다. 위험이던 경보는 단계가 CRITICAL 로 유지되고
+// '확인 필요 · 직전 판정 유지', 처음부터 판단 불가(주의)는 '관리자 확인 필요'
+const unknownMargin = computed(() => nullKind.value === 'UNKNOWN')
+const heldUnknown = computed(() => unknownMargin.value && props.alert.level === 'CRITICAL')
+const marginWord = computed(() =>
+  noClear.value
+    ? uiText('비움 불가')
+    : unknownMargin.value
+      ? uiText(heldUnknown.value ? '확인 필요 · 직전 판정 유지' : '관리자 확인 필요')
+      : null,
+)
+// 열린 위험·주의인데 조치가 비었으면 안내(대응 불필요·정상으로 읽히지 않게)
+const showNoAction = computed(
+  () =>
+    !cleared.value &&
+    (props.alert.level === 'WARNING' || props.alert.level === 'CRITICAL') &&
+    !props.alert.suggestions?.length,
+)
 // 서버 계산 근거(alerts.md calc, 초). 무한대인 값은 null → '∞'
 const sec = (v) => (v == null ? '∞' : mss(v))
 const calcRows = computed(() => {
@@ -59,7 +78,9 @@ const calcRows = computed(() => {
     rows.push({ k: 'BF 점유', v: `${c.bfOccupied}/${c.bfCapacity}${uiText('칸')}` })
   if (c.taktS != null) rows.push({ k: '택트', v: mss(c.taktS) })
   rows.push({ k: '다음 차 도착', v: sec(c.tNextS) })
-  rows.push({ k: 'BF 만차 예상', v: sec(c.tFullS) })
+  // t_full_s 는 BF 가 차는 시점이 아니라 다음 차체를 못 받는 시점이다 (T3-87). 꽉 차는 시점은 t_bf_full_s 가 있을 때만
+  if (c.tBfFullS !== undefined) rows.push({ k: 'BF 꽉 참 예상', v: sec(c.tBfFullS) })
+  rows.push({ k: '입고 차단 예상', v: sec(c.tFullS) })
   rows.push({ k: 'BF 비움 예상', v: sec(c.tClearS) })
   rows.push({ k: '· AGV 도착', v: sec(c.etaAgvS) })
   rows.push({ k: '· 셀 비움', v: sec(c.etaCellS) })
@@ -68,6 +89,7 @@ const calcRows = computed(() => {
 const marginCls = computed(() => {
   const m = props.alert.marginSec
   if (noClear.value) return props.alert.level === 'CRITICAL' ? 'is-critical' : 'is-warning'
+  if (unknownMargin.value) return props.alert.level === 'CRITICAL' ? 'is-critical' : ''
   if (cleared.value || m == null) return ''
   if (m < 0) return 'is-critical'
   return props.alert.level === 'WARNING' || props.alert.level === 'CRITICAL' ? 'is-warning' : ''
@@ -79,26 +101,31 @@ const marginCls = computed(() => {
     class="rc"
     :class="[`st-${stage.stage}`, { 'is-acked': isAcked(alert) }]"
     :data-stage="stage.stage"
-    :aria-label="uiText('메인 라인 정지')"
+    :aria-label="uiText('메인 라인 정지 위험')"
   >
     <header class="rc-head">
       <span class="ov-tag stage" :class="stage.cls">{{ uiText(stage.text) }}</span>
-      <span class="rc-title">{{ localizeAlertTitle(alert.title, '메인 라인 정지') }}</span>
+      <span class="rc-title">{{ localizeAlertTitle(alert.title, '메인 라인 정지 위험') }}</span>
       <span class="mono ov-muted rc-ts">{{ hms(alert.updatedAt ?? alert.openedAt) }}</span>
     </header>
     <div v-if="alert.target" class="rc-target ov-muted">{{ alert.target }}</div>
 
     <div class="margin">
       <span class="ov-label">{{ uiText('남은 여유') }}</span>
-      <b class="mono margin-num" :class="marginCls" data-test="margin">{{
-        noClear ? uiText('비움 불가') : neverFull ? '∞' : mss(alert.marginSec)
-      }}</b>
+      <b
+        class="mono margin-num"
+        :class="[marginCls, { 'is-word': unknownMargin }]"
+        data-test="margin"
+        >{{ marginWord ?? (neverFull ? '∞' : mss(alert.marginSec)) }}</b
+      >
       <span class="ov-faint">{{
         noClear
           ? uiText('BF를 비울 AGV·셀이 없음')
-          : neverFull
-            ? uiText('위험 없음 · 라인에 차가 없어 BF가 차지 않음')
-            : uiText('BF 만차 예상 − BF 비움 예상')
+          : unknownMargin
+            ? uiText('현재 자료로 판단할 수 없음')
+            : neverFull
+              ? uiText('위험 없음 · 라인에 차가 없어 BF가 차지 않음')
+              : uiText('입고 차단 예상 − BF 비움 예상')
       }}</span>
     </div>
 
@@ -109,7 +136,14 @@ const marginCls = computed(() => {
       </template>
     </dl>
 
-    <div v-for="s in stalled" :key="s.alert.id" class="stalled-cause" data-test="stalled-cause">
+    <!-- 진행 없음 AGV 는 위험(빨강): 배너·3D 이름표·AGV 칸과 같은 색. 이 권고가 주의여도 원인 칸은 자기 심각도를 따른다 -->
+    <div
+      v-for="s in stalled"
+      :key="s.alert.id"
+      class="stalled-cause st-critical"
+      :data-alert-id="s.alert.id"
+      data-test="stalled-cause"
+    >
       <span class="ov-label">{{ uiText('원인') }}</span>
       <button
         type="button"
@@ -121,7 +155,7 @@ const marginCls = computed(() => {
         }}<template v-if="s.node">
           · <span class="mono">{{ s.node }}</span></template
         >
-        · <b class="is-warning">{{ sinceText(s.since, now) || '—' }}</b>
+        · <b class="is-critical">{{ sinceText(s.since, now) || '—' }}</b>
       </button>
       <button
         v-if="canAck && needsAck(s.alert)"
@@ -168,8 +202,20 @@ const marginCls = computed(() => {
       </template>
     </dl>
 
+    <p v-if="showNoAction" class="rc-no-action ov-faint" data-test="no-action">
+      <span class="ov-label">{{ uiText('할 일') }}</span> {{ uiText(NO_ACTION_NOTICE) }}
+    </p>
+
     <p v-if="stage.stage === 'critical'" class="guide is-crit" data-test="guide">
-      {{ uiText('여유가 없습니다. 원인을 바로 처리해 메인 라인이 멈추지 않게 하세요.') }}
+      {{ uiText('정지 위험입니다. 원인을 확인하고 지금 할 수 있는 대응을 먼저 하세요.') }}
+    </p>
+    <!-- 실제 안전 이상은 별개 안내: 대응 안내가 '정지하라'로 읽히지 않게 따로 둔다 (승재님 11/20) -->
+    <p v-if="stage.stage === 'critical'" class="guide" data-test="guide-safety">
+      {{
+        uiText(
+          '실제 안전 이상이면 현장 절차를 따르세요. 설비 정지 여부는 작업자 HMI에서 판단하며, OnTrack은 설비를 직접 멈추지 않습니다.',
+        )
+      }}
     </p>
     <p v-else-if="stage.stage === 'warning'" class="guide" data-test="guide">
       {{ uiText('아직 여유가 있습니다. 원인을 미리 살펴 주세요.') }}
@@ -201,6 +247,17 @@ const marginCls = computed(() => {
   font-weight: 600;
   line-height: 1.1;
 }
+.margin-num.is-word {
+  font-size: var(--fs-lg);
+}
+.rc-no-action .ov-label {
+  margin-right: 6px;
+}
+.rc-no-action {
+  margin: 4px 12px 0;
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}
 .stalled-cause {
   display: flex;
   align-items: center;
@@ -208,9 +265,9 @@ const marginCls = computed(() => {
   gap: 6px 8px;
   margin: 4px 12px 2px;
   padding: 6px 8px;
-  border: 1px solid var(--warning);
+  border: 1px solid var(--critical);
   border-radius: var(--radius);
-  background: var(--warning-bg);
+  background: var(--critical-bg);
   font-size: var(--fs-md);
 }
 .stalled-cause .ov-link {

@@ -1,6 +1,9 @@
 // 한국어 기본 문구 (번역 키 → 문구). 기존 화면·서버 문구와 같은 말을 쓴다.
 // 자리표시자 {name}은 번역하지 않는다. 식별자·숫자는 자리표시자로 넘긴다.
 export default {
+  'alert.note.ACTION_UNAVAILABLE.CELL_BUSY':
+    '{cell_id} 대체 투입 불가: {cell_id} 작업 중, 남은 {seconds}초',
+  'alert.note.ACTION_UNAVAILABLE.CELL_FAULT': '{cell_id} 대체 투입 불가: {cell_id} 고장({faults})',
   'alert.note.AGV_LAST_NODE.COORDS': '끊기기 직전 위치: 노드 모름 (좌표 x={x} y={y})',
   'alert.note.AGV_LAST_NODE.NODE': '끊기기 직전 위치: 노드 {node_id}',
   'alert.note.AGV_LAST_NODE.UNKNOWN': '끊기기 직전 위치: 모름',
@@ -68,7 +71,7 @@ export default {
   'status.alert.kind.INSPECTION_IDLE': '검사 라인 대기 권고',
   'status.alert.kind.INV_TRIP': '인버터 트립',
   'status.alert.kind.LINE_BLOCKED': '라인 막힘',
-  'status.alert.kind.LINE_STOP_RISK': '메인 라인 정지 권고',
+  'status.alert.kind.LINE_STOP_RISK': '메인 라인 정지 위험',
   'status.alert.level.CRITICAL': '위험',
   'status.alert.level.INFO': '알림',
   'status.alert.level.WARNING': '주의',

@@ -271,6 +271,9 @@ describe('경보 표시', () => {
     const bf = marks.find((m) => m.key === 'BF')
     expect(bf).toMatchObject({ level: 'CRITICAL', rows: ['정지 주의', '정지 권고'] })
     expect(marks.find((m) => m.key === 'Q1')).toBeTruthy()
+    // 이름표를 누르면 서랍에서 보여 줄 경보: 그 자리의 가장 심각한 것(같으면 먼저 온 것)
+    expect(bf.focusId).toBe('2')
+    expect(marks.find((m) => m.key === 'Q1').focusId).toBe('5')
     expect(alertMarks(S, null)).toEqual([])
   })
 
@@ -301,6 +304,14 @@ describe('경보 표시', () => {
         m: { id: 'LINE_BLOCKED:MAIN', level: 'CRITICAL', state: 'CLEARED', target: 'M1' },
       }),
     ).toEqual([])
+  })
+
+  it('focusId: 같은 단계끼리면 먼저 온 경보', () => {
+    const marks = alertMarks(S, {
+      7: { id: '7', level: 'WARNING', state: 'OPEN', target: 'S1', title: 'a' },
+      8: { id: '8', level: 'WARNING', state: 'OPEN', target: 'S1', title: 'b' },
+    })
+    expect(marks[0].focusId).toBe('7')
   })
 
   it('제목이 비면 종류 이름(한국어) + 대상, 영어 코드를 그대로 쓰지 않는다', () => {

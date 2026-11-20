@@ -1,6 +1,10 @@
 // English base catalog. Keys must match ko.js exactly (i18n.spec.js).
 // 자리표시자 {name}은 번역하지 않는다. 식별자·숫자는 자리표시자로 넘긴다.
 export default {
+  'alert.note.ACTION_UNAVAILABLE.CELL_BUSY':
+    'Cannot use {cell_id} as an alternative: {cell_id} is busy, {seconds} s left',
+  'alert.note.ACTION_UNAVAILABLE.CELL_FAULT':
+    'Cannot use {cell_id} as an alternative: {cell_id} has a fault ({faults})',
   'alert.note.AGV_LAST_NODE.COORDS': 'Last known position: node unknown (coordinates x={x} y={y})',
   'alert.note.AGV_LAST_NODE.NODE': 'Last known position: node {node_id}',
   'alert.note.AGV_LAST_NODE.UNKNOWN': 'Last known position: unknown',
@@ -71,7 +75,7 @@ export default {
   'status.alert.kind.INSPECTION_IDLE': 'Inspection line idle recommendation',
   'status.alert.kind.INV_TRIP': 'Inverter trip',
   'status.alert.kind.LINE_BLOCKED': 'Line blocked',
-  'status.alert.kind.LINE_STOP_RISK': 'Main line stop recommendation',
+  'status.alert.kind.LINE_STOP_RISK': 'Main line stop risk',
   'status.alert.level.CRITICAL': 'Critical',
   'status.alert.level.INFO': 'Info',
   'status.alert.level.WARNING': 'Warning',

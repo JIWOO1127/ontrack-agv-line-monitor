@@ -488,6 +488,24 @@ describe('메인 라인 막힘은 구역이 여럿이어도 경보 하나로 묶
   })
 })
 
+describe('focusAlert (3D BF 카드 → 경보 서랍)', () => {
+  it('누를 때마다 번호가 올라가고 경보 id를 문자열로 담는다. 같은 경보를 다시 눌러도 새 신호', () => {
+    const s = usePlantStore()
+    expect(s.alertFocus).toEqual({ seq: 0, id: null })
+    s.focusAlert(12)
+    expect(s.alertFocus).toEqual({ seq: 1, id: '12' })
+    s.focusAlert(12)
+    expect(s.alertFocus).toEqual({ seq: 2, id: '12' })
+  })
+
+  it('id가 없으면(경보 없음) id는 null — 서랍만 열라는 신호', () => {
+    const s = usePlantStore()
+    s.focusAlert()
+    s.focusAlert(null)
+    expect(s.alertFocus).toEqual({ seq: 2, id: null })
+  })
+})
+
 describe('select / clearSelection', () => {
   it('선택·같은 것 다시·잘못된 kind·해제', () => {
     const s = usePlantStore()
