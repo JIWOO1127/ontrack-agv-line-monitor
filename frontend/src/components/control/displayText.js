@@ -4,6 +4,7 @@ const { language, t } = useControlLocale()
 
 // Shared labels for the control drawers, detail cards and 3D annotations.
 const labels = {
+  '통신 감시 제외': ['Communication monitoring excluded', '通信監視対象外', '不监控通信'],
   멈춤: ['Stopped', '停止', '停止'],
   '메인 라인': ['Main line', 'メインライン', '主线'],
   '검사·출고': ['Inspection and shipping', '検査・出荷', '检查与出货'],

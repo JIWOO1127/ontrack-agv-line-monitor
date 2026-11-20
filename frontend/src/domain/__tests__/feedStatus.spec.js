@@ -20,12 +20,23 @@ describe('agvFeed', () => {
 
 describe('equipFeed', () => {
   it('통신 끊김 대수', () => {
-    expect(equipFeed({ a: { comm: 'OK' }, b: { comm: 'LOST' } })).toEqual({
+    expect(
+      equipFeed({
+        a: { comm: 'OK' },
+        b: { comm: 'LOST' },
+        charger: { comm: 'NOT_MONITORED' },
+      }),
+    ).toEqual({
       total: 2,
       lost: 1,
       tone: 'critical',
     })
     expect(equipFeed({ a: { comm: 'OK' } }).tone).toBe('')
+    expect(equipFeed({ charger: { comm: 'NOT_MONITORED' } })).toEqual({
+      total: 0,
+      lost: 0,
+      tone: 'unknown',
+    })
     expect(equipFeed({}).tone).toBe('unknown')
   })
 })

@@ -166,6 +166,7 @@ const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArra
 
 export function mapEquipment(s) {
   if (!s) return null
+  const commMonitored = pick(s, 'comm_monitored', 'commMonitored') !== false
   const alarm =
     s.alarm ?? (s.alarm_code ? { code: s.alarm_code, text: s.alarm_text ?? s.alarm_code } : null)
   // 서버는 오래된 것부터 준다 → 카드는 최근 것 위
@@ -175,7 +176,8 @@ export function mapEquipment(s) {
     equipId: String(pick(s, 'equip_id', 'equipId')),
     zoneId: pick(s, 'zone_id', 'zoneId') ?? null,
     state: mapEquipState(s.state),
-    comm: s.comm ?? commOfState(s.state),
+    comm: commMonitored ? (s.comm ?? commOfState(s.state)) : 'NOT_MONITORED',
+    commMonitored,
     alarm: alarm ? { code: alarm.code, text: alarm.text ?? alarm.code } : null,
     bodyNo: pick(s, 'current_body_no', 'bodyNo') ?? s.body_no ?? null,
     source: mapEquipSource(s.source),
@@ -185,9 +187,10 @@ export function mapEquipment(s) {
     // T3-47: 마지막 설비 값(equip/{id}/data). 객체만 받고 값이 null이면 그 태그를 못 읽은 것. 받은 적 없으면 null
     values: isPlainObject(s.values) ? s.values : null,
     valuesTs: toMs(pick(s, 'values_ts', 'valuesTs')),
-    updatedAt:
-      toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
-      Date.now(),
+    updatedAt: commMonitored
+      ? (toMs(s.last_received_at ?? s.last_ts ?? pick(s, 'updated_at', 'updatedAt') ?? s.ts) ??
+        Date.now())
+      : null,
   }
 }
 

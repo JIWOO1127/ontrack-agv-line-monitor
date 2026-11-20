@@ -55,6 +55,9 @@ public class TrackingQueryService {
     private EquipmentResponse toEquipment(String equipId) {
         EquipValues values = tracking.equipValues(equipId).orElse(null); // data는 status와 따로 온다 (T3-47)
         List<EquipEventEntry> equipEvents = tracking.equipEvents(equipId);
+        if (!masterData().monitorsEquipment(equipId)) {
+            return EquipmentResponse.notMonitored(equipId, tracking.equipmentHistory(equipId), values, equipEvents);
+        }
         return tracking.equipment(equipId)
                 .map(state -> EquipmentResponse.from(state, tracking.equipmentHistory(equipId),
                         tracking.equipmentDurations(equipId).orElse(null), values, equipEvents))

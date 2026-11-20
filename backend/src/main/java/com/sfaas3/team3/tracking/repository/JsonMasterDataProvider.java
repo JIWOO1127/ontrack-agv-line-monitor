@@ -56,7 +56,19 @@ public class JsonMasterDataProvider implements MasterDataProvider {
                 commLostAfter(),
                 Map.of(),
                 List.of(),
-                stationZones());
+                stationZones(),
+                nonMonitoredEquipIds());
+    }
+
+    private Set<String> nonMonitoredEquipIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (JsonNode row : rows("equipment")) {
+            JsonNode type = row.get("equip_type");
+            if (type != null && "충전기".equals(type.asString())) {
+                ids.add(row.get("equip_id").asString());
+            }
+        }
+        return ids;
     }
 
     private Map<String, String> stationZones() {

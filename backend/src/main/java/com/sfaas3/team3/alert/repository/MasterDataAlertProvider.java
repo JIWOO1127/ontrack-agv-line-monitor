@@ -23,6 +23,8 @@ import org.slf4j.LoggerFactory;
  */
 public class MasterDataAlertProvider {
 
+    private static final String CHARGER = "충전기";
+
     private static final Logger log = LoggerFactory.getLogger(MasterDataAlertProvider.class);
 
     // 운영 기준 시트(settings)의 item 이름
@@ -131,10 +133,17 @@ public class MasterDataAlertProvider {
         }
 
         Map<String, Set<String>> cellEquipments = new HashMap<>();
+        Set<String> equipIds = new HashSet<>();
+        Set<String> nonMonitoredEquipIds = new HashSet<>();
         for (Map<String, Object> e : query.rows("equipment")) {
+            String equipId = String.valueOf(e.get("equip_id"));
+            equipIds.add(equipId);
+            if (CHARGER.equals(e.get("equip_type"))) {
+                nonMonitoredEquipIds.add(equipId);
+            }
             String zone = String.valueOf(e.get("zone_id"));
             if (cells.contains(zone)) {
-                cellEquipments.computeIfAbsent(zone, k -> new HashSet<>()).add(String.valueOf(e.get("equip_id")));
+                cellEquipments.computeIfAbsent(zone, k -> new HashSet<>()).add(equipId);
             }
         }
 
@@ -164,7 +173,7 @@ public class MasterDataAlertProvider {
             }
         }
         return new AlertMasterData(mainZones, bfZone, bfStation, specCells, cellCycles, cellEquipments,
-                nodeStations, timeToBf, bodyAgvs, inverterEquipIds);
+                nodeStations, timeToBf, bodyAgvs, inverterEquipIds, equipIds, nonMonitoredEquipIds);
     }
 
     private static Optional<Double> timeEmpty(Map<String, Object> row) {

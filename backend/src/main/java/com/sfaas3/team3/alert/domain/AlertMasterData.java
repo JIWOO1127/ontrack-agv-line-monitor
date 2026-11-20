@@ -18,6 +18,8 @@ import java.util.Set;
  * @param timeToBfEmpty   스테이션 → BF 출구까지 빈 차 이동 시간(초, 구간 거리표 time_empty_s)
  * @param bodyAgvIds      차체 AGV ID들
  * @param inverterEquipIds 인버터 설비 ID들 (FAULT면 INV_TRIP)
+ * @param equipIds        현재 기준정보에 있는 설비 ID들
+ * @param nonMonitoredEquipIds 자체 status를 발행하지 않아 통신 끊김을 감시하지 않는 설비 ID들
  */
 public record AlertMasterData(
         List<String> mainZones,
@@ -29,7 +31,9 @@ public record AlertMasterData(
         Map<String, String> nodeStations,
         Map<String, Double> timeToBfEmpty,
         Set<String> bodyAgvIds,
-        Set<String> inverterEquipIds) {
+        Set<String> inverterEquipIds,
+        Set<String> equipIds,
+        Set<String> nonMonitoredEquipIds) {
 
     public AlertMasterData {
         mainZones = List.copyOf(mainZones);
@@ -40,12 +44,14 @@ public record AlertMasterData(
         timeToBfEmpty = Map.copyOf(timeToBfEmpty);
         bodyAgvIds = Set.copyOf(bodyAgvIds);
         inverterEquipIds = Set.copyOf(inverterEquipIds);
+        equipIds = Set.copyOf(equipIds);
+        nonMonitoredEquipIds = Set.copyOf(nonMonitoredEquipIds);
     }
 
     /** 빈 기준정보(T3-24 빈 공장 시작). BF가 없어(null) 정지 권고 계산을 건너뛴다(LineStopMarginCalculator) */
     public static AlertMasterData empty(Set<String> inverterEquipIds) {
         return new AlertMasterData(List.of(), null, null, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(),
-                inverterEquipIds);
+                inverterEquipIds, Set.of(), Set.of());
     }
 
     /** 이 사양의 차가 이 셀에서 걸리는 사이클(초). S4처럼 셀 값이 없으면 기본 셀 값 */

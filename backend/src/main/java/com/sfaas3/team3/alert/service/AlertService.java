@@ -11,6 +11,7 @@ import com.sfaas3.team3.common.exception.BusinessException;
 import com.sfaas3.team3.common.exception.ErrorCode;
 import com.sfaas3.team3.common.realtime.RealtimeChannels;
 import com.sfaas3.team3.common.realtime.RealtimePublisher;
+import com.sfaas3.team3.tracking.domain.EquipState;
 import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import com.sfaas3.team3.tracking.service.TrackingChange;
@@ -75,17 +76,31 @@ public class AlertService {
 
     /**
      * 기준정보 반영(T3-24) 뒤 새 기준값·기준정보로 계산 클래스를 바꾼다. 다음 판정부터 새 값을 쓴다.
-     * 열린 경보(AlertBook)와 재시작 대기(AgvWarmup)는 그대로 둔다. 정지 권고 해제 대기 시간은 처음부터 다시 센다(해제가 늦어지는 쪽).
+     * 열린 경보(AlertBook)와 재시작 대기(AgvWarmup)는 그대로 두되, 새 기준정보에서 감시 제외된 설비의 통신 경보는 해제한다.
+     * 정지 권고 해제 대기 시간은 처음부터 다시 센다(해제가 늦어지는 쪽).
      * AGV 진행 없음도 아직 열리지 않은 후보는 처음부터 다시 센다(열림이 늦어지는 쪽). 열린 것은 그대로 이어 본다.
      * 판정 주기("정지 권고 판정 주기")는 시작할 때 정한 스케줄이라 바꾸지 않는다(AlertRunner, 재시작해야 반영).
      */
+    @Transactional
     public synchronized void reload(AlertSettings settings, AlertMasterData master) {
+        var previouslyNonMonitored = rules.nonMonitoredEquipIds();
         Judges j = Judges.of(book, store, settings, master);
         this.rules = j.rules();
         this.calculator = j.calculator();
         this.lineStopJudge = j.lineStopJudge();
         this.inspectionJudge = j.inspectionJudge();
         this.stallJudge = j.stallJudge();
+        clearNonMonitoredCommunicationAlerts();
+        // M8은 먼저 새 기준정보를 반영해 상태 변경을 알릴 수 있다. 새로 감시 대상이 된 설비가 이미
+        // COMM_LOST이면 M9 기준정보 재적재 시 한 번 더 맞춰 새 경보를 연다.
+        previouslyNonMonitored.stream()
+                .filter(master.equipIds()::contains)
+                .filter(equipId -> !master.nonMonitoredEquipIds().contains(equipId))
+                .map(store::getEquipment)
+                .flatMap(java.util.Optional::stream)
+                .filter(equipment -> equipment.state() == EquipState.COMM_LOST)
+                .flatMap(equipment -> rules.onEquipment(equipment, clock.instant()).stream())
+                .forEach(after -> apply(after, null));
     }
 
     /** 기준값·기준정보로 만드는 계산 클래스. ETA는 BF 픽업 담당 AGV의 pickup_eta_s, 없으면 AGV 위치 + 거리표(D-056, T3-87), 검사 라인 다음 차 예상은 아직 없음(D-060) */
@@ -97,7 +112,7 @@ public class AlertService {
             EtaSource eta = new BfPickupEtaSource(store, master, book,
                     new AgvPositionEtaSource(store, master, settings, book), BfPickupEtaSource.DEFAULT_STALE_AFTER);
             String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
-            return new Judges(new BasicAlertRules(book, master.inverterEquipIds()),
+            return new Judges(new BasicAlertRules(book, master.inverterEquipIds(), master.nonMonitoredEquipIds()),
                     new LineStopMarginCalculator(store, master, settings, eta),
                     new LineStopRiskJudge(settings, master.bfZone()),
                     inverter == null ? null
@@ -107,14 +122,20 @@ public class AlertService {
         }
     }
 
-    /** 재시작 복구: DB의 열린 경보를 목록에 넣는다. 보내지 않는다(화면은 다시 연결하면 REST로 받는다) */
-    @Transactional(readOnly = true)
+    /** 재시작 복구: DB의 열린 경보를 목록에 넣고, 감시 제외 설비의 남은 통신 경보만 저장·전송 경로로 해제한다. */
+    @Transactional
     public synchronized void restore() {
         List<Alert> active = repository.findActive();
         book.restore(active);
+        clearNonMonitoredCommunicationAlerts();
         warmup.start(clock.instant()); // 복구한 AGV는 남은 노드 수를 모른다: 실시간 state를 기다린다 (D-065)
         log.info("M9 복구: 열린 경보 {}건, 정지 권고는 차체 AGV state {}대를 받은 뒤(최대 {}초) 판정",
-                active.size(), warmup.waiting().size(), warmup.maxWait().toSeconds());
+                book.all().size(), warmup.waiting().size(), warmup.maxWait().toSeconds());
+    }
+
+    private void clearNonMonitoredCommunicationAlerts() {
+        Instant now = clock.instant();
+        rules.clearNonMonitoredCommunicationAlerts(now).forEach(after -> apply(after, null));
     }
 
     /** M8 상태 변화 → 기본 경보(B07, B15) */

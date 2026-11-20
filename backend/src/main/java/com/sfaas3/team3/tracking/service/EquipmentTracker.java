@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 설비 현재 상태, 상태 변화 이력, 통신 끊김을 관리한다.
@@ -48,9 +49,10 @@ class EquipmentTracker {
      *
      * @return 이번에 끊김으로 바뀐 설비들의 이력
      */
-    List<EquipmentEvent> checkCommLost(Instant silentSince, Instant now) {
+    List<EquipmentEvent> checkCommLost(Instant silentSince, Instant now, Set<String> excludedEquipIds) {
         List<EquipmentEvent> changed = new ArrayList<>();
         for (EquipmentState current : store.allEquipments()) { // 마지막 수신 시각도 저장소 값
+            if (excludedEquipIds.contains(current.equipId())) continue;
             if (current.state() != EquipState.COMM_LOST && !current.lastReceivedAt().isAfter(silentSince)) {
                 store.putEquipment(current.commLost(now));
                 EquipmentEvent event =

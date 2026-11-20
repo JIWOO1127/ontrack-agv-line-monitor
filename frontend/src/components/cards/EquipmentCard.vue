@@ -26,10 +26,11 @@ const EVENT_LABEL = {
   STATE: '상태',
 }
 const FAULT_EVENTS = new Set(['FAULT', 'DOWN'])
-// 상태 글자: 모르는 상태는 통신 끊김(comm LOST)·받은 적 없음(comm NONE)으로 나눠 보인다
+// 상태 글자: 모르는 상태는 통신 끊김·받은 적 없음·자체 통신 감시 제외로 나눠 보인다
 const stateText = computed(() => {
   const e = props.equipment
   if (e.state === 'UNKNOWN' && e.comm === 'LOST') return uiText('통신 끊김')
+  if (e.state === 'UNKNOWN' && e.comm === 'NOT_MONITORED') return uiText('통신 감시 제외')
   if (e.state === 'UNKNOWN' && e.comm === 'NONE') return uiText('받은 적 없음')
   return label(EQUIP_STATE_LABEL, e.state)
 })
@@ -79,7 +80,7 @@ const events = computed(() =>
         <dt>{{ uiText('상태') }}</dt>
         <dd>
           <b :class="stateClass(equipment.state)" data-test="state">{{ stateText }}</b>
-          <span class="ov-muted">
+          <span v-if="equipment.comm !== 'NOT_MONITORED'" class="ov-muted">
             · <span class="mono">{{ hms(equipment.updatedAt) }}</span> {{ uiText('갱신') }}</span
           >
         </dd>

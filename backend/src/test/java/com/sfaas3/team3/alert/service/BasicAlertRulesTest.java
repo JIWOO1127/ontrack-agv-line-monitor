@@ -77,6 +77,22 @@ class BasicAlertRulesTest {
     }
 
     @Test
+    void 자체_통신을_감시하지_않는_충전기는_COMM_LOST_경보를_열지_않고_기존_경보도_해제() {
+        AlertBook chargerBook = new AlertBook();
+        BasicAlertRules before = new BasicAlertRules(chargerBook, Set.of(), Set.of());
+        Alert opened = before.onEquipment(EquipmentState.first("CHA-EQ1", EquipState.COMM_LOST, null, null,
+                T0, T0), T0).getFirst().withId(1);
+        chargerBook.put(opened);
+
+        BasicAlertRules after = new BasicAlertRules(chargerBook, Set.of(), Set.of("CHA-EQ1"));
+
+        assertThat(after.onEquipment(EquipmentState.first("CHA-EQ1", EquipState.COMM_LOST, null, null,
+                T0, T0), T0.plusSeconds(1))).singleElement()
+                .satisfies(alert -> assertThat(alert.status()).isEqualTo(AlertStatus.CLEARED));
+        assertThat(chargerBook.all()).singleElement(); // 저장 전에는 바뀐 경보만 돌려준다
+    }
+
+    @Test
     void 고장_중에_통신이_끊겨도_고장_경보는_그대로() {
         equipment("S2-EQ2", EquipState.FAULT, 0);
 

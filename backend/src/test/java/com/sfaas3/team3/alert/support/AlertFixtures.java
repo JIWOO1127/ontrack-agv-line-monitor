@@ -37,6 +37,15 @@ public final class AlertFixtures {
     }
 
     public static AlertMasterData master() {
+        return master(Set.of());
+    }
+
+    public static AlertMasterData master(Set<String> nonMonitoredEquipIds) {
+        return master(nonMonitoredEquipIds, Set.of("S1-EQ1", "S1-EQ2", "S1-PLC1", "S2-EQ1", "S2-EQ2",
+                "S3-EQ1", "S3-EQ2", "S4-EQ1", "S4-EQ2", "Q-CV1", "CHA-EQ1", "CHB-EQ1"));
+    }
+
+    public static AlertMasterData master(Set<String> nonMonitoredEquipIds, Set<String> equipIds) {
         return new AlertMasterData(
                 List.of("M1", "M2", "M3", "M4", "M5"),
                 "BF",
@@ -50,7 +59,9 @@ public final class AlertFixtures {
                         "D_CHB1", "ST-CHB-1", "D_Q1", "ST-Q1-IN"),
                 Map.of("ST-WAIT-B", 18.0, "ST-S1-N", 94.0, "ST-S2-N", 78.0, "ST-CHB-1", 16.0, "ST-Q1-IN", 28.0),
                 Set.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04"),
-                Set.of("Q-CV1"));
+                Set.of("Q-CV1"),
+                equipIds,
+                nonMonitoredEquipIds);
     }
 
     // ---- M8 상태 만들기 (CurrentStateStore에 직접 넣는다) ----

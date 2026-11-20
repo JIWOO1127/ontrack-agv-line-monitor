@@ -29,6 +29,8 @@ class JsonMasterDataProviderTest {
         assertThat(loaded.steps()).isEqualTo(expected.steps());
         assertThat(loaded.commLostAfter()).isEqualTo(expected.commLostAfter());
         assertThat(loaded.stationZones()).isEqualTo(expected.stationZones());
+        assertThat(loaded.nonMonitoredEquipIds()).containsExactlyInAnyOrder("CHA-EQ1", "CHB-EQ1");
+        assertThat(loaded.monitorsEquipment("S1-EQ1")).isTrue();
     }
 
     @Test

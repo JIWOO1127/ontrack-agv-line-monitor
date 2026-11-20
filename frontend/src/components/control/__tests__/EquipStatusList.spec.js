@@ -37,4 +37,22 @@ describe('EquipStatusList 실물 설비 묶음', () => {
     expect(r.text()).toContain('—')
     expect(r.text()).not.toMatch(/\d\d:\d\d:\d\d/)
   })
+  it('통신 감시 제외 설비는 제외 문구를 표시하고 시각은 비운다', () => {
+    const w = mount(EquipStatusList, {
+      props: {
+        layout,
+        equipments: {
+          'Q-CV1': {
+            equipId: 'Q-CV1',
+            state: 'UNKNOWN',
+            comm: 'NOT_MONITORED',
+            updatedAt: Date.UTC(2026, 10, 16, 1, 2, 3),
+          },
+        },
+      },
+    })
+    const r = w.get('[data-test="device-row"]')
+    expect(r.text()).toContain('통신 감시 제외')
+    expect(r.text()).not.toMatch(/\d\d:\d\d:\d\d/)
+  })
 })

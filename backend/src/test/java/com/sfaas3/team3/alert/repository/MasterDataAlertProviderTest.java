@@ -119,5 +119,7 @@ class MasterDataAlertProviderTest {
         assertThat(m.timeToBfFrom("D_BF")).contains(0.0);
         assertThat(m.bodyAgvIds()).containsExactlyInAnyOrder("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04");
         assertThat(m.inverterEquipIds()).containsExactly("Q-CV1"); // 설정값
+        assertThat(m.equipIds()).contains("S2-EQ1", "Q-CV1", "CHA-EQ1", "CHB-EQ1");
+        assertThat(m.nonMonitoredEquipIds()).containsExactlyInAnyOrder("CHA-EQ1", "CHB-EQ1");
     }
 }

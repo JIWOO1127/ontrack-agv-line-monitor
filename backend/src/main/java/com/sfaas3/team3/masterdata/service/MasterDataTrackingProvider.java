@@ -83,7 +83,9 @@ public class MasterDataTrackingProvider implements MasterDataProvider {
                 commLostAfter(),
                 equipZones(equipment),
                 kitPolicies(),
-                stationZones(stations));
+                stationZones(stations),
+                equipment.stream().filter(row -> "충전기".equals(row.get("equip_type")))
+                        .map(row -> text(row, "equip_id")).collect(java.util.stream.Collectors.toSet()));
     }
 
     /** 스테이션 시트 station_id → zone_id (T3-71). 공급 작업의 to_station을 셀 구역으로 바꾼다. */

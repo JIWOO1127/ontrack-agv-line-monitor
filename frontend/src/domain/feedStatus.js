@@ -23,7 +23,7 @@ export function agvFeed(agvs, now = Date.now()) {
 
 // → { total, lost, tone }
 export function equipFeed(equipments) {
-  const all = list(equipments).filter(Boolean)
+  const all = list(equipments).filter((e) => e && e.comm !== 'NOT_MONITORED')
   const lost = all.filter((e) => e.comm === 'LOST').length
   return { total: all.length, lost, tone: !all.length ? 'unknown' : lost ? 'critical' : '' }
 }

@@ -216,7 +216,7 @@ describe('EquipmentCard', () => {
     expect(types[1].classes()).toContain('is-critical')
     expect(types[0].classes()).not.toContain('is-critical')
   })
-  it('모르는 상태는 통신 끊김·받은 적 없음으로 나눠 보인다', () => {
+  it('모르는 상태는 통신 끊김·받은 적 없음·통신 감시 제외로 나눠 보인다', () => {
     const lost = mount(EquipmentCard, {
       props: { equipment: eq({ state: 'UNKNOWN', comm: 'LOST', alarm: null }) },
     })
@@ -225,6 +225,13 @@ describe('EquipmentCard', () => {
       props: { equipment: eq({ state: 'UNKNOWN', comm: 'NONE', alarm: null }) },
     })
     expect(none.get('[data-test="state"]').text()).toBe('받은 적 없음')
+    const excluded = mount(EquipmentCard, {
+      props: {
+        equipment: eq({ state: 'UNKNOWN', comm: 'NOT_MONITORED', alarm: null }),
+      },
+    })
+    expect(excluded.get('[data-test="state"]').text()).toBe('통신 감시 제외')
+    expect(excluded.text()).not.toContain('갱신')
   })
 })
 

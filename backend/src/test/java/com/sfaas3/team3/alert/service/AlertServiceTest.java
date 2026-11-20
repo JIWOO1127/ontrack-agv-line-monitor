@@ -33,6 +33,7 @@ import com.sfaas3.team3.tracking.support.MutableClock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -207,6 +208,50 @@ class AlertServiceTest {
         stalledB04(true);
         service.evaluate();
         assertThat(stallRows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+    }
+
+    @Test
+    void 기준정보에서_충전기가_감시_제외되면_열린_통신_끊김을_해제하고_반복_반영해도_중복_이력이_없다() {
+        equipment(store, "CHA-EQ1", EquipState.COMM_LOST);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "CHA-EQ1"));
+
+        service.reload(AlertFixtures.settings(), AlertFixtures.master(Set.of("CHA-EQ1", "CHB-EQ1")));
+        service.reload(AlertFixtures.settings(), AlertFixtures.master(Set.of("CHA-EQ1", "CHB-EQ1")));
+
+        assertThat(repository.rows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED, AlertEventType.CLEARED);
+    }
+
+    @Test
+    void 감시_제외였던_설비가_다시_감시_대상이면_이미_COMM_LOST인_상태로_경보를_한_번_연다() {
+        service.reload(AlertFixtures.settings(), AlertFixtures.master(Set.of("CHA-EQ1")));
+        equipment(store, "CHA-EQ1", EquipState.COMM_LOST);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "CHA-EQ1"));
+        assertThat(repository.rows()).isEmpty();
+
+        service.reload(AlertFixtures.settings(), AlertFixtures.master());
+        service.reload(AlertFixtures.settings(), AlertFixtures.master());
+
+        assertThat(repository.rows()).singleElement().satisfies(alert -> {
+            assertThat(alert.type()).isEqualTo(AlertType.COMM_LOST);
+            assertThat(alert.status()).isEqualTo(AlertStatus.OPEN);
+            assertThat(alert.target()).isEqualTo("CHA-EQ1");
+        });
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED);
+    }
+
+    @Test
+    void 기준정보에서_삭제된_설비의_남은_COMM_LOST_상태로_경보를_다시_열지_않는다() {
+        service.reload(AlertFixtures.settings(), AlertFixtures.master(Set.of("CHA-EQ1")));
+        equipment(store, "CHA-EQ1", EquipState.COMM_LOST);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "CHA-EQ1"));
+
+        service.reload(AlertFixtures.settings(), AlertFixtures.master(Set.of(), Set.of("S2-EQ1", "S2-EQ2")));
+
+        assertThat(repository.rows()).isEmpty();
+        assertThat(published).isEmpty();
     }
 
     @Test
@@ -498,6 +543,23 @@ class AlertServiceTest {
 
         assertThat(published).isEmpty();
         assertThat(repository.rows()).singleElement().extracting(Alert::id).isEqualTo(id);
+    }
+
+    @Test
+    void 재시작하면_저장된_충전기_통신_끊김을_해제하고_두_번_복구해도_해제_이력은_한_번() {
+        equipment(store, "CHA-EQ1", EquipState.COMM_LOST);
+        service.onTrackingChange(new TrackingChange(TrackingChange.Kind.EQUIPMENT, "CHA-EQ1"));
+        published.clear();
+
+        AlertService restarted = AlertService.create(repository, (channel, message) -> published.add(message), store,
+                AlertFixtures.settings(), AlertFixtures.master(Set.of("CHA-EQ1", "CHB-EQ1")), clock);
+        restarted.restore();
+        restarted.restore();
+
+        assertThat(repository.rows()).singleElement().extracting(Alert::status).isEqualTo(AlertStatus.CLEARED);
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED, AlertEventType.CLEARED);
+        assertThat(published).singleElement().isInstanceOf(AlertResponse.class);
     }
 
     @Test

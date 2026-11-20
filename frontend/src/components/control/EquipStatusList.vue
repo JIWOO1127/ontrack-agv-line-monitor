@@ -21,6 +21,7 @@ const groups = computed(() => equipmentGroups(props.equipments, props.vehicles, 
 const kits = computed(() => cellKitRows(props.layout, props.kitStocks))
 const unitText = (u) => {
   if (u.state === 'UNKNOWN' && u.comm === 'LOST') return uiText('통신 끊김')
+  if (u.state === 'UNKNOWN' && u.comm === 'NOT_MONITORED') return uiText('통신 감시 제외')
   if (u.state === 'UNKNOWN' && u.comm === 'NONE') return '—'
   return label(EQUIP_STATE_LABEL, u.state)
 }
@@ -49,7 +50,7 @@ const unitText = (u) => {
       <span class="mono">{{ d.id }}</span>
       <span class="ov-muted uname">{{ d.name }}</span>
       <span class="mono ov-faint rx" :title="uiText('마지막 수신')">{{
-        d.updatedAt != null && d.comm !== 'NONE' ? hms(d.updatedAt) : ''
+        d.updatedAt != null && !['NONE', 'NOT_MONITORED'].includes(d.comm) ? hms(d.updatedAt) : ''
       }}</span>
       <b :class="stateClass(d.state)">{{ unitText(d) }}</b>
     </button>

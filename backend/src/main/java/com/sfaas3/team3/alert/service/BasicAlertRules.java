@@ -28,10 +28,16 @@ public class BasicAlertRules {
 
     private final AlertBook book;
     private final Set<String> inverterEquipIds;
+    private final Set<String> nonMonitoredEquipIds;
 
     public BasicAlertRules(AlertBook book, Set<String> inverterEquipIds) {
+        this(book, inverterEquipIds, Set.of());
+    }
+
+    public BasicAlertRules(AlertBook book, Set<String> inverterEquipIds, Set<String> nonMonitoredEquipIds) {
         this.book = book;
         this.inverterEquipIds = Set.copyOf(inverterEquipIds);
+        this.nonMonitoredEquipIds = Set.copyOf(nonMonitoredEquipIds);
     }
 
     public List<Alert> onEquipment(EquipmentState s, Instant now) {
@@ -47,14 +53,34 @@ public class BasicAlertRules {
                         List.of(new AlertNote(faultType.name(), id + " 고장" + alarm)), now));
                 add(changed, book.ensureCleared(comm, now));
             }
-            case COMM_LOST -> add(changed, book.ensureOpen(comm, AlertLevel.WARNING,
-                    List.of(new AlertNote(AlertType.COMM_LOST.name(), id + " 신호 없음")), now));
+            case COMM_LOST -> {
+                if (nonMonitoredEquipIds.contains(id)) {
+                    add(changed, book.ensureCleared(comm, now));
+                } else {
+                    add(changed, book.ensureOpen(comm, AlertLevel.WARNING,
+                            List.of(new AlertNote(AlertType.COMM_LOST.name(), id + " 신호 없음")), now));
+                }
+            }
             case RUN, IDLE, STOP -> {
                 add(changed, book.ensureCleared(fault, now));
                 add(changed, book.ensureCleared(comm, now));
             }
         }
         return changed;
+    }
+
+    /** 기준정보 반영·재시작 시 이미 열려 있는 감시 제외 설비의 통신 끊김 경보를 해제한다. */
+    public List<Alert> clearNonMonitoredCommunicationAlerts(Instant now) {
+        List<Alert> changed = new ArrayList<>();
+        for (String equipId : nonMonitoredEquipIds) {
+            add(changed, book.ensureCleared(
+                    new Alert.Key(AlertType.COMM_LOST, TargetKind.EQUIPMENT, equipId), now));
+        }
+        return changed;
+    }
+
+    Set<String> nonMonitoredEquipIds() {
+        return nonMonitoredEquipIds;
     }
 
     public List<Alert> onLine(LineState s, Instant now) {

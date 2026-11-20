@@ -23,7 +23,7 @@
 | GET | `/api/kit-stocks` | 200 목록. **재고 기준 시트의 셀·키트 조합 전부**(셀·키트 순, 지금 기준정보 6개). T3-64 | |
 
 **메시지를 아직 못 받은 설비·구역·AGV**도 목록에 나온다(3D 화면이 기준정보 전체를 그려야 해서, 11/16 결정).
-이때 ID 말고는 모두 `null`(설비·구역 `state: null`, AGV `comm_lost: null`), 목록 필드는 `[]`이다.
+이때 ID 말고는 상태 값이 `null`(설비·구역 `state: null`, AGV `comm_lost: null`), 목록 필드는 `[]`이다. 설비의 `comm_monitored`는 아래 감시 대상 구분을 따른다.
 `COMM_LOST`는 "받다가 끊김", `null`은 "한 번도 받지 못함"이다.
 
 없는 ID는 404:
@@ -57,6 +57,7 @@
 {
   "equip_id": "S2-EQ1",
   "state": "FAULT",
+  "comm_monitored": true,
   "current_body_no": "PV5-261116-0002",
   "alarm_code": "E-102",
   "state_since": "2026-11-16T10:15:31.2+09:00",
@@ -80,7 +81,8 @@
 
 | 필드 | 뜻 |
 | --- | --- |
-| `state` | `RUN` 가동, `IDLE` 대기, `STOP` 정지, `FAULT` 고장, `COMM_LOST` 통신 끊김(5초), `null` 받은 적 없음 |
+| `state` | `RUN` 가동, `IDLE` 대기, `STOP` 정지, `FAULT` 고장, `COMM_LOST` 통신 끊김(5초), `null` 받은 적 없음 또는 통신 감시 제외 |
+| `comm_monitored` | 설비 통신 감시 여부. 기준정보 `equip_type=충전기`이면 `false`, 그 외(종류 누락 포함)는 `true`. 충전기는 AGV state로 충전 여부를 확인하며 설비 자체 status를 기다리지 않는다 |
 | `current_body_no` | 지금 설비에 있는 차체. 없으면 `null` |
 | `alarm_code` | 고장 코드. 고장이 아니면 `null` |
 | `state_since` | 지금 상태가 시작된 시각(서버 기준) |
@@ -90,6 +92,8 @@
 | `values` | 마지막 설비 값(`equip/{id}/data`)의 `values` 그대로. 키는 설비마다 다르고 서버는 키를 검사하지 않는다(아래 예시). 값이 `null`이면 그 태그를 못 읽은 것("값 모름")이다. 받은 적 없으면 `null`. **DB에 저장하지 않으므로 서버를 다시 켜면 다음 data가 올 때까지(약 1초) `null`**. T3-47 |
 | `values_ts` | 그 data 메시지의 `ts`. `values`가 `null`이면 `null`. 통신이 끊겨도 마지막 값은 남으므로 이 시각으로 오래된 값인지 본다 |
 | `recent_equip_events` | 설비가 보낸 이벤트(`equip/{id}/event`, 계약 §3.3). `ts` 순서로 오래된 것부터 최근 20개. `recent_events`(상태 변화)와 다른 목록이다. T3-47 |
+
+`comm_monitored=false`이면 `state`, `current_body_no`, `alarm_code`, `state_since`, `last_ts`, `last_received_at`, `utilization`은 `null`이다. 과거 상태 변화·설비 이벤트 이력은 보존한다. 화면은 통신 감시 제외 설비를 끊김 대수에서 제외하고 충전 여부는 AGV state로 표시한다. 기준정보 재적용 시 감시 대상이 바뀐 설비도 `/topic/equipments`로 전달한다.
 
 `values` 예시. 설비 DAS가 보내는 키(영어 snake_case, `docs/design/das-mapping.md` §8). 위 예시의 S2-EQ1처럼 data를 보내지 않는 설비는 `null`이다.
 

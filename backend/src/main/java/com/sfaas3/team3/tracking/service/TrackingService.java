@@ -171,7 +171,7 @@ public class TrackingService {
     public synchronized void checkCommLost() {
         Instant now = clock.instant();
         Instant silentSince = now.minus(active.commLostAfter());
-        for (EquipmentEvent event : equipments.checkCommLost(silentSince, now)) {
+        for (EquipmentEvent event : equipments.checkCommLost(silentSince, now, active.masterData().nonMonitoredEquipIds())) {
             repository.saveEquipment(equipments.find(event.equipId()).orElseThrow(), event);
             notifyChange(TrackingChange.Kind.EQUIPMENT, event.equipId());
         }
@@ -381,9 +381,17 @@ public class TrackingService {
      * 현재 상태(차량·설비·AGV·task)는 그대로 둔다: 기준정보에서 빠진 ID의 상태도 지우지 않는다(조회 목록에서만 빠진다).
      */
     public synchronized void reloadMasterData(MasterData next) {
+        Set<String> previousExcluded = active.masterData().nonMonitoredEquipIds();
         kitStocks.load(next, clock.instant());
         this.active = new Active(next);
         vehicles.useMasterData(next);
+        Set<String> changed = new LinkedHashSet<>(previousExcluded);
+        changed.addAll(next.nonMonitoredEquipIds());
+        for (String id : changed) {
+            if (next.equipIds().contains(id) && previousExcluded.contains(id) != next.nonMonitoredEquipIds().contains(id)) {
+                notifyChange(TrackingChange.Kind.EQUIPMENT, id);
+            }
+        }
     }
 
     /** 기준정보 하나와 그것으로 만든 것들. 함께 바뀌어야 하므로 한 객체로 묶는다 */

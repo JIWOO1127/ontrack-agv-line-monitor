@@ -18,6 +18,7 @@ import java.util.Set;
  * @param equipZones    설비 시트 equip_id → zone_id. 키트 이벤트를 셀에 매핑한다 (T3-64)
  * @param kitPolicies   재고 기준 시트 행(시트 순서). 받을 셀·키트 조합과 init·max·재주문점 (T3-64)
  * @param stationZones  스테이션 시트 station_id → zone_id. 공급 작업의 도착 셀을 찾는다 (T3-71)
+ * @param nonMonitoredEquipIds 자체 status를 발행하지 않아 통신 끊김 감시에서 제외하는 충전기 ID들
  */
 public record MasterData(
         Set<String> equipIds,
@@ -29,7 +30,16 @@ public record MasterData(
         Duration commLostAfter,
         Map<String, String> equipZones,
         List<KitPolicy> kitPolicies,
-        Map<String, String> stationZones) {
+        Map<String, String> stationZones,
+        Set<String> nonMonitoredEquipIds) {
+
+    /** 통신 감시 구분이 없는 기존 호출은 모든 설비를 감시한다. */
+    public MasterData(Set<String> equipIds, Set<String> zoneIds, Set<String> agvIds, Set<String> specCodes,
+                      Set<String> kitCodes, List<StepDef> steps, Duration commLostAfter,
+                      Map<String, String> equipZones, List<KitPolicy> kitPolicies, Map<String, String> stationZones) {
+        this(equipIds, zoneIds, agvIds, specCodes, kitCodes, steps, commLostAfter,
+                equipZones, kitPolicies, stationZones, Set.of());
+    }
 
     /** 키트 재고를 쓰지 않는 기준정보 (설비 → 구역·재고 기준 없음). 키트 이벤트는 모두 거부된다 */
     public MasterData(Set<String> equipIds, Set<String> zoneIds, Set<String> agvIds, Set<String> specCodes,
@@ -60,6 +70,11 @@ public record MasterData(
         equipZones = Map.copyOf(equipZones);
         kitPolicies = List.copyOf(kitPolicies);
         stationZones = Map.copyOf(stationZones);
+        nonMonitoredEquipIds = Set.copyOf(nonMonitoredEquipIds);
+    }
+
+    public boolean monitorsEquipment(String equipId) {
+        return !nonMonitoredEquipIds.contains(equipId);
     }
 
     /** 설비가 놓인 구역 (설비 시트 zone_id) */

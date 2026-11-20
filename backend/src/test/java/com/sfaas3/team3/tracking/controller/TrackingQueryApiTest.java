@@ -99,7 +99,8 @@ class TrackingQueryApiTest {
 
         assertThat(json).containsOnlyKeys("equip_id", "state", "current_body_no", "alarm_code", "state_since",
                 "last_ts", "last_received_at", "utilization", "recent_events",
-                "values", "values_ts", "recent_equip_events"); // 뒤 3개는 T3-47
+                "values", "values_ts", "recent_equip_events", "comm_monitored"); // 감시 대상 여부 포함
+        assertThat(json.get("comm_monitored")).isEqualTo(true);
         assertThat(json.get("state")).isEqualTo("FAULT");
         assertThat(json.get("alarm_code")).isEqualTo("E-102");
         assertThat((String) json.get("last_ts")).endsWith("+09:00");
@@ -110,6 +111,7 @@ class TrackingQueryApiTest {
     void 기준정보에_있지만_못_받은_설비_상세는_200_state_null() throws Exception {
         String body = okBody("/api/equipments/CHA-EQ1");
 
+        assertThat((Boolean) JsonPath.read(body, "$.comm_monitored")).isFalse();
         assertThat((Object) JsonPath.read(body, "$.state")).isNull();
         assertThat((List<?>) JsonPath.read(body, "$.recent_events")).isEmpty();
         assertThat((Object) JsonPath.read(body, "$.values")).isNull();

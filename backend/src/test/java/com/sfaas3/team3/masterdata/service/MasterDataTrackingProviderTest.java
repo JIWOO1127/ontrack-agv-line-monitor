@@ -27,6 +27,22 @@ class MasterDataTrackingProviderTest {
     }
 
     @Test
+    void only_explicit_charger_type_excludes_communication_monitoring() {
+        reader.editRow("equipment.json", "equip_id", "S1-EQ1", row -> {
+            row.put("equip_type", "알 수 없음");
+            row.put("das", null);
+        });
+        reader.editRow("equipment.json", "equip_id", "S1-EQ2", row -> row.remove("equip_type"));
+        reader.editRow("equipment.json", "equip_id", "S2-EQ1", row -> row.put("equip_type", ""));
+        reader.editRow("equipment.json", "equip_id", "S2-EQ2", row -> row.put("equip_type", null));
+        MasterData loaded = load();
+        assertThat(loaded.nonMonitoredEquipIds()).containsExactlyInAnyOrder("CHA-EQ1", "CHB-EQ1");
+        for (String id : java.util.List.of("S1-EQ1", "S1-EQ2", "S2-EQ1", "S2-EQ2")) {
+            assertThat(loaded.monitorsEquipment(id)).isTrue();
+        }
+    }
+
+    @Test
     void 적재된_기준정보를_M8_기준정보로_바꾸면_손으로_적은_값과_같다() {
         MasterData loaded = load();
         MasterData expected = TestMasterData.basic();

@@ -2,6 +2,7 @@
 // Ollama가 꺼져 있어도 이 표로 베트남어를 표시한다. 새 문구를 추가하면 이 표에도 넣는다
 // (controlLocale.spec.js가 빠진 문구를 찾는다). 식별자·숫자는 문구 밖에서 붙인다.
 export const VI_MESSAGES = {
+  'Communication monitoring excluded': 'Không giám sát kết nối',
   ' h ': ' giờ ',
   ' min': ' phút',
   ' min ': ' phút ',

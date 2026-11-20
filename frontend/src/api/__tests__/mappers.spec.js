@@ -326,10 +326,24 @@ describe('mappers: tracking.md 응답 모양', () => {
       state: 'UNKNOWN',
       comm: 'LOST',
     })
-    expect(mapEquipment({ equip_id: 'CHA-EQ1', state: null, recent_events: [] })).toMatchObject({
+    expect(
+      mapEquipment({
+        equip_id: 'CHA-EQ1',
+        state: 'COMM_LOST',
+        comm: 'LOST',
+        comm_monitored: false,
+        recent_events: [],
+      }),
+    ).toMatchObject({
       state: 'UNKNOWN',
-      comm: 'NONE',
+      comm: 'NOT_MONITORED',
+      commMonitored: false,
+      updatedAt: null,
       recentEvents: [],
+    })
+    expect(mapEquipment({ equip_id: 'X', state: null })).toMatchObject({
+      comm: 'NONE',
+      commMonitored: true,
     })
   })
 
