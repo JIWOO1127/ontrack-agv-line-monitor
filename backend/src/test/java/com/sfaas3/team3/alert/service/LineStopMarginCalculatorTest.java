@@ -223,6 +223,20 @@ class LineStopMarginCalculatorTest {
                 new AlertNote(AlertNote.ACTION_UNAVAILABLE, "S4 대체 투입 불가: S4 작업 중, 남은 20초"));
     }
 
+    // ---- BF 꽉 참과 입고 차단 (T3-87 3번) ----
+
+    @Test
+    void BF_1칸_찼으면_꽉_참은_다음_차_52초_입고_차단은_176초이고_여유는_입고_차단으로_계산한다() {
+        baseScene(); // t_next 52, 쉬는 AGV 18초
+        bf(store, LineCondition.RUN, 1);
+
+        MarginCalc c = calc();
+
+        assertThat(c.tBfFull()).isEqualTo(52);
+        assertThat(c.tFull()).isEqualTo(176);
+        assertThat(c.margin()).isEqualTo(176 - 18); // 3번 전과 같다
+    }
+
     // ---- 실행할 수 있는 대응만 (T3-87 5번) ----
 
     @Test

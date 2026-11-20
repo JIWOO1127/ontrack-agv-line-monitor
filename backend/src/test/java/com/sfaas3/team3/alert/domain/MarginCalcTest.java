@@ -44,4 +44,41 @@ class MarginCalcTest {
         assertThat(c.margin()).isEqualTo(INF);
         assertThat(c.state()).isEqualTo(MarginState.NO_RISK);
     }
+
+    // ---- BF가 실제로 꽉 차는 시점 t_bf_full과 입고 차단 시점 t_full (T3-87 3번) ----
+    // 택트 124초, BF 2칸, 다음 차가 M5를 나오기까지 52초
+
+    private static MarginCalc bf(int occupied, double tNext) {
+        int free = Math.max(0, 2 - occupied);
+        return new MarginCalc(occupied, 2, 124, tNext, free * 124 + tNext, 40, 40, 0);
+    }
+
+    @Test
+    void BF_1칸_찼으면_다음_차가_들어올_때_꽉_차고_그다음_차가_막힌다() {
+        MarginCalc c = bf(1, 52); // 슬랙 11/20 예시
+
+        assertThat(c.tBfFull()).isEqualTo(52);
+        assertThat(c.tFull()).isEqualTo(176); // 입고 차단: 여유는 이것으로 계산한다
+        assertThat(c.margin()).isEqualTo(176 - 40); // 여유는 바뀌지 않는다
+    }
+
+    @Test
+    void BF가_비었으면_두_대째가_들어올_때_꽉_찬다() {
+        MarginCalc c = bf(0, 52);
+
+        assertThat(c.tBfFull()).isEqualTo(124 + 52);
+        assertThat(c.tFull()).isEqualTo(2 * 124 + 52);
+    }
+
+    @Test
+    void 이미_꽉_찼으면_0초() {
+        assertThat(bf(2, 52).tBfFull()).isZero();
+        assertThat(new MarginCalc(3, 2, 124, 52, 52, 40, 40, 0).tBfFull()).isZero(); // 점유가 칸 수보다 많아도
+    }
+
+    @Test
+    void 메인_라인에_차가_없으면_빈_칸이_있을_때_무한대이고_이미_꽉_찼으면_0초() {
+        assertThat(bf(1, INF).tBfFull()).isInfinite();
+        assertThat(bf(2, INF).tBfFull()).isZero();
+    }
 }

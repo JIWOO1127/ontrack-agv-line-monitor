@@ -36,15 +36,18 @@ public record AlertResponse(
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    /** 정지 권고 계산 값(초, 반올림). 무한대는 null */
+    /**
+     * 정지 권고 계산 값(초, 반올림). 무한대는 null.
+     * tFullS = 입고 차단 시점(여유 계산에 씀), tBfFullS = BF가 꽉 차는 시점(표시용, T3-87). 저장하지 않고 계산한다.
+     */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record CalcResponse(int bfOccupied, int bfCapacity, Long taktS, Long tNextS, Long tFullS, Long tClearS,
-                               Long etaAgvS, Long etaCellS) {
+                               Long etaAgvS, Long etaCellS, Long tBfFullS) {
 
         static CalcResponse from(MarginCalc c) {
             return c == null ? null : new CalcResponse(c.bfOccupied(), c.bfCapacity(), seconds(c.takt()),
                     seconds(c.tNext()), seconds(c.tFull()), seconds(c.tClear()), seconds(c.etaAgv()),
-                    seconds(c.etaCell()));
+                    seconds(c.etaCell()), seconds(c.tBfFull()));
         }
 
         private static Long seconds(double value) {
