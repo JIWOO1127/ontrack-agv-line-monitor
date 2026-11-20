@@ -193,12 +193,15 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
   | `INTERSECTION_OCCUPIED` | 교차로 점유 대기 | **제안** (기준정보 공통 코드 "AGV 대기 사유"에 이미 있음) |
   | `EDGE_OCCUPIED` | 구간(통로) 점유 대기 | **제안** (같은 시트에 있음) |
   | `ROUTE_BLOCKED` | 경로 차단 | **제안** (같은 시트에 있음) |
+  | `LOAD_MISMATCH` | 픽업 중(`TO_PICKUP`·`LOADING`) AGV가 보고한 `loads`가 비어 있지 않은데 기대 적재물(차체 `body_no`, 없으면 `task_id`)이 없음. 다른 차체·적재물을 실은 것(잘못된 셀 픽업 등)으로 보고 보정·재배정하지 않는다 | main에 있음 (`TaskBoard.onAgvProgress`, T3-95) |
+  | `DEADLOCK_SUSPECTED` | 교착 의심: AGV끼리 서로 기다리는 순환을 찾음. 자동 해소·재배정·우회는 하지 않는다 | **제안** (T3-42 PR #112 브랜치에만 있음, main 미병합. #112 병합 때 확정) |
 
   - 구현 상태의 근거: 2026-11-18 `origin/main`(e5f4e6a)의 `fms/src/main/java/com/sfaas3/team3/fms/mqtt/FmsMqttHandler.java`(`AGV_LOST` 48행, `ORDER_CANCELLED[_LOADED]` 75~76행·371행)와 `origin/feat/fms-kit-supply`(PR #86 브랜치, 83~84행·437행)를 읽어 확인했다. 실제로 MQTT로 나가는지(실행)는 확인하지 못했다.
-  - **`Dispatcher`의 내부 대기 사유는 `block_cause`가 아니다.** `NO_IDLE_AGV`, `NO_ROUTE`, `UNKNOWN_NODE`, `NO_CELL`, `UNKNOWN_SPEC`, `NO_SOURCE`, `INTERNAL_ERROR`는 `Dispatcher.Waiting.reason`(배정 라운드에서 아직 배정하지 못한 task의 사유)이고, 이 값을 `fms/task`로 내보내는 코드는 main에서 찾지 못했다(`Round.waiting()`을 읽는 곳 없음). 배정 전 task는 `PLANNED` 그대로이고 `BLOCKED`가 아니다. `block_cause`는 `TaskBoard.block(agvId, cause)`가 `BLOCKED`로 바꿀 때만 채운다(그 호출은 `AGV_LOST`, `ORDER_CANCELLED[_LOADED]`뿐). `UNKNOWN_NODE`는 이름이 같지만 `block_cause`로 나가는 경로는 확인하지 못했다(`[확인 필요]`: 이 값을 표에서 뺄지).
+  - **`Dispatcher`의 내부 대기 사유는 `block_cause`가 아니다.** `NO_IDLE_AGV`, `NO_ROUTE`, `UNKNOWN_NODE`, `NO_CELL`, `UNKNOWN_SPEC`, `NO_SOURCE`, `INTERNAL_ERROR`는 `Dispatcher.Waiting.reason`(배정 라운드에서 아직 배정하지 못한 task의 사유)이고, 이 값을 `fms/task`로 내보내는 코드는 main에서 찾지 못했다(`Round.waiting()`을 읽는 곳 없음). 배정 전 task는 `PLANNED` 그대로이고 `BLOCKED`가 아니다. `block_cause`는 `TaskBoard.block(agvId, cause)`가 `BLOCKED`로 바꿀 때(그 호출은 `AGV_LOST`, `ORDER_CANCELLED[_LOADED]`뿐)와 `TaskBoard.onAgvProgress`가 적재물 불일치로 `LOAD_MISMATCH`를 넣을 때 채운다. `UNKNOWN_NODE`는 이름이 같지만 `block_cause`로 나가는 경로는 확인하지 못했다(`[확인 필요]`: 이 값을 표에서 뺄지).
   - 점유 대기도 `BLOCKED`로 알린다. 대기가 풀리면 FMS는 task를 막히기 전 단계로 되돌리고 `block_cause`를 `null`로 보내며 `revision`을 올린다.
   - `[확인 필요]` 점유 대기마다 `fms/task`가 한 번씩 더 나가면 짧은 대기에도 `revision`이 계속 오른다. 일정 시간(예: 3초) 이상 기다린 때만 `BLOCKED`로 알릴지 정해야 한다. 이 값은 지어내지 않고 FMS·기준정보 담당과 정한다.
-  - `[확인 필요]` 교착(서로 기다림) 사유 값. 기준정보 "AGV 대기 사유"에는 없다. T3-42 교착 규칙이 정해지면 값을 정한다.
+  - `[확인 필요]` 교착(서로 기다림) 사유 값. 기준정보 "AGV 대기 사유"에는 없다. T3-42 교착 규칙이 정해지면 값을 정한다. 지금 제안 값은 위 표의 `DEADLOCK_SUSPECTED`(PR #112)이고, 이 문장은 #112 병합 때 정리한다(T3-95).
+  - `LOAD_MISMATCH`·`DEADLOCK_SUSPECTED`의 근거: 2026-11-20 `origin/main`(77dc1e0)의 `fms/.../task/domain/TaskBoard.java`(`onAgvProgress`, `setBlockCause("LOAD_MISMATCH")` 516행)와 `origin/feat/T3-42-fms-traffic`(PR #112, c7c2aba)의 `FmsMqttHandler.trafficCause`(`DEADLOCK_SUSPECTED`)를 읽어 확인했다. 실제로 MQTT로 나가는지(실행)는 확인하지 못했다. 이 두 원인을 경보(`TASK_BLOCKED` 제안)로 알리는 규칙은 T3-94에서 정한다(`docs/design/agv-fault-handling.md` §7.3-1, PR #124).
   - `[확인 필요]` 대기하는 노드·구간 이름(`INT-01` 등)을 따로 필드로 줄지, `detail`로 줄지. 지금 `fms/task`에는 둘 다 없다.
   - `[확인 필요]` `CHARGING`, `LOADING`, `UNLOADING`은 "AGV 대기 사유"에 있지만 막힌 것이 아니라 정상 단계라 `block_cause`에 쓰지 않는다.
 - `fms/assignment`는 FMS가 `fms/task`보다 먼저 보낼 수 있다. OnTrack은 먼저 온 배정을 버리지 않는다.
