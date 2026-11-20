@@ -355,11 +355,19 @@ describe('가짜 발생기 — 멈춘 이유·통신 끊김 원인 (T3-76 AGV �
     const id = bad[0].item.agvId
     const mine = bad.filter((m) => m.item.agvId === id)
     expect(mine.every((m) => !m.item.driving)).toBe(true)
-    const after = msgs.filter(
-      (m) => m.kind === 'agv' && m.item.agvId === id && m.at > mine.at(-1).at,
+    // 첫 멈춤 구간이 끝난 바로 다음 보고를 본다. 창 안에서 같은 AGV가 다시 멈출 수 있어
+    // 마지막 멈춤 뒤로 보면 창 끝에 걸린다 (T3-91)
+    const reports = msgs.filter((m) => m.kind === 'agv' && m.item.agvId === id && m.at >= bad[0].at)
+    const releaseIdx = reports.findIndex(
+      (m) => !m.item.errors.some((e) => e.code === 'actionError'),
     )
-    expect(after.length).toBeGreaterThan(0)
-    expect(after[0].item.errors.some((e) => e.code === 'actionError')).toBe(false)
+    expect(releaseIdx).toBeGreaterThan(0)
+    const firstStallEnd = reports[releaseIdx - 1]
+    const released = reports[releaseIdx]
+    // 첫 멈춤은 stallHoldMs 동안 이어지고, 다음 멈춤(stallEveryMs 뒤)이 오기 전에 풀린다
+    expect(firstStallEnd.at - bad[0].at).toBeGreaterThanOrEqual(CFG.stallHoldMs - 1000)
+    expect(released.at - bad[0].at).toBeLessThan(CFG.stallHoldMs + CFG.stallEveryMs)
+    expect(released.item.errors).toEqual([])
     expect(msgs.some((m) => m.kind === 'alert' && m.item.kind === 'AGV_STALLED')).toBe(false)
   })
 

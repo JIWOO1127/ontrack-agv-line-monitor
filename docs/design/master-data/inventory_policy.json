@@ -40,11 +40,11 @@
     {
       "zone_id": "S4",
       "kit_code": "KIT-S1",
-      "init_stock": 0,
-      "max_stock": 1,
-      "reorder_point": 0,
-      "supply_qty": 1,
-      "reference": "가정: 패신저가 S4로 배차될 때 1개 요청 (상시 보유 안 함)"
+      "init_stock": 4,
+      "max_stock": 6,
+      "reorder_point": 2,
+      "supply_qty": 3,
+      "reference": "T3-91: S4 KIT-S2와 같게 맞춤 (패신저 초과 물량 대비 상시 보유)"
     },
     {
       "zone_id": "S4",
@@ -58,11 +58,11 @@
     {
       "zone_id": "S4",
       "kit_code": "KIT-S3",
-      "init_stock": 0,
-      "max_stock": 1,
-      "reorder_point": 0,
-      "supply_qty": 1,
-      "reference": "가정: WAV가 S4로 배차될 때 1개 요청"
+      "init_stock": 4,
+      "max_stock": 6,
+      "reorder_point": 2,
+      "supply_qty": 3,
+      "reference": "T3-91: S4 KIT-S2와 같게 맞춤 (WAV 초과 물량 대비 상시 보유)"
     }
   ]
 }

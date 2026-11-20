@@ -53,9 +53,9 @@ class KitStockTrackingTest {
                         tuple("S1", "KIT-S1", 6, 8, 3, T0),
                         tuple("S2", "KIT-S2", 6, 8, 3, T0),
                         tuple("S3", "KIT-S3", 3, 4, 1, T0),
-                        tuple("S4", "KIT-S1", 0, 1, 0, T0),
+                        tuple("S4", "KIT-S1", 4, 6, 2, T0),
                         tuple("S4", "KIT-S2", 4, 6, 2, T0),
-                        tuple("S4", "KIT-S3", 0, 1, 0, T0));
+                        tuple("S4", "KIT-S3", 4, 6, 2, T0));
     }
 
     @Test
@@ -118,7 +118,7 @@ class KitStockTrackingTest {
         accept(kitConsumed("S4-EQ1", "KIT-S2", 3));
 
         assertThat(qty("S4", "KIT-S2")).isEqualTo(3);
-        assertThat(qty("S4", "KIT-S1")).isEqualTo(0); // init_stock 그대로
+        assertThat(qty("S4", "KIT-S1")).isEqualTo(4); // init_stock 그대로
     }
 
     // ---- 중복·순서 ----
@@ -184,7 +184,7 @@ class KitStockTrackingTest {
         assertRejected(kitSupplied("M1-EQ1", "KIT-S1", 1, 1), RejectReason.UNKNOWN_ID); // 셀이 아닌 구역
 
         assertThat(service.equipEvents("S1-EQ1")).isEmpty();
-        assertThat(service.kitStocks()).extracting(KitStock::qty).containsExactly(6, 6, 3, 0, 4, 0);
+        assertThat(service.kitStocks()).extracting(KitStock::qty).containsExactly(6, 6, 3, 4, 4, 4);
         assertThat(changes).isEmpty();
     }
 

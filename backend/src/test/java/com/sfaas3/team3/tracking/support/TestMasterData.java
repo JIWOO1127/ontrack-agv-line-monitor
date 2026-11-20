@@ -55,9 +55,9 @@ public final class TestMasterData {
                 new KitPolicy("S1", "KIT-S1", 6, 8, 3),
                 new KitPolicy("S2", "KIT-S2", 6, 8, 3),
                 new KitPolicy("S3", "KIT-S3", 3, 4, 1),
-                new KitPolicy("S4", "KIT-S1", 0, 1, 0),
+                new KitPolicy("S4", "KIT-S1", 4, 6, 2),
                 new KitPolicy("S4", "KIT-S2", 4, 6, 2),
-                new KitPolicy("S4", "KIT-S3", 0, 1, 0));
+                new KitPolicy("S4", "KIT-S3", 4, 6, 2));
     }
 
     /** stations.json station_id → zone_id (T3-71) */
