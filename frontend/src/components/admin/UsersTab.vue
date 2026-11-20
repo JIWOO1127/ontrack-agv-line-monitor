@@ -134,7 +134,7 @@ onMounted(load)
   <div class="ut">
     <p
       v-if="message"
-      class="ad-msg"
+      class="aa-msg"
       :class="{ bad: messageBad }"
       role="status"
       data-test="users-message"
@@ -143,11 +143,11 @@ onMounted(load)
     </p>
 
     <section
-      class="pv-card"
+      class="ut-new"
       :aria-label="t('관제 요원 발급', 'Create operator', '管制担当者の発行', '创建监控员')"
     >
-      <header class="pv-card-head">
-        <h2>{{ t('관제 요원 발급', 'Create operator', '管制担当者の発行', '创建监控员') }}</h2>
+      <h2>
+        {{ t('관제 요원 발급', 'Create operator', '管制担当者の発行', '创建监控员') }}
         <span class="sub">{{
           t(
             '역할은 항상 관제 요원입니다. 관리자는 1명이라 추가할 수 없습니다.',
@@ -156,8 +156,8 @@ onMounted(load)
             '角色始终为监控员，管理员只能有一名。',
           )
         }}</span>
-      </header>
-      <form class="pv-card-body new" novalidate data-test="user-form" @submit.prevent="onCreate">
+      </h2>
+      <form class="new" novalidate data-test="user-form" @submit.prevent="onCreate">
         <label class="fld">
           <span>{{
             t(
@@ -209,7 +209,7 @@ onMounted(load)
           />
           <span v-for="(r, i) in errorOf('password')" :key="i" class="ad-err">{{ r }}</span>
         </label>
-        <button type="submit" class="pv-btn primary" :disabled="creating" data-test="user-create">
+        <button type="submit" class="aa-btn primary" :disabled="creating" data-test="user-create">
           {{
             creating
               ? t('만드는 중…', 'Creating…', '作成中…', '正在创建…')
@@ -219,28 +219,24 @@ onMounted(load)
       </form>
     </section>
 
-    <section
-      class="pv-card ad-card"
-      :aria-label="t('관제 요원 목록', 'Operator list', '管制担当者一覧', '监控员列表')"
-    >
-      <header class="pv-card-head">
-        <h2>{{ t('관제 요원', 'Operators', '管制担当者', '监控员') }}</h2>
-        <span class="sub">{{
-          t(
-            `${total}명`,
-            `${total} users`,
-            `${total} 人`,
-            `${total} người dùng`,
-            `${total} 人`,
-            `${total} người dùng`,
-          )
-        }}</span>
-        <button type="button" class="pv-btn pv-right" :disabled="loading" @click="load">
+    <div class="aa-bar">
+      <span class="aa-count"
+        >{{ t('관제 요원', 'Operators', '管制担当者', '监控员') }}
+        <span class="mono">{{ total }}</span
+        >{{ t('명', 'users', '人', '人', 'người dùng') }}</span
+      >
+      <div class="aa-right">
+        <button type="button" class="aa-btn" :disabled="loading" @click="load">
           {{ t('새로 고침', 'Refresh', '更新', '刷新') }}
         </button>
-      </header>
-      <p v-if="listError" class="ad-msg bad lmsg">{{ listError }}</p>
-      <div class="ad-scroll">
+      </div>
+    </div>
+    <p v-if="listError" class="aa-msg bad">{{ listError }}</p>
+    <div class="aa-body">
+      <section
+        class="aa-grid"
+        :aria-label="t('관제 요원 목록', 'Operator list', '管制担当者一覧', '监控员列表')"
+      >
         <table>
           <thead>
             <tr>
@@ -251,17 +247,17 @@ onMounted(load)
               <th scope="col">
                 {{ t('마지막 로그인', 'Last login', '最終ログイン', '最后登录') }}
               </th>
-              <th scope="col">
+              <th scope="col" class="r">
                 <span class="sr">{{ t('동작', 'Actions', '操作', '操作') }}</span>
               </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="u in users" :key="u.employeeNo" data-test="user-row">
-              <td class="mono">{{ u.employeeNo }}</td>
+              <td class="mono key">{{ u.employeeNo }}</td>
               <td>{{ u.name }}</td>
               <td>
-                <span class="pv-badge" :class="{ bad: !u.active }">{{
+                <span class="ut-state" :class="{ off: !u.active }">{{
                   u.active
                     ? t('사용', 'Active', '有効', '启用')
                     : t('중지', 'Suspended', '停止', '停用')
@@ -273,7 +269,7 @@ onMounted(load)
                 <div class="ad-row-actions">
                   <button
                     type="button"
-                    class="pv-btn"
+                    class="aa-btn sm"
                     :disabled="toggling"
                     data-test="user-toggle"
                     @click="onToggle(u)"
@@ -296,17 +292,17 @@ onMounted(load)
             </tr>
           </tbody>
         </table>
-      </div>
-      <footer v-if="pages > 1" class="pager">
-        <button type="button" class="pv-btn" :disabled="page === 0" @click="go(page - 1)">
-          {{ t('이전', 'Previous', '前へ', '上一页') }}
-        </button>
-        <span class="mono">{{ page + 1 }} / {{ pages }}</span>
-        <button type="button" class="pv-btn" :disabled="page + 1 >= pages" @click="go(page + 1)">
-          {{ t('다음', 'Next', '次へ', '下一页') }}
-        </button>
-      </footer>
-    </section>
+      </section>
+    </div>
+    <footer v-if="pages > 1" class="pager">
+      <button type="button" class="aa-btn sm" :disabled="page === 0" @click="go(page - 1)">
+        {{ t('이전', 'Previous', '前へ', '上一页') }}
+      </button>
+      <span class="mono">{{ page + 1 }} / {{ pages }}</span>
+      <button type="button" class="aa-btn sm" :disabled="page + 1 >= pages" @click="go(page + 1)">
+        {{ t('다음', 'Next', '次へ', '下一页') }}
+      </button>
+    </footer>
 
     <ConfirmDialog
       :open="!!confirmUser"
@@ -343,17 +339,38 @@ onMounted(load)
 
 <style scoped>
 .ut {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+}
+.ut-new {
+  flex: none;
+  padding: 10px 16px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.ut-new h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.ut-new h2 .sub {
+  margin-left: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 400;
 }
 .new {
+  display: flex;
   flex-direction: row;
   align-items: flex-start;
   flex-wrap: wrap;
+  gap: 8px 12px;
 }
-.new > .pv-btn {
+.new > .aa-btn {
   margin-top: 19px;
+  height: 30px;
 }
 .fld {
   display: flex;
@@ -363,15 +380,21 @@ onMounted(load)
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
-.lmsg {
-  margin: 10px 14px 0;
+.ut-state {
+  font-size: var(--fs-sm);
+}
+.ut-state.off {
+  color: var(--critical);
 }
 .pager {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
 }
 .sr {
   position: absolute;

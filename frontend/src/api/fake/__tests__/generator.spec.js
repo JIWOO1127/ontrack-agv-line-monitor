@@ -180,6 +180,49 @@ describe('가짜 발생기', () => {
     expect(idle.find((m) => m.item.nextArrivalSec != null)).toBeTruthy()
   })
 
+  it('라인 구역이 막히면 라인 막힘 경보(CRITICAL)를 열고 풀리면 해제한다 (서버 BasicAlertRules.onLine과 같은 규칙)', () => {
+    const LINE = ['IN', 'M1', 'M2', 'M3', 'M4', 'M5', 'BF']
+    const gen = createGenerator(sheets, { now: T0, random: seededRandom(9), config: QUIET })
+    const msgs = run(gen, T0, T0 + 900_000, 200)
+    const blockedZones = new Set(
+      msgs
+        .filter(
+          (m) => m.kind === 'zone' && m.item.state === 'BLOCKED' && LINE.includes(m.item.zoneId),
+        )
+        .map((m) => m.item.zoneId),
+    )
+    expect(blockedZones.size).toBeGreaterThan(0) // 이 장면에서 실제로 막힌다
+    const alerts = msgs.filter((m) => m.kind === 'alert' && m.item.kind === 'LINE_BLOCKED')
+    // 막힌 구역마다 열린 CRITICAL 경보가 있고, 대상은 라인 구역뿐(셀 구역은 서버도 라인 상태가 아니라 경보 없음)
+    for (const z of blockedZones)
+      expect(
+        alerts.some(
+          (m) => m.item.target === z && m.item.level === 'CRITICAL' && m.item.state === 'OPEN',
+        ),
+      ).toBe(true)
+    expect(alerts.every((m) => LINE.includes(m.item.target))).toBe(true)
+    expect(alerts.some((m) => m.item.state === 'CLEARED')).toBe(true)
+  })
+
+  it('라인 막힘 경보는 같은 구역에서 막힌 동안 하나만 열려 있다', () => {
+    const gen = createGenerator(sheets, { now: T0, random: seededRandom(9), config: QUIET })
+    const msgs = run(gen, T0, T0 + 900_000, 200)
+    const open = new Map() // 구역 → 지금 열려 있는 경보 id
+    const wrong = [] // 해제하려는 경보가 열린 것이 아니거나, 이미 열린 구역에 새 경보가 겹쳐 열린 경우
+    for (const m of msgs.filter((x) => x.kind === 'alert' && x.item.kind === 'LINE_BLOCKED')) {
+      const { target, id, state } = m.item
+      if (state === 'CLEARED') {
+        if (open.get(target) !== id) wrong.push(`${target} ${id} 해제`)
+        open.delete(target)
+      } else if (!open.has(target)) {
+        open.set(target, id)
+      } else if (open.get(target) !== id) {
+        wrong.push(`${target} ${id} 겹침`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
   it('권고 확인: OPEN → ACKED, 두 번 확인해도 같은 결과, 없는 id는 null', () => {
     const gen = createGenerator(sheets, { now: T0, random: seededRandom(9), config: QUIET })
     run(gen, T0, T0 + 40_000, 200)

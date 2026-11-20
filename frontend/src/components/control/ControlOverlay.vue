@@ -178,7 +178,8 @@ const agvSelected = computed(() => ['agv', 'vehicle'].includes(plant.selected?.k
 // ---- 위치 계산용 CSS 변수 ----
 const G = 'var(--gap)'
 const layoutVars = computed(() => ({
-  '--ov-top': `calc(var(--header-h) + ${G})`,
+  // 오버레이는 헤더 아래 영역(.app-main) 안에 있으므로 헤더 높이를 더하지 않는다
+  '--ov-top': G,
   '--ov-side-bottom': ui.bottom
     ? `calc(var(--drawer-bottom-h) + var(--handle) + ${G} * 2)`
     : `calc(var(--handle) + ${G})`,
@@ -188,9 +189,7 @@ const layoutVars = computed(() => ({
   '--ov-right-occ-h': ui.right
     ? `calc(var(--drawer-right-w) + var(--handle) + ${G} * 2)`
     : `calc(var(--handle) + ${G})`,
-  '--ov-card-top': banner.value.length
-    ? `calc(var(--header-h) + ${G} + var(--banner-h) + 8px)`
-    : `calc(var(--header-h) + ${G})`,
+  '--ov-card-top': banner.value.length ? `calc(${G} + var(--banner-h) + 8px)` : G,
 }))
 
 // Esc → 선택 해제 (입력창에서는 무시)

@@ -73,7 +73,9 @@ describe('LoginView', () => {
       expect(wrapper.text()).toContain('Mã nhân viên')
       expect(wrapper.text()).toContain('Mật khẩu')
       expect(wrapper.get('button[type="submit"]').text()).toBe('Đăng nhập')
-      expect(wrapper.get('input[name="employeeNo"]').attributes('placeholder')).toBe('8 chữ số')
+      expect(wrapper.get('input[name="employeeNo"]').attributes('placeholder')).toBe(
+        'VD: 20261116 (8 chữ số)',
+      )
     } finally {
       await useControlLocale().setLanguage('ko', { translate: false })
     }

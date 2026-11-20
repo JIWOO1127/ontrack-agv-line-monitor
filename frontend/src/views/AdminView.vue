@@ -43,6 +43,77 @@ const versionsError = ref('')
 const version = computed(() => versions.value[0]?.version ?? null)
 const applied = ref('')
 
+// 제목 옆 요약 숫자 (목업의 머리 띠). 사용자 탭은 목록이 자기 머리에 숫자를 가진다.
+const SUBTITLE = {
+  master: [
+    '3D 배치 · 설비 · AGV · 사양 · 라우팅 · 운영 기준을 정하는 표',
+    'Tables that define 3D layout, equipment, AGVs, specifications, routing and operating rules',
+    '3D配置・設備・AGV・仕様・ルーティング・運用基準を定める表',
+    '定义3D布局、设备、AGV、规格、路由和运行标准的表格',
+    'Các bảng xác định bố cục 3D, thiết bị, AGV, quy cách, lộ trình và tiêu chuẩn vận hành',
+  ],
+  agvs: [
+    'AGV 기준정보 · 등록·수정·삭제는 새 버전이 된다',
+    'AGV master data · adding, editing or deleting creates a new version',
+    'AGVマスターデータ・登録・修正・削除は新しいバージョンになります',
+    'AGV 主数据 · 添加、修改、删除都会生成新版本',
+    'Dữ liệu gốc AGV · thêm, sửa, xóa sẽ tạo phiên bản mới',
+  ],
+  equipment: [
+    '설비 기준정보 · 신호·사이클·키트 재고 기준',
+    'Equipment master data · signals, cycle times and kit stock rules',
+    '設備マスターデータ・信号・サイクル・キット在庫基準',
+    '设备主数据 · 信号、节拍、套件库存标准',
+    'Dữ liệu gốc thiết bị · tín hiệu, chu kỳ, tiêu chuẩn tồn kho bộ kit',
+  ],
+  users: [
+    '관제 요원 계정 발급과 중지',
+    'Issue and suspend operator accounts',
+    '管制担当者アカウントの発行と停止',
+    '创建和停用监控员账号',
+    'Cấp và tạm dừng tài khoản nhân viên giám sát',
+  ],
+}
+const rowsOf = (k) => sheets.value?.[k]?.rows ?? []
+const summary = computed(() => {
+  if (!sheets.value) return []
+  if (tab.value === 'master')
+    return [
+      [t('시트', 'Sheets', 'シート', '工作表', 'Trang tính'), Object.keys(sheets.value).length],
+      [t('구역', 'Zones', 'エリア', '区域', 'Khu vực'), rowsOf('zones').length],
+      [t('설비', 'Equipment', '設備', '设备', 'Thiết bị'), rowsOf('equipment').length],
+      ['AGV', rowsOf('agvs').length],
+    ]
+  if (tab.value === 'agvs') {
+    const rows = rowsOf('agvs')
+    const body = rows.filter((r) => r.agv_kind === '차체').length
+    return [
+      [
+        t('등록', 'Registered', '登録', '已登记', 'Đã đăng ký'),
+        t(
+          `${rows.length}대`,
+          `${rows.length} units`,
+          `${rows.length} 台`,
+          `${rows.length} 台`,
+          `${rows.length} xe`,
+        ),
+      ],
+      [t('부품 AGV', 'Parts AGV', '部品AGV', '零部件AGV', 'AGV linh kiện'), rows.length - body],
+      [t('차체 AGV', 'Body AGV', '車体AGV', '车身AGV', 'AGV thân xe'), body],
+    ]
+  }
+  if (tab.value === 'equipment') {
+    const n = rowsOf('equipment').length
+    return [
+      [
+        t('설비', 'Equipment', '設備', '设备', 'Thiết bị'),
+        t(`${n}대`, `${n} units`, `${n} 台`, `${n} 台`, `${n} thiết bị`),
+      ],
+    ]
+  }
+  return []
+})
+
 async function loadVersions() {
   try {
     versions.value = await fetchVersions()
@@ -92,119 +163,100 @@ onMounted(load)
 
 <template>
   <div class="ad-page">
-    <header class="page-head">
-      <h1>{{ t('관리', 'Admin', '管理', '管理') }}</h1>
-      <nav
-        class="ad-tabs"
-        role="tablist"
-        :aria-label="t('관리 탭', 'Admin tabs', '管理タブ', '管理选项卡')"
-      >
-        <button
-          v-for="t in TABS"
-          :key="t.id"
-          type="button"
-          role="tab"
-          class="ad-tab"
-          :class="{ 'is-active': tab === t.id }"
-          :aria-selected="tab === t.id"
-          :data-test="`tab-${t.id}`"
-          @click="pick(t.id)"
-        >
-          {{ tabLabel(t) }}
-        </button>
-      </nav>
+    <header class="aa-head">
+      <div class="aa-title">
+        <h1>{{ t('관리', 'Admin', '管理', '管理') }}</h1>
+        <span class="aa-sub">{{ t(...SUBTITLE[tab]) }}</span>
+      </div>
+      <dl v-if="summary.length" class="aa-sum" data-test="admin-summary">
+        <div v-for="[k, v] in summary" :key="k">
+          <dt>{{ k }}</dt>
+          <dd class="mono">{{ v }}</dd>
+        </div>
+      </dl>
       <span v-if="version != null && tab !== 'users'" class="ver mono" data-test="current-version">
         {{ t('기준정보', 'Master data', 'マスターデータ', '主数据') }} v{{ version }}
       </span>
     </header>
+    <nav
+      class="aa-tabs"
+      role="tablist"
+      :aria-label="t('관리 탭', 'Admin tabs', '管理タブ', '管理选项卡')"
+    >
+      <button
+        v-for="item in TABS"
+        :key="item.id"
+        type="button"
+        role="tab"
+        class="aa-tab"
+        :class="{ 'is-active': tab === item.id }"
+        :aria-selected="tab === item.id"
+        :data-test="`tab-${item.id}`"
+        @click="pick(item.id)"
+      >
+        {{ tabLabel(item) }}
+      </button>
+    </nav>
 
-    <p v-if="applied && tab !== 'users'" class="ad-msg" role="status" data-test="applied">
+    <p v-if="applied && tab !== 'users'" class="aa-msg" role="status" data-test="applied">
       {{ applied }}
     </p>
-    <p v-if="loadError && tab !== 'users'" class="ad-msg bad" role="alert" data-test="load-error">
+    <p v-if="loadError && tab !== 'users'" class="aa-msg bad" role="alert" data-test="load-error">
       {{ loadError }}
-      <button type="button" class="pv-btn" @click="load">
+      <button type="button" class="aa-link" @click="load">
         {{ t('다시 읽기', 'Reload', '再読み込み', '重新加载') }}
       </button>
     </p>
 
-    <UsersTab v-if="tab === 'users'" />
-    <template v-else-if="sheets">
-      <MasterSheetsTab
-        v-if="tab === 'master'"
-        :sheets="sheets"
-        :versions="versions"
-        :versions-error="versionsError"
-        @applied="onApplied"
-      />
-      <RowsTab v-else :sheet="tab" :sheets="sheets" :version="version" @applied="onApplied" />
-    </template>
-    <p v-else-if="!loadError" class="ad-dim">
-      {{
-        t(
-          '기준정보를 읽는 중…',
-          'Loading master data…',
-          'マスターデータを読み込み中…',
-          '正在加载主数据…',
-        )
-      }}
-    </p>
+    <div class="aa-content">
+      <UsersTab v-if="tab === 'users'" />
+      <template v-else-if="sheets">
+        <MasterSheetsTab
+          v-if="tab === 'master'"
+          :sheets="sheets"
+          :versions="versions"
+          :versions-error="versionsError"
+          @applied="onApplied"
+        />
+        <RowsTab v-else :sheet="tab" :sheets="sheets" :version="version" @applied="onApplied" />
+      </template>
+      <p v-else-if="!loadError" class="ad-dim aa-wait">
+        {{
+          t(
+            '기준정보를 읽는 중…',
+            'Loading master data…',
+            'マスターデータを読み込み中…',
+            '正在加载主数据…',
+          )
+        }}
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* 목업(관리 화면): 화면 전체 폭, 흰 머리 띠 + 탭 줄, 본문은 연한 바탕 */
 .ad-page {
   height: calc(100vh - var(--header-h, 48px));
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 16px 24px 32px;
-}
-.page-head {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-.page-head h1 {
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 600;
-}
-.ad-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--line);
-}
-.ad-tab {
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  cursor: pointer;
-}
-.ad-tab:hover {
+  overflow: hidden;
+  background: var(--surface-2);
   color: var(--text);
 }
-.ad-tab.is-active {
-  color: var(--text);
-  font-weight: 600;
-  border-bottom-color: var(--text);
+.aa-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
-.ad-tab:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
+.aa-wait {
+  margin: 16px;
 }
 .ver {
   margin-left: auto;
   color: var(--text-2);
   font-size: var(--fs-sm);
-}
-.ad-msg .pv-btn {
-  margin-left: 8px;
 }
 </style>

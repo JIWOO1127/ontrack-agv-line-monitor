@@ -104,4 +104,39 @@ const emit = defineEmits(['view'])
   font-size: var(--fs-md);
   border-color: var(--critical);
 }
+
+/* 위험 경보는 배경과 아이콘을 천천히 깜빡여 눈에 띄게 한다.
+   1.2초에 한 번(약 0.8Hz)이라 초당 3회 미만이다. 움직임 줄이기 설정이면 끈다. */
+.banner {
+  animation: banner-blink 1.2s ease-in-out infinite;
+}
+.lv svg {
+  animation: banner-icon-blink 1.2s ease-in-out infinite;
+}
+@keyframes banner-blink {
+  0%,
+  100% {
+    background: var(--critical-bg);
+    box-shadow: 0 0 0 0 rgb(210 60 60 / 0%);
+  }
+  50% {
+    background: #f6bcbc;
+    box-shadow: 0 0 0 4px rgb(210 60 60 / 35%);
+  }
+}
+@keyframes banner-icon-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner,
+  .lv svg {
+    animation: none;
+  }
+}
 </style>

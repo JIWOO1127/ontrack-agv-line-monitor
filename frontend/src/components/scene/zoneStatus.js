@@ -11,6 +11,7 @@ import { COLORS, STATE_LABEL, toneColor } from './colors'
 import { makeLabel, setText, setClass } from './sceneUtil'
 import { uiText } from '@/components/control/displayText'
 import { unitLocalX } from './sceneLayout'
+import { mainBlockedTagText } from '@/domain/lineBlocked'
 
 const CIRCLED = ['①', '②', '③', '④']
 const FRAME_W = 0.28 // 선택 테두리 폭 (m)
@@ -111,7 +112,16 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
     for (const t of tags) {
       const z = states.get(t.zoneId)
       const state = z?.state || null
-      setText(t.stateEl, state && state !== 'RUN' ? uiText(STATE_LABEL[state] || state) : '')
+      // 메인 라인(IN·M1~M5)이 막히면 구역마다 "막힘"을 찍지 않고 첫 막힌 구역에만 "메인 라인 막힘"
+      const blockedText = mainBlockedTagText(t.zoneId, (id) => states.get(id)?.state)
+      setText(
+        t.stateEl,
+        blockedText != null
+          ? uiText(blockedText)
+          : state && state !== 'RUN'
+            ? uiText(STATE_LABEL[state] || state)
+            : '',
+      )
       t.dotEls.forEach((d, i) => {
         const s = z?.units?.[t.units[i].id]
         setClass(d, `fs-st-unit ${s ? 'is-' + s.toLowerCase() : 'is-none'}`)

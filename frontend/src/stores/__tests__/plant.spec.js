@@ -67,6 +67,7 @@ vi.mock('@/api/realtime', () => ({
 
 import { usePlantStore, FLUSH_MS, MASTER_RELOAD_MS, compareAlerts } from '../plant'
 import { fetchMasterSheets, REQUIRED_SHEETS } from '@/api/masterData'
+import { ackRecommendation } from '@/api/plant'
 
 const GH = loadGithubSheets()
 const agv = (id, x, extra = {}) => ({
@@ -81,7 +82,7 @@ const agv = (id, x, extra = {}) => ({
 })
 const alert = (id, extra = {}) => ({
   id,
-  kind: 'LINE_STOP_RISK',
+  kind: 'INSPECTION_IDLE', // 메인 라인 정지 권고는 스토어가 받지 않으므로 권고 종류 중 남은 것을 기본으로 쓴다
   level: 'WARNING',
   state: 'OPEN',
   title: id,
@@ -327,6 +328,163 @@ describe('경보 게터', () => {
     }
     expect(s.recommendations.map((x) => x.id)).toEqual(['b', 'a'])
     expect(compareAlerts(alert('x'), alert('y', { state: 'CLEARED' }))).toBeLessThan(0)
+  })
+})
+
+describe('메인 라인 정지 위험(LINE_STOP_RISK)은 화면에 그대로 둔다', () => {
+  it('REST 처음 값과 실시간 메시지 모두 반영하고, 같은 메시지가 두 번 와도 결과가 같다', async () => {
+    api.lists.alerts = [alert('S', { kind: 'LINE_STOP_RISK' })]
+    const s = usePlantStore()
+    await s.start()
+    expect(Object.keys(s.alerts)).toEqual(['S'])
+    vi.useFakeTimers()
+    expect(s.applyMessage('alert', alert('S', { kind: 'LINE_STOP_RISK' }))).toBe(true)
+    expect(s.applyMessage('alert', alert('S', { kind: 'LINE_STOP_RISK' }))).toBe(true)
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(Object.keys(s.alerts)).toEqual(['S'])
+  })
+})
+
+describe('메인 라인 막힘은 구역이 여럿이어도 경보 하나로 묶는다', () => {
+  const blocked = (id, zone, extra = {}) =>
+    alert(id, {
+      kind: 'LINE_BLOCKED',
+      level: 'CRITICAL',
+      target: zone,
+      title: `${zone} 막힘`,
+      causes: [`${zone} 막힘`],
+      ...extra,
+    })
+
+  it('REST 처음 값: M2·M5 막힘은 경보 하나(대상 M2)로 묶고, BF 막힘은 묶지 않고 별도 경보로 둔다', async () => {
+    api.lists.alerts = [blocked('a', 'M2'), blocked('b', 'M5'), blocked('c', 'BF')]
+    const s = usePlantStore()
+    await s.start()
+    const open = s.openAlerts.filter((x) => x.kind === 'LINE_BLOCKED')
+    expect(open.map((x) => x.id).sort()).toEqual(['LINE_BLOCKED:MAIN', 'c'])
+    expect(s.alerts['LINE_BLOCKED:MAIN']).toMatchObject({
+      target: 'M2',
+      title: '메인 라인 막힘',
+      targetLabel: 'M2·M5 구간',
+      causes: ['M2·M5 구간에서 차체가 다음 구역으로 넘어가지 못함'],
+    })
+    expect(s.alerts.c).toMatchObject({ kind: 'LINE_BLOCKED', target: 'BF', level: 'CRITICAL' })
+    expect(s.alerts.a).toBeUndefined() // 구역별 원본은 화면 목록에 두지 않는다
+  })
+
+  it('REST 처음 값: M5 경보가 아직 없어도 BF 막힘은 화면에 남는다', async () => {
+    api.lists.alerts = [blocked('c', 'BF')]
+    const s = usePlantStore()
+    await s.start()
+    expect(Object.keys(s.alerts)).toEqual(['c'])
+  })
+
+  it('실시간: 구역이 하나씩 막히고 풀린다 → 경보는 하나, 다 풀리면 해제', () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    s.applyMessage('alert', blocked('a', 'M2'))
+    vi.advanceTimersByTime(FLUSH_MS)
+    s.applyMessage('alert', blocked('b', 'M4', { updatedAt: 5 }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(Object.keys(s.alerts)).toEqual(['LINE_BLOCKED:MAIN'])
+    expect(s.alerts['LINE_BLOCKED:MAIN'].targetLabel).toBe('M2·M4 구간')
+
+    s.applyMessage('alert', blocked('a', 'M2', { state: 'CLEARED', clearedAt: 6, updatedAt: 6 }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts['LINE_BLOCKED:MAIN']).toMatchObject({ state: 'OPEN', target: 'M4' })
+
+    s.applyMessage('alert', blocked('b', 'M4', { state: 'CLEARED', clearedAt: 9, updatedAt: 9 }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('CLEARED')
+    expect(s.openAlerts).toEqual([])
+  })
+
+  it('실시간: BF 막힘은 메인 라인 경보와 별개로 반영한다 (M5 경보가 늦게 와도 빠지지 않는다)', () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    expect(s.applyMessage('alert', blocked('c', 'BF'))).toBe(true)
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(Object.keys(s.alerts)).toEqual(['c'])
+    s.applyMessage('alert', blocked('a', 'M5', { causes: ['M5 막힘 (물류(BF 만차))'] }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(Object.keys(s.alerts).sort()).toEqual(['LINE_BLOCKED:MAIN', 'c'])
+    expect(s.alerts['LINE_BLOCKED:MAIN'].causes).toContain('M5 막힘 (물류(BF 만차))')
+    // BF 막힘이 풀리면 BF 경보만 해제되고 메인 라인 경보는 그대로 열려 있다
+    s.applyMessage('alert', blocked('c', 'BF', { state: 'CLEARED', clearedAt: 9, updatedAt: 9 }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts.c.state).toBe('CLEARED')
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('OPEN')
+    // BF의 다른 경보(통신 끊김 등)도 그대로 반영한다
+    s.applyMessage('alert', alert('w', { kind: 'COMM_LOST', target: 'BF', level: 'WARNING' }))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts.w).toBeTruthy()
+  })
+
+  it('같은 BF 막힘 메시지가 두 번 와도 결과가 같고, 확인하면 BF 경보만 확인함이 된다', async () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    s.applyMessage('alert', blocked('c', 'BF'))
+    s.applyMessage('alert', blocked('c', 'BF'))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(Object.keys(s.alerts)).toEqual(['c'])
+    ackRecommendation.mockClear()
+    api.ackResult = null
+    await s.ackAlert('c')
+    expect(ackRecommendation.mock.calls.map((x) => x[0])).toEqual(['c'])
+  })
+
+  it('같은 메시지가 두 번 와도 결과가 같다', () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    s.applyMessage('alert', blocked('a', 'M2'))
+    s.applyMessage('alert', blocked('a', 'M2'))
+    vi.advanceTimersByTime(FLUSH_MS)
+    const once = JSON.stringify(s.alerts)
+    s.applyMessage('alert', blocked('a', 'M2'))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(JSON.stringify(s.alerts)).toBe(once)
+  })
+
+  it('확인하면 열린 구역 경보를 모두 서버에 확인하고, 묶은 경보가 확인함이 된다', async () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    s.applyMessage('alert', blocked('a', 'M2'))
+    s.applyMessage('alert', blocked('b', 'M5'))
+    s.applyMessage('alert', blocked('z', 'M3', { state: 'CLEARED', clearedAt: 2 })) // 해제된 것은 확인하지 않음
+    vi.advanceTimersByTime(FLUSH_MS)
+    ackRecommendation.mockClear()
+    api.ackResult = null
+    const r = await s.ackAlert('LINE_BLOCKED:MAIN')
+    expect(ackRecommendation.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b'])
+    expect(r.state).toBe('ACKED')
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('ACKED')
+    // 확인한 뒤 같은 구역의 예전 OPEN 값이 늦게 와도 덮지 않는 것은 서버 값이 ACKED로 돌아오기 때문(여기서는 두 번 눌러도 같음)
+    await s.ackAlert('LINE_BLOCKED:MAIN')
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('ACKED')
+  })
+
+  it('확인했는데 새 구역이 막히면 다시 열림(확인 필요)', () => {
+    vi.useFakeTimers()
+    const s = usePlantStore()
+    s.applyMessage(
+      'alert',
+      blocked('a', 'M2', { state: 'ACKED', ackedBy: '관제 요원', ackedAt: 3 }),
+    )
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('ACKED')
+    s.applyMessage('alert', blocked('b', 'M5'))
+    vi.advanceTimersByTime(FLUSH_MS)
+    expect(s.alerts['LINE_BLOCKED:MAIN'].state).toBe('OPEN')
+  })
+
+  it('다시 받은 목록에 없는 구역 경보는 지운다', async () => {
+    api.lists.alerts = [blocked('a', 'M2'), blocked('b', 'M5')]
+    const s = usePlantStore()
+    await s.start()
+    api.lists.alerts = [blocked('b', 'M5')]
+    api.handlers.onStatus('open') // 첫 open
+    api.handlers.onStatus('open') // 다시 연결 → 목록 다시 받기
+    await vi.waitFor(() => expect(s.alerts['LINE_BLOCKED:MAIN'].targetLabel).toBe('M5 구간'))
   })
 })
 

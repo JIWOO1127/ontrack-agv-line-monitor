@@ -181,49 +181,70 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
 </script>
 
 <template>
-  <div class="rt" :class="{ 'has-form': form }">
-    <section
-      class="pv-card ad-card"
-      :aria-label="
-        t(`${label} 목록`, `${label} list`, `${label} 一覧`, `${label} 列表`, `Danh sách ${label}`)
-      "
-    >
-      <header class="pv-card-head">
-        <h2>{{ label }}</h2>
-        <span class="sub">{{
+  <div class="rt">
+    <div class="aa-bar">
+      <input
+        v-model="query"
+        class="ad-input aa-search"
+        type="search"
+        :placeholder="
           t(
-            `${rows.length}개`,
-            `${rows.length} items`,
-            `${rows.length} 件`,
-            `${rows.length} 项`,
-            `${rows.length} mục`,
+            'ID·이름·메모 검색',
+            'Search ID, name, memo',
+            'ID・名前・メモを検索',
+            '搜索 ID、名称、备注',
+            'Tìm ID, tên, ghi chú',
           )
-        }}</span>
-        <div class="ad-tools pv-right">
-          <input
-            v-model="query"
-            class="ad-input"
-            type="search"
-            :placeholder="t('찾기', 'Search', '検索', '搜索')"
-            :aria-label="t('찾기', 'Search', '検索', '搜索')"
-            data-test="row-search"
-          />
-          <button type="button" class="pv-btn primary" data-test="row-add" @click="openNew">
-            {{
-              t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
-            }}
-          </button>
-        </div>
-      </header>
-      <p v-if="deleteMessage" class="ad-msg bad del-msg" role="alert" data-test="delete-message">
-        {{ deleteMessage }}
-      </p>
-      <div class="ad-scroll">
+        "
+        :aria-label="t('찾기', 'Search', '検索', '搜索')"
+        data-test="row-search"
+      />
+      <span class="aa-count"
+        ><span class="mono">{{ shown.length }}</span
+        >{{
+          shown.length === rows.length
+            ? t('개', 'items', '件', '个', 'mục')
+            : t(
+                ` / ${rows.length}개`,
+                ` / ${rows.length} items`,
+                ` / ${rows.length} 件`,
+                ` / ${rows.length} 个`,
+                ` / ${rows.length} mục`,
+              )
+        }}</span
+      >
+      <div class="aa-right">
+        <button type="button" class="aa-btn primary" data-test="row-add" @click="openNew">
+          {{
+            t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
+          }}
+        </button>
+      </div>
+    </div>
+    <p v-if="deleteMessage" class="aa-msg bad" role="alert" data-test="delete-message">
+      {{ deleteMessage }}
+    </p>
+
+    <div class="aa-body">
+      <section
+        class="aa-grid"
+        :aria-label="
+          t(
+            `${label} 목록`,
+            `${label} list`,
+            `${label} 一覧`,
+            `${label} 列表`,
+            `Danh sách ${label}`,
+          )
+        "
+      >
         <table>
           <thead>
             <tr>
-              <th v-for="c in columns" :key="c.key" scope="col">{{ fieldLabel(c.label) }}</th>
-              <th scope="col">
+              <th v-for="c in columns" :key="c.key" scope="col" :class="{ r: c.type === 'number' }">
+                {{ fieldLabel(c.label) }}
+              </th>
+              <th scope="col" class="r">
                 <span class="sr">{{ t('동작', 'Actions', '操作', '操作') }}</span>
               </th>
             </tr>
@@ -238,16 +259,25 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
               <td
                 v-for="c in columns"
                 :key="c.key"
-                :class="{ mono: c.type === 'number' || c.key === key, r: c.type === 'number' }"
+                :class="{
+                  mono: c.type === 'number' || c.key === key,
+                  key: c.key === key,
+                  r: c.type === 'number',
+                }"
               >
                 {{ show(r[c.key]) }}
               </td>
               <td>
                 <div class="ad-row-actions">
-                  <button type="button" class="pv-btn" data-test="row-edit" @click="openEdit(r)">
+                  <button type="button" class="aa-btn sm" data-test="row-edit" @click="openEdit(r)">
                     {{ t('수정', 'Edit', '編集', '编辑') }}
                   </button>
-                  <button type="button" class="pv-btn" data-test="row-delete" @click="askDelete(r)">
+                  <button
+                    type="button"
+                    class="aa-btn sm"
+                    data-test="row-delete"
+                    @click="askDelete(r)"
+                  >
                     {{ t('삭제', 'Delete', '削除', '删除') }}
                   </button>
                 </div>
@@ -269,32 +299,32 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
             </tr>
           </tbody>
         </table>
-      </div>
-    </section>
+      </section>
 
-    <RowForm
-      v-if="form"
-      :key="form.row?.[key] ?? '__new'"
-      :sheet="sheet"
-      :sheets="sheets"
-      :row="form.row ?? null"
-      :busy="busy"
-      :errors="formErrors"
-      :message="formMessage"
-      :title="
-        form.mode === 'new'
-          ? t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
-          : t(
-              `${form.row[key]} 수정`,
-              `Edit ${form.row[key]}`,
-              `${form.row[key]} を編集`,
-              `编辑 ${form.row[key]}`,
-              `Sửa ${form.row[key]}`,
-            )
-      "
-      @submit="onSubmit"
-      @cancel="form = null"
-    />
+      <RowForm
+        v-if="form"
+        :key="form.row?.[key] ?? '__new'"
+        :sheet="sheet"
+        :sheets="sheets"
+        :row="form.row ?? null"
+        :busy="busy"
+        :errors="formErrors"
+        :message="formMessage"
+        :title="
+          form.mode === 'new'
+            ? t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
+            : t(
+                `${form.row[key]} 수정`,
+                `Edit ${form.row[key]}`,
+                `${form.row[key]} を編集`,
+                `编辑 ${form.row[key]}`,
+                `Sửa ${form.row[key]}`,
+              )
+        "
+        @submit="onSubmit"
+        @cancel="form = null"
+      />
+    </div>
 
     <ConfirmDialog
       :open="!!confirmRow"
@@ -333,21 +363,10 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
 
 <style scoped>
 .rt {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-.rt.has-form {
-  grid-template-columns: minmax(0, 1fr) 360px;
-}
-.rt.has-form > .rf {
-  position: sticky;
-  top: 0;
-  max-height: calc(100vh - 200px);
-}
-.del-msg {
-  margin: 10px 14px 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .sr {
   position: absolute;
@@ -362,10 +381,5 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
 .dlg-text.sub {
   color: var(--text-2);
   font-size: var(--fs-sm);
-}
-@media (max-width: 1000px) {
-  .rt.has-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

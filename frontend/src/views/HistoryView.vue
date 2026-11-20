@@ -158,19 +158,18 @@ onMounted(async () => {
 <style scoped>
 .hs-page {
   height: calc(100vh - var(--header-h, 48px));
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1600px;
-  margin: 0 auto;
-  padding: 16px 24px 32px;
+  background: var(--surface);
 }
 .page-head {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
 }
 .page-head h1 {
   margin: 0;
@@ -204,8 +203,5 @@ onMounted(async () => {
 }
 .sum .bad {
   color: var(--critical);
-}
-.hs-tabs + * {
-  margin-top: -12px;
 }
 </style>

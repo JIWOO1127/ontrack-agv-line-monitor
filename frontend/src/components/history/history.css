@@ -1,15 +1,16 @@
 /* 이력 화면 공용 (접두어 hs-). 표·카드·버튼은 투입 계획 화면(pv-)과 같은 모양을 쓴다. 색은 경보에만 */
+/* 목업 07·09: 화면 전체 폭. 제목·탭·거르기·표가 흰 바탕 한 장에 이어지고, 상세는 오른쪽에 선 하나로 붙는다 */
 .hs-tabs {
   display: flex;
-  gap: 2px;
+  gap: 0;
+  padding: 0 16px;
   border-bottom: 1px solid var(--line);
 }
 .hs-tab {
-  height: 36px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-2);
   font-size: var(--fs-md);
@@ -19,9 +20,7 @@
   color: var(--text);
 }
 .hs-tab.is-active {
-  margin-bottom: -1px;
-  border-color: var(--line);
-  background: var(--surface);
+  border-bottom-color: var(--text);
   color: var(--text);
   font-weight: 600;
 }
@@ -30,13 +29,28 @@
   outline-offset: -2px;
 }
 
-/* 거르기 줄 */
+/* 탭 아래 본문: 남은 높이를 다 쓰고 표만 스크롤 */
+.hs-page > .hs-split,
+.hs-page > .pv-card {
+  flex: 1;
+  min-height: 0;
+}
+.hs-page .pv-card {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 거르기 줄 (목업 07·09): 맨 위, 오른쪽 끝에 새로 고침·내보내기 */
 .hs-filters {
+  order: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-md);
 }
@@ -57,52 +71,95 @@
   font: inherit;
 }
 .hs-filters input[type='search'] {
-  width: 160px;
+  width: 200px;
+  background: var(--surface-2);
+}
+/* 목록 머리(제목·집계·기준 시각)는 거르기 줄 아래 한 줄. 제목은 탭이 이미 말한다 */
+.hs-page .pv-card > .pv-card-head {
+  order: 2;
+  min-height: 0;
+  padding: 6px 16px 0;
+  border-bottom: 0;
+  gap: 8px;
+}
+.hs-page .pv-card > .pv-card-head h2 {
+  display: none;
+}
+.hs-page .pv-card > .pv-card-head .sub:last-child {
+  margin-left: auto;
 }
 .hs-scope {
+  order: 3;
   margin: 0;
-  padding: 6px 14px;
-  color: var(--text-2);
+  padding: 2px 16px 6px;
+  color: var(--text-3);
   font-size: var(--fs-sm);
+}
+.hs-err {
+  order: 3;
 }
 
 /* 목록 + 오른쪽 상세 */
 .hs-split {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: stretch;
+  gap: 0;
 }
 .hs-split > .pv-card {
   flex: 1;
   min-width: 0;
 }
 .hs-detail {
-  position: sticky;
-  top: 0;
   flex: none;
-  max-height: calc(100vh - var(--header-h, 48px) - 140px);
+  width: calc(var(--card-w) + 80px);
+  overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
 }
 .hs-detail > :last-child {
   min-height: 0;
+}
+.hs-detail .ov-panel {
+  width: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 /* 상세 위 내려받기 줄 (T3-68) */
 .hs-detail-bar {
   display: flex;
   justify-content: flex-end;
+  padding: 8px 12px 0;
 }
 .hs-tbl {
-  max-height: calc(100vh - var(--header-h, 48px) - 260px);
+  order: 4;
+  flex: 1;
   min-height: 160px;
   overflow: auto;
+}
+.hs-page .hs-tbl th {
+  background: var(--surface);
+  border-bottom-color: var(--line-strong);
+}
+.hs-page .hs-tbl th:first-child,
+.hs-page .hs-tbl td:first-child {
+  padding-left: 16px;
+}
+.hs-page .hs-tbl td {
+  height: 34px;
+}
+.hs-tbl tbody tr:nth-child(even) td {
+  background: var(--surface-2);
 }
 .hs-tbl tr.hs-row {
   cursor: pointer;
 }
 .hs-tbl tr.hs-row:hover td {
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 .hs-tbl tr.hs-row.is-selected td {
   background: var(--surface-3);
@@ -110,6 +167,13 @@
 .hs-tbl tr.hs-row:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
+}
+/* 위험·주의 줄은 왼쪽 끝에 색 띠 (목업 07) */
+.hs-tbl tr:has(.hs-level.is-critical) td:first-child {
+  box-shadow: inset 3px 0 0 var(--critical);
+}
+.hs-tbl tr:has(.hs-level.is-warning) td:first-child {
+  box-shadow: inset 3px 0 0 var(--warning);
 }
 .hs-tbl td.empty {
   height: 64px;
@@ -147,7 +211,7 @@
 
 /* 경보 상세 */
 .hs-panel {
-  width: var(--card-w);
+  width: 100%;
   overflow: auto;
 }
 .hs-panel dl {

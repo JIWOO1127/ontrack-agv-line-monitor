@@ -1,6 +1,6 @@
 <script setup>
 // 로그인 (사번 8자리 + 비밀번호). docs/api/auth.md
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ApiError } from '@/api/http'
@@ -13,7 +13,7 @@ import DisplayLanguageSettings from '@/components/layout/DisplayLanguageSettings
 const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
-const { t } = useControlLocale()
+const { t, language } = useControlLocale()
 
 const isFake = apiMode() !== 'server'
 const employeeNo = ref('')
@@ -91,6 +91,27 @@ function messageOf(e) {
   }
 }
 
+// 오른쪽 장면의 시계 (표시 전용)
+const now = ref(new Date())
+let clockTimer = null
+onMounted(() => {
+  clockTimer = setInterval(() => {
+    now.value = new Date()
+  }, 10000)
+})
+onBeforeUnmount(() => clearInterval(clockTimer))
+const pad2 = (n) => String(n).padStart(2, '0')
+const clockText = computed(() => `${pad2(now.value.getHours())}:${pad2(now.value.getMinutes())}`)
+const DATE_LOCALE = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', 'zh-CN': 'zh-CN', vi: 'vi-VN' }
+const dateText = computed(() =>
+  new Intl.DateTimeFormat(DATE_LOCALE[language.value] ?? 'ko-KR', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }).format(now.value),
+)
+
 async function onSubmit() {
   if (!canSubmit.value) return
   busy.value = true
@@ -109,114 +130,218 @@ async function onSubmit() {
 
 <template>
   <section class="login">
-    <form class="card" novalidate @submit.prevent="onSubmit">
-      <div class="login-heading">
+    <div class="panel">
+      <div class="brand-row">
         <h1 class="brand">OnTrack</h1>
+        <span class="brand-sub">{{
+          t(
+            '부품 공급 위험 관제',
+            'Parts supply risk monitoring',
+            '部品供給リスク監視',
+            '零部件供应风险监控',
+            'Giám sát rủi ro cung ứng linh kiện',
+          )
+        }}</span>
         <DisplayLanguageSettings :translate="false" />
       </div>
-      <p class="sub">
-        {{ t('의장공장 관제', 'Assembly plant monitoring', '組立工場の監視', '总装工厂监控') }}
-      </p>
 
-      <label class="field">
-        <span>{{ t('사번', 'Employee number', '社員番号', '工号') }}</span>
-        <input
-          v-model="employeeNo"
-          name="employeeNo"
-          class="num"
-          inputmode="numeric"
-          autocomplete="username"
-          maxlength="8"
-          :placeholder="t('8자리 숫자', '8 digits', '8 桁の数字', '8 位数字')"
-          :aria-invalid="Boolean(noError)"
-        />
-        <small v-if="noError" class="hint-err">{{ noError }}</small>
-      </label>
+      <div class="form-wrap">
+        <form class="card" novalidate @submit.prevent="onSubmit">
+          <h2 class="title">{{ t('로그인', 'Sign in', 'ログイン', '登录') }}</h2>
+          <p class="lead">
+            {{
+              t(
+                '사번과 비밀번호를 입력하세요.',
+                'Enter your employee number and password.',
+                '社員番号とパスワードを入力してください。',
+                '请输入工号和密码。',
+                'Nhập mã nhân viên và mật khẩu.',
+              )
+            }}
+          </p>
 
-      <label class="field">
-        <span>{{ t('비밀번호', 'Password', 'パスワード', '密码') }}</span>
-        <input v-model="password" name="password" type="password" autocomplete="current-password" />
-      </label>
+          <label class="field">
+            <span>{{ t('사번', 'Employee number', '社員番号', '工号') }}</span>
+            <input
+              v-model="employeeNo"
+              name="employeeNo"
+              class="num"
+              inputmode="numeric"
+              autocomplete="username"
+              maxlength="8"
+              :placeholder="
+                t(
+                  '예: 20261116 (8자리 숫자)',
+                  'e.g. 20261116 (8 digits)',
+                  '例：20261116（8桁の数字）',
+                  '例如：20261116（8位数字）',
+                  'VD: 20261116 (8 chữ số)',
+                )
+              "
+              :aria-invalid="Boolean(noError)"
+            />
+            <small v-if="noError" class="hint-err">{{ noError }}</small>
+          </label>
 
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+          <label class="field">
+            <span>{{ t('비밀번호', 'Password', 'パスワード', '密码') }}</span>
+            <input
+              v-model="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+            />
+          </label>
 
-      <button type="submit" class="submit" :disabled="!canSubmit">
-        {{
-          busy
-            ? t('확인 중…', 'Checking…', '確認中…', '正在验证…')
-            : t('로그인', 'Sign in', 'ログイン', '登录')
-        }}
-      </button>
+          <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-      <p v-if="isFake" class="fake-hint" data-test="fake-hint">
+          <button type="submit" class="submit" :disabled="!canSubmit">
+            {{
+              busy
+                ? t('확인 중…', 'Checking…', '確認中…', '正在验证…')
+                : t('로그인', 'Sign in', 'ログイン', '登录')
+            }}
+          </button>
+
+          <p v-if="isFake" class="fake-hint" data-test="fake-hint">{{ FAKE_LOGIN_HINT }}</p>
+        </form>
+      </div>
+
+      <div class="foot">
         {{
           t(
-            FAKE_LOGIN_HINT,
-            'Demo mode: use any eight-digit employee number. Use admin as the password for administrator access.',
-            'デモモードでは任意の 8 桁の社員番号を使います。管理者として入るにはパスワードに admin を入力してください。',
-            '演示模式可使用任意 8 位工号。以管理员身份登录时请输入密码 admin。',
+            '© 2026 3조 OnTrack',
+            '© 2026 Team 3 OnTrack',
+            '© 2026 3班 OnTrack',
+            '© 2026 第3组 OnTrack',
+            '© 2026 Nhóm 3 OnTrack',
           )
         }}
-      </p>
-    </form>
+      </div>
+    </div>
+
+    <div class="scene" aria-hidden="true">
+      <div class="clock">{{ clockText }}</div>
+      <div class="date">{{ dateText }}</div>
+      <div class="plant">
+        <div class="plant-en">HWASEONG EVO PLANT</div>
+        <div class="plant-ko">
+          {{
+            t(
+              '화성 EVO 플랜트',
+              'Hwaseong EVO Plant',
+              '華城 EVO プラント',
+              '华城 EVO 工厂',
+              'Nhà máy EVO Hwaseong',
+            )
+          }}
+        </div>
+        <div class="plant-sub">
+          {{
+            t(
+              '의장공장 · AGV 부품 공급 관제',
+              'Assembly plant · AGV parts supply monitoring',
+              '組立工場・AGV部品供給の監視',
+              '总装工厂 · AGV 零部件供应监控',
+              'Nhà máy lắp ráp · Giám sát cung ứng linh kiện AGV',
+            )
+          }}
+        </div>
+      </div>
+      <div class="scene-foot">
+        <span>{{
+          t(
+            '권한이 있는 사용자만 접속할 수 있습니다.',
+            'Only authorized users can sign in.',
+            '権限のあるユーザーのみ接続できます。',
+            '仅授权用户可以登录。',
+            'Chỉ người dùng được cấp quyền mới có thể đăng nhập.',
+          )
+        }}</span>
+        <span class="mono">OnTrack SCADA</span>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .login {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: 440px 1fr;
   height: 100%;
-  padding: 16px;
   background: var(--bg-scene);
 }
-.card {
-  width: 340px;
-  max-width: 100%;
-  padding: 28px 24px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+
+/* 왼쪽: 로그인 패널 */
+.panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  padding: 40px 48px 28px;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .brand {
   margin: 0;
-  font-size: var(--fs-xl);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
-.login-heading {
+.brand-sub {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.form-wrap {
+  margin: auto 0;
+  padding: 32px 0;
+}
+.card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 16px;
 }
-.sub {
-  margin: -10px 0 4px;
+.title {
+  margin: 0 0 -10px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.lead {
+  margin: 0 0 12px;
   color: var(--text-2);
+  line-height: 1.6;
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .field span {
   font-size: var(--fs-sm);
+  font-weight: 500;
   color: var(--text-2);
 }
 .field input {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-2);
   font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.field input[aria-invalid='true'] {
+  border-color: var(--critical);
 }
 .field input:focus {
-  outline: 2px solid var(--select);
-  outline-offset: -1px;
+  border-color: var(--text);
+  background: var(--surface);
 }
 .hint-err,
 .error {
@@ -229,11 +354,13 @@ async function onSubmit() {
   border-radius: var(--radius);
 }
 .submit {
-  height: 36px;
+  height: 42px;
+  margin-top: 4px;
   border: 0;
   border-radius: var(--radius);
   background: var(--text);
   color: var(--text-inverse);
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -243,10 +370,89 @@ async function onSubmit() {
 }
 .fake-hint {
   margin: 0;
-  padding: 8px 10px;
+  padding: 10px 12px;
   font-size: var(--fs-sm);
+  line-height: 1.6;
   color: var(--text-2);
   background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+.foot {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+/* 오른쪽: 잠금화면형 공장 이름 + 시계 */
+.scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 64px 80px;
+  /* 배경 사진은 출처 확인 전이라 쓰지 않는다(T3-85 리뷰 의견). 단색 어두운 배경 */
+  background: #1c1c1a;
+  color: #fff;
+}
+.scene > * {
+  position: relative;
+}
+.clock {
+  font-family: var(--font-mono);
+  font-size: 96px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.date {
+  margin-top: 14px;
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.8);
+}
+.plant {
+  margin-top: 72px;
+  padding-top: 24px;
+  border-top: 2px solid #fff;
+}
+.plant-en {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.24em;
+  color: rgba(255, 255, 255, 0.8);
+}
+.plant-ko {
+  margin-top: 10px;
+  font-size: 88px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.plant-sub {
+  margin-top: 14px;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.8);
+}
+.scene > .scene-foot {
+  position: absolute;
+  left: 80px;
+  right: 80px;
+  bottom: 28px;
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: rgba(255, 255, 255, 0.65);
+}
+
+@media (max-width: 900px) {
+  .login {
+    grid-template-columns: 1fr;
+  }
+  .scene {
+    display: none;
+  }
+  .panel {
+    padding: 28px 16px;
+  }
 }
 </style>

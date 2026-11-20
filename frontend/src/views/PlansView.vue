@@ -176,12 +176,15 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 </script>
 
 <template>
-  <div class="pv-page">
+  <div class="pv-page pl-page">
     <header class="page-head">
-      <h1>{{ t('투입 계획', 'Production plans', '投入計画', '投产计划') }}</h1>
-      <span v-if="loadedAt" class="asof mono"
-        >{{ t('기준 시각', 'As of', '基準時刻', '截至') }} {{ hms(loadedAt) }}</span
-      >
+      <div class="title">
+        <h1>{{ t('투입 계획', 'Production plans', '投入計画', '投产计划') }}</h1>
+        <span v-if="loadedAt" class="asof"
+          >{{ t('기준 시각', 'As of', '基準時刻', '截至') }}
+          <span class="mono">{{ hms(loadedAt) }}</span></span
+        >
+      </div>
       <dl class="sum" data-test="summary">
         <div>
           <dt>{{ t('진행 중 계획', 'Active plans', '進行中の計画', '进行中的计划') }}</dt>
@@ -226,17 +229,30 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
           <dd class="mono">{{ summary.validated }}</dd>
         </div>
       </dl>
-      <button type="button" class="pv-btn" data-test="template" @click="downloadTemplate">
+    </header>
+
+    <div class="bar">
+      <span class="bar-note">{{
+        t(
+          '계획 시트에 적거나 CSV를 올려 검증한 뒤 발행합니다',
+          'Enter plans in the sheet or upload a CSV, validate, then publish.',
+          '計画シートに入力するかCSVをアップロードして検証し、発行します。',
+          '在计划表中填写或上传CSV，验证后发布。',
+          'Nhập vào bảng kế hoạch hoặc tải CSV lên, kiểm tra rồi phát hành.',
+        )
+      }}</span>
+      <button type="button" class="pv-btn right" data-test="template" @click="downloadTemplate">
         {{
           t(
-            'CSV 양식 내려받기',
-            'Download CSV template',
-            'CSVテンプレートをダウンロード',
-            '下载CSV模板',
+            '투입 계획 양식 내려받기 (CSV)',
+            'Download production plan template (CSV)',
+            '投入計画テンプレートをダウンロード（CSV）',
+            '下载投产计划模板（CSV）',
+            'Tải mẫu kế hoạch đầu vào (CSV)',
           )
         }}
       </button>
-    </header>
+    </div>
 
     <p class="info">
       {{ t('열 이름은 정확히', 'Column names must be exactly', '列名は正確に', '列名必须为') }}
@@ -265,89 +281,102 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
       {{ message }}
     </p>
 
-    <section
-      v-if="canUpload"
-      class="pv-card"
-      :aria-label="t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划')"
-      data-test="upload"
-    >
-      <header class="pv-card-head">
-        <h2>{{ t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划') }}</h2>
-        <span class="sub">{{
-          t(
-            '칸에 바로 적거나 엑셀 표를 붙여 넣고 [검증하기] · 발행은 검증 뒤 [발행]',
-            'Enter values or paste an Excel table, then select [Validate]. After validation, select [Release].',
-            'セルに入力またはExcel表を貼り付けて［検証］を選択し、検証後に［発行］します。',
-            '直接输入或粘贴Excel表格后点击“验证”，验证后点击“发布”。',
-          )
-        }}</span>
-      </header>
-      <div class="pv-card-body">
-        <p class="paste-hint" data-test="paste-hint">
-          {{
+    <div class="pl-body">
+      <section
+        v-if="canUpload"
+        class="pv-card"
+        :aria-label="t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划')"
+        data-test="upload"
+      >
+        <header class="pv-card-head">
+          <h2>{{ t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划') }}</h2>
+          <span class="sub">{{
             t(
-              '엑셀에서 계획 표를 골라',
-              'Select the plan table in Excel',
-              'Excelで計画表を選択し',
-              '在Excel中选择计划表',
+              '칸에 바로 적거나 엑셀 표를 붙여 넣고 [검증하기] · 발행은 검증 뒤 [발행]',
+              'Enter values or paste an Excel table, then select [Validate]. After validation, select [Release].',
+              'セルに入力またはExcel表を貼り付けて［検証］を選択し、検証後に［発行］します。',
+              '直接输入或粘贴Excel表格后点击“验证”，验证后点击“发布”。',
             )
-          }}
-          <kbd>Ctrl</kbd>+<kbd>C</kbd> →
-          {{
-            t(
-              '시트 칸을 누르고',
-              'select a sheet cell and press',
-              'シートのセルを選択して',
-              '点击表格单元格后按',
-            )
-          }}
-          <kbd>Ctrl</kbd>+<kbd>V</kbd>.
-          {{
-            t(
-              '머리줄(열 이름)까지 복사하면 열 순서가 달라도 맞춰 넣습니다. * 표시 열은 꼭 적어야 합니다.',
-              'Include the header row to map columns in any order. Fields marked * are required.',
-              'ヘッダー行を含めると列順が異なっても対応します。*印の列は必須です。',
-              '包含表头时可自动匹配不同列顺序。标有*的列为必填项。',
-            )
-          }}
-        </p>
-        <PlanSheet ref="sheet" :errors="sheetErrors" :busy="uploading" @upload="uploadSheet" />
-        <PlanFileDrop
-          compact
-          :disabled="uploading"
-          :label="
-            uploading
-              ? t('검증하는 중…', 'Validating…', '検証中…', '正在验证…')
-              : t(
-                  'CSV 파일로 올리기 — 끌어다 놓거나 눌러서 고르세요',
-                  'Upload CSV — drop or select a file',
-                  'CSVをアップロード — ドロップまたは選択',
-                  '上传CSV — 拖放或选择文件',
-                )
-          "
-          @file="onFile"
-        />
-      </div>
-    </section>
+          }}</span>
+        </header>
+        <div class="pv-card-body">
+          <p class="paste-hint" data-test="paste-hint">
+            {{
+              t(
+                '엑셀에서 계획 표를 골라',
+                'Select the plan table in Excel',
+                'Excelで計画表を選択し',
+                '在Excel中选择计划表',
+              )
+            }}
+            <kbd>Ctrl</kbd>+<kbd>C</kbd> →
+            {{
+              t(
+                '시트 칸을 누르고',
+                'select a sheet cell and press',
+                'シートのセルを選択して',
+                '点击表格单元格后按',
+              )
+            }}
+            <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+            {{
+              t(
+                '머리줄(열 이름)까지 복사하면 열 순서가 달라도 맞춰 넣습니다.',
+                'Include the header row to map columns in any order.',
+                'ヘッダー行を含めると列順が異なっても対応します。',
+                '包含表头时可自动匹配不同列顺序。',
+                'Gồm cả dòng tiêu đề để ghép cột theo bất kỳ thứ tự nào.',
+              )
+            }}
+            <b class="star">*</b>
+            {{
+              t(
+                '표시 열은 꼭 적어야 합니다.',
+                'Fields marked are required.',
+                '印の列は必須です。',
+                '标记的列为必填项。',
+                'Các cột có dấu * là bắt buộc.',
+              )
+            }}
+          </p>
+          <PlanSheet ref="sheet" :errors="sheetErrors" :busy="uploading" @upload="uploadSheet" />
+          <PlanFileDrop
+            compact
+            :disabled="uploading"
+            :label="
+              uploading
+                ? t('검증하는 중…', 'Validating…', '検証中…', '正在验证…')
+                : t(
+                    'CSV 파일로 올리기 — 끌어다 놓거나 눌러서 고르세요',
+                    'Upload CSV — drop or select a file',
+                    'CSVをアップロード — ドロップまたは選択',
+                    '上传CSV — 拖放或选择文件',
+                  )
+            "
+            @file="onFile"
+          />
+        </div>
+      </section>
 
-    <PlanCheckResult
-      v-if="check"
-      :check="check"
-      :file-name="fileName"
-      :can-release="canUpload"
-      :released-already="releasedAlready"
-      @release="askRelease"
-      @clear="check = null"
-    />
+      <PlanCheckResult
+        v-if="check"
+        :check="check"
+        :file-name="fileName"
+        :can-release="canUpload"
+        :released-already="releasedAlready"
+        @release="askRelease"
+        @clear="check = null"
+      />
 
-    <PlanList
-      :plans="plans"
-      :loading="plansLoading"
-      :error="plansError"
-      :can-release="canUpload"
-      @release="askRelease"
-      @reload="loadPlans"
-    />
+      <PlanList
+        :plans="plans"
+        :loading="plansLoading"
+        :error="plansError"
+        :can-release="canUpload"
+        @release="askRelease"
+        @reload="loadPlans"
+      />
+    </div>
 
     <ConfirmDialog
       :open="!!confirmId"
@@ -376,26 +405,36 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 </template>
 
 <style scoped>
-.pv-page {
+/* 목업(작업지시서) 틀: 헤더 아래 전체 폭, 흰 띠(머리·바·안내)와 12px 간격 본문 */
+.pl-page {
   height: calc(100vh - var(--header-h, 48px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px 24px 32px;
-  background: transparent;
+  background: var(--surface-2);
+}
+.pl-page > * {
+  flex: none;
 }
 .page-head {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 32px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.title {
+  display: flex;
+  align-items: baseline;
   gap: 12px;
 }
 .page-head h1 {
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .asof {
   color: var(--text-3);
@@ -404,14 +443,19 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 .sum {
   display: flex;
   flex-wrap: wrap;
-  margin: 0 auto 0 8px;
+  margin: 0;
 }
 .sum > div {
   display: flex;
+  align-items: baseline;
   gap: 6px;
-  padding: 0 12px;
+  padding: 0 14px;
   border-left: 1px solid var(--line);
   font-size: var(--fs-sm);
+}
+.sum > div:first-child {
+  padding-left: 0;
+  border-left: 0;
 }
 .sum dt {
   color: var(--text-2);
@@ -420,26 +464,70 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
   margin: 0;
   font-weight: 600;
 }
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.bar .right {
+  margin-left: auto;
+}
 .info {
   margin: 0;
+  padding: 6px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
   color: var(--text-2);
   font-size: var(--fs-sm);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 .info.ro {
   color: var(--text);
 }
 .msg {
   margin: 0;
-  padding: 8px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--text-2);
-  background: var(--surface);
-  font-size: var(--fs-md);
+  background: var(--surface-3);
+  font-size: var(--fs-sm);
 }
 .msg.bad {
   border-left-color: var(--critical);
   background: var(--critical-bg);
   color: var(--critical);
+}
+.pl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 24px;
+}
+/* 카드 머리 (목업 .mv-card-head) · 표 머리는 흰 바탕 */
+.pl-page :deep(.pv-card) {
+  min-width: 0;
+}
+.pl-page :deep(.pv-card-head) {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+}
+.pl-page :deep(.pv-card-head h2) {
+  font-size: var(--fs-md);
+}
+.pl-page :deep(.pv-card-body) {
+  padding: 12px;
+}
+.pl-page :deep(.pv-card th) {
+  background: var(--surface);
 }
 .paste-hint {
   margin: 0;

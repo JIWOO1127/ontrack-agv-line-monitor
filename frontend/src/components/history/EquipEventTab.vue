@@ -93,32 +93,9 @@ function toggle(equipId) {
           ><span class="mono">{{ rows.length }}</span
           >{{ t('건', ' total', '件', '条') }}</span
         >
-        <span v-if="loadedAt" class="sub pv-right mono"
+        <span v-if="loadedAt" class="sub mono"
           >{{ hms(loadedAt) }} {{ t('기준', 'as of', '時点', '截至') }}</span
         >
-        <button
-          type="button"
-          class="pv-btn"
-          :class="{ 'pv-right': !loadedAt }"
-          :disabled="loading"
-          data-test="reload"
-          @click="load"
-        >
-          {{
-            loading
-              ? t('읽는 중…', 'Loading…', '読込中…', '正在加载…')
-              : t('새로 고침', 'Refresh', '更新', '刷新')
-          }}
-        </button>
-        <button
-          type="button"
-          class="pv-btn"
-          :disabled="!rows.length"
-          data-test="csv"
-          @click="exportCsv"
-        >
-          {{ t('CSV 내보내기', 'Export CSV', 'CSV出力', '导出CSV') }}
-        </button>
       </header>
 
       <div class="hs-filters">
@@ -147,6 +124,28 @@ function toggle(equipId) {
             )
           }}</label
         >
+        <button
+          type="button"
+          class="pv-btn pv-right"
+          :disabled="loading"
+          data-test="reload"
+          @click="load"
+        >
+          {{
+            loading
+              ? t('읽는 중…', 'Loading…', '読込中…', '正在加载…')
+              : t('새로 고침', 'Refresh', '更新', '刷新')
+          }}
+        </button>
+        <button
+          type="button"
+          class="pv-btn"
+          :disabled="!rows.length"
+          data-test="csv"
+          @click="exportCsv"
+        >
+          {{ t('CSV 내보내기', 'Export CSV', 'CSV出力', '导出CSV') }}
+        </button>
       </div>
       <p class="hs-scope">
         {{

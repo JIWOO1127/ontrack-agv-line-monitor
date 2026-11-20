@@ -107,14 +107,20 @@ function onSubmit() {
 </script>
 
 <template>
-  <section class="pv-card rf" :aria-label="title" data-test="row-form">
-    <header class="pv-card-head">
+  <aside class="af" :aria-label="title" data-test="row-form">
+    <header class="af-head">
       <h2>{{ title }}</h2>
-      <button type="button" class="pv-btn pv-right" :disabled="busy" @click="emit('cancel')">
-        {{ t('닫기', 'Close', '閉じる', '关闭') }}
+      <button
+        type="button"
+        class="af-close"
+        :aria-label="t('닫기', 'Close', '閉じる', '关闭')"
+        :disabled="busy"
+        @click="emit('cancel')"
+      >
+        ×
       </button>
     </header>
-    <form class="pv-card-body" novalidate @submit.prevent="onSubmit">
+    <form class="af-body" novalidate @submit.prevent="onSubmit">
       <p v-if="message" class="ad-msg bad" role="alert" data-test="form-message">{{ message }}</p>
       <ul v-if="otherErrors.length" class="other ad-err" data-test="form-other-errors">
         <li v-for="(r, i) in otherErrors" :key="i">{{ r }}</li>
@@ -171,10 +177,7 @@ function onSubmit() {
         }}</span>
       </div>
       <footer class="foot">
-        <button type="button" class="pv-btn" :disabled="busy" @click="emit('cancel')">
-          {{ t('취소', 'Cancel', 'キャンセル', '取消') }}
-        </button>
-        <button type="submit" class="pv-btn primary" :disabled="busy" data-test="form-save">
+        <button type="submit" class="aa-btn primary" :disabled="busy" data-test="form-save">
           {{
             busy
               ? t('적용하는 중…', 'Applying…', '適用中…', '正在应用…')
@@ -183,25 +186,19 @@ function onSubmit() {
                 : t('저장', 'Save', '保存', '保存')
           }}
         </button>
+        <button type="button" class="aa-btn" :disabled="busy" @click="emit('cancel')">
+          {{ t('취소', 'Cancel', 'キャンセル', '取消') }}
+        </button>
       </footer>
     </form>
-  </section>
+  </aside>
 </template>
 
 <style scoped>
-.rf {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.rf form {
-  overflow-y: auto;
-  gap: 10px;
-}
 .fld {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .fld label {
   display: flex;
@@ -232,8 +229,8 @@ function onSubmit() {
 }
 .foot {
   display: flex;
-  justify-content: flex-end;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 </style>

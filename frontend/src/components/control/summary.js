@@ -63,7 +63,7 @@ export function bannerItems(alerts) {
       id: a.id,
       kindLabel: ALERT_KIND_LABEL[a.kind] || '경보',
       title: a.title || ALERT_KIND_LABEL[a.kind] || a.kind,
-      target: a.target || '',
+      target: a.targetLabel || a.target || '', // 묶은 경보는 막힌 구간 이름(targetLabel)을 보인다
       ts: a.updatedAt ?? a.openedAt ?? null,
     }))
 }

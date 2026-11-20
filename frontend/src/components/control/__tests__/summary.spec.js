@@ -83,6 +83,25 @@ describe('경보 정렬·배너', () => {
       title: '정지 권고',
     })
   })
+  it('묶은 메인 라인 막힘: 대상은 구역 id가 아니라 막힌 구간 이름으로 보인다', () => {
+    const items = bannerItems({
+      m: {
+        id: 'LINE_BLOCKED:MAIN',
+        kind: 'LINE_BLOCKED',
+        level: 'CRITICAL',
+        state: 'OPEN',
+        title: '메인 라인 막힘',
+        target: 'M2',
+        targetLabel: 'M2·M5 구간',
+        updatedAt: 1,
+      },
+    })
+    expect(items[0]).toMatchObject({
+      kindLabel: '라인 막힘',
+      title: '메인 라인 막힘',
+      target: 'M2·M5 구간',
+    })
+  })
   it('빈 값', () => {
     expect(sortAlerts(null)).toEqual([])
     expect(bannerItems({})).toEqual([])

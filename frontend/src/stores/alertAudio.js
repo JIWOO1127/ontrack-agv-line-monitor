@@ -4,6 +4,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { requestAlertAudio } from '@/api/plant'
+import { MAIN_BLOCKED_ID, isMainLineBlocked } from '@/domain/lineBlocked'
 import { audibleAlert, isNarratedAlert, playAlertTone } from '@/domain/alertAudio'
 import { useControlLocale } from '@/domain/controlLocale'
 import { createNarrationQueue } from '@/domain/narrationQueue'
@@ -104,7 +105,8 @@ export const useAlertAudioStore = defineStore('alertAudio', () => {
     play: playAudio,
     // 대기하는 동안 확인·해제·격상됐으면 그 안내는 건너뛴다
     isCurrent: (alert) => {
-      const now = plant.alerts[alert.id]
+      // 메인 라인 막힘은 화면에 묶은 경보 하나만 있어서, 구역별 원본은 그 경보로 상태를 본다
+      const now = plant.alerts[isMainLineBlocked(alert) ? MAIN_BLOCKED_ID : alert.id]
       return now?.state === 'OPEN' && now.level === alert.level
     },
     onError: () => (narrationError.value = true),

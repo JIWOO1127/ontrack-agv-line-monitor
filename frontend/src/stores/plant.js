@@ -21,6 +21,7 @@ import {
 import { connectRealtime } from '@/api/realtime'
 import { buildLayout } from '@/domain/master/adapter'
 import { validateMaster } from '@/domain/master/validate'
+import { MAIN_BLOCKED_ID, isMainLineBlocked, mergeMainLineBlocked } from '@/domain/lineBlocked'
 import { withAgvPosition, withEquipmentZone, withRouteSteps } from '@/domain/plantItems'
 
 // 화면 갱신 주기 (ms)
@@ -128,7 +129,24 @@ export const usePlantStore = defineStore('plant', () => {
     return item
   }
 
+  // 메인 라인(IN·M1~M5)의 구역별 막힘 경보 원본. 화면에는 이것들을 합친 경보 하나(MAIN_BLOCKED_ID)만 둔다.
+  // 확인할 때 이 원본의 id가 필요해서 따로 들고 있다 (반응형 아님: 화면은 합친 경보만 본다)
+  let lineParts = {}
+
+  function rebuildMainBlocked() {
+    const merged = mergeMainLineBlocked(Object.values(lineParts), alerts.value[MAIN_BLOCKED_ID])
+    if (merged) alerts.value[MAIN_BLOCKED_ID] = merged
+    else delete alerts.value[MAIN_BLOCKED_ID]
+    // 구역이 모두 풀렸으면 해제된 원본은 더 필요 없다
+    if (merged?.state === 'CLEARED') lineParts = {}
+  }
+
   function put(kind, id, item) {
+    if (kind === 'alert' && isMainLineBlocked(item)) {
+      lineParts[id] = item
+      rebuildMainBlocked()
+      return
+    }
     const m = maps[KINDS[kind].key]
     m.value[id] = complete(kind, item, m.value[id])
   }
@@ -162,9 +180,19 @@ export const usePlantStore = defineStore('plant', () => {
     if (!Array.isArray(list)) return
     const key = KINDS[kind].key
     const next = {}
+    const parts = {}
     for (const item of list) {
       const id = idOf(kind, item)
-      if (id != null) next[id] = complete(kind, item, maps[key].value[id])
+      if (id == null) continue
+      if (kind === 'alert' && isMainLineBlocked(item)) parts[id] = item
+      else next[id] = complete(kind, item, maps[key].value[id])
+    }
+    if (kind === 'alert') {
+      // 이전에 합쳐 둔 경보를 넘겨, 목록에서 구역이 모두 사라졌으면 해제로 바뀌게 한다
+      const prev = alerts.value[MAIN_BLOCKED_ID]
+      const merged = mergeMainLineBlocked(Object.values(parts), prev)
+      if (merged) next[MAIN_BLOCKED_ID] = merged
+      lineParts = merged?.state === 'CLEARED' ? {} : parts
     }
     maps[key].value = next
   }
@@ -319,6 +347,7 @@ export const usePlantStore = defineStore('plant', () => {
   // 권고·경보 확인. 서버가 바뀐 경보를 돌려주면 그 값, 아니면 ACKED로 표시
   async function ackAlert(id) {
     const key = String(id)
+    if (key === MAIN_BLOCKED_ID) return ackMainBlocked()
     let res
     try {
       res = await ackRecommendation(key)
@@ -344,6 +373,33 @@ export const usePlantStore = defineStore('plant', () => {
     if (p && p.item.state === 'OPEN' && alerts.value[key]?.state === 'ACKED')
       pending.delete(`alert\u0001${key}`)
     return alerts.value[key] || null
+  }
+
+  // 묶은 메인 라인 막힘 경보 확인: 아직 확인하지 않은 열린 구역 경보를 모두 서버에 확인한다.
+  // 409(이미 확인·해제)는 던지지 않고 목록을 다시 받아 지금 상태를 보인다
+  async function ackMainBlocked() {
+    const targets = Object.values(lineParts).filter((p) => p.state === 'OPEN')
+    let results
+    try {
+      results = await Promise.all(targets.map((p) => ackRecommendation(String(p.id))))
+    } catch (e) {
+      if (e?.status !== 409) throw e
+      fillList('alert', await fetchRecommendations().catch(() => null))
+      return alerts.value[MAIN_BLOCKED_ID] || null
+    }
+    const now = Date.now()
+    targets.forEach((p, i) => {
+      const res = results[i]
+      lineParts[p.id] =
+        res && typeof res === 'object' && String(res.id) === String(p.id)
+          ? res
+          : { ...p, state: 'ACKED', ackedAt: p.ackedAt ?? now, updatedAt: now }
+      // 버퍼에 남은 예전 값(OPEN)이 확인을 덮지 않게 뺀다
+      const pend = pending.get(`alert\u0001${p.id}`)
+      if (pend && pend.item.state === 'OPEN') pending.delete(`alert\u0001${p.id}`)
+    })
+    rebuildMainBlocked()
+    return alerts.value[MAIN_BLOCKED_ID] || null
   }
 
   // 카메라: 'overview'(전체) | 'top'(위에서) | 'follow'(선택한 AGV 따라가기)

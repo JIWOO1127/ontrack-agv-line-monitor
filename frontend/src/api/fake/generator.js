@@ -989,9 +989,37 @@ export function createGenerator(sheets, opts = {}) {
   }
   if (alertsOn) scheduleAlerts()
 
+  // 라인 막힘 경보 (LINE_BLOCKED): 서버 BasicAlertRules.onLine과 같은 규칙.
+  // 라인 상태를 받는 구역(IN·M1~M5·BF)이 BLOCKED면 CRITICAL로 열고, 다른 상태가 되면 해제한다. 셀 구역은 서버도 경보를 만들지 않는다
+  const LINE_STATE_ZONES = ['IN', 'M1', 'M2', 'M3', 'M4', 'M5', 'BF']
+  const blockedAlerts = new Map() // 구역 → 열려 있는 LINE_BLOCKED 경보
+  function stepLineBlocked() {
+    for (const id of LINE_STATE_ZONES) {
+      const z = zones.get(id)
+      if (!z) continue
+      const open = blockedAlerts.get(id)
+      if (z.state === 'BLOCKED' && !open) {
+        blockedAlerts.set(
+          id,
+          openAlert({
+            kind: 'LINE_BLOCKED',
+            level: 'CRITICAL',
+            title: `${id} 막힘`,
+            target: id,
+            causes: [`${id} 막힘`],
+          }),
+        )
+      } else if (z.state !== 'BLOCKED' && open) {
+        clearAlert(open)
+        blockedAlerts.delete(id)
+      }
+    }
+  }
+
   let lastAlertSecond = 0
   function stepAlerts() {
     if (!alertsOn) return
+    stepLineBlocked()
     const sec = Math.floor(now / 1000)
     const perSecond = sec !== lastAlertSecond
     lastAlertSecond = sec

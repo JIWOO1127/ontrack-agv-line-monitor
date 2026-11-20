@@ -168,11 +168,11 @@ function nodeText(layout) {
 
 <template>
   <section
-    class="pv-card"
+    class="aa-section ms-stats"
     :aria-label="t('핵심 수치', 'Key figures', '主要数値', '关键指标')"
     data-test="master-stats"
   >
-    <header class="pv-card-head">
+    <header>
       <h2>{{ t('핵심 수치', 'Key figures', '主要数値', '关键指标') }}</h2>
       <span class="sub"
         >{{ t('지금 3D가 쓰는 값', 'Current 3D values', '現在の 3D 値', '当前 3D 使用的值')
@@ -206,11 +206,11 @@ function nodeText(layout) {
   </section>
 
   <section
-    class="pv-card"
+    class="aa-section ms-json"
     :aria-label="t('JSON 미리보기', 'JSON preview', 'JSON プレビュー', 'JSON 预览')"
     data-test="json-preview"
   >
-    <header class="pv-card-head">
+    <header>
       <h2>
         {{ t('JSON으로 미리보기', 'Preview with JSON', 'JSON でプレビュー', '使用 JSON 预览') }}
       </h2>
@@ -243,11 +243,11 @@ function nodeText(layout) {
         ></span
       >
     </header>
-    <div class="pv-card-body">
+    <div class="aa-section-body">
       <div class="ad-tools">
         <button
           type="button"
-          class="pv-btn"
+          class="aa-btn"
           data-test="json-pick"
           :disabled="reading"
           @click="fileInput?.click()"
@@ -275,7 +275,7 @@ function nodeText(layout) {
         <button
           v-if="applicable && upload?.keys.length"
           type="button"
-          class="pv-btn primary"
+          class="aa-btn primary"
           data-test="json-apply"
           :disabled="!!upload.errors.length || applying"
           :title="
@@ -299,7 +299,7 @@ function nodeText(layout) {
         <button
           v-if="upload"
           type="button"
-          class="pv-btn"
+          class="aa-btn"
           data-test="json-clear"
           @click="clearUpload"
         >
@@ -380,14 +380,14 @@ function nodeText(layout) {
     </div>
   </section>
 
-  <div class="plans">
+  <div class="plans ms-plans">
     <section
       v-if="upload?.keys.length"
-      class="pv-card"
+      class="aa-section"
       :aria-label="t('올린 배치', 'Uploaded layout', 'アップロードした配置', '上传的布局')"
       data-test="plan-upload"
     >
-      <header class="pv-card-head">
+      <header>
         <h2>
           {{
             t(
@@ -400,18 +400,18 @@ function nodeText(layout) {
         </h2>
         <span class="sub">{{ nodeText(upload.layout) }}</span>
       </header>
-      <div class="pv-card-body"><LayoutPlan :layout="upload.layout" /></div>
+      <div class="aa-section-body"><LayoutPlan :layout="upload.layout" /></div>
     </section>
     <section
-      class="pv-card"
+      class="aa-section"
       :aria-label="t('지금 배치', 'Current layout', '現在の配置', '当前布局')"
       data-test="plan-current"
     >
-      <header class="pv-card-head">
+      <header>
         <h2>{{ t('지금 배치', 'Current layout', '現在の配置', '当前布局') }}</h2>
         <span class="sub">{{ nodeText(curLayout) }}</span>
       </header>
-      <div class="pv-card-body"><LayoutPlan :layout="curLayout" /></div>
+      <div class="aa-section-body"><LayoutPlan :layout="curLayout" /></div>
     </section>
   </div>
 </template>

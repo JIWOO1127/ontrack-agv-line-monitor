@@ -153,13 +153,50 @@ const stepText = (v) =>
           ><span class="mono">{{ rows.length }}</span
           >{{ t('대', ' vehicles', '台', '辆') }}</span
         >
-        <span v-if="loadedAt" class="sub pv-right mono"
+        <span v-if="loadedAt" class="sub mono"
           >{{ hms(loadedAt) }} {{ t('기준', 'as of', '時点', '截至') }}</span
+        >
+      </header>
+
+      <div class="hs-filters">
+        <label
+          >{{ t('상태', 'Status', '状態', '状态') }}
+          <select v-model="filter.status" data-test="f-status">
+            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
+            <option v-for="(_label, k) in VEHICLE_STATUS_LABEL" :key="k" :value="k">
+              {{ vehicleStatus(k) }}
+            </option>
+          </select>
+        </label>
+        <label
+          >{{ t('사양', 'Specification', '仕様', '规格') }}
+          <select v-model="filter.spec" data-test="f-spec">
+            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
+            <option v-for="s in specs" :key="s" :value="s">{{ specLabel(s) }}</option>
+          </select>
+        </label>
+        <label
+          >{{ t('찾기', 'Search', '検索', '搜索') }}
+          <input
+            v-model="filter.text"
+            type="search"
+            :placeholder="
+              t(
+                '차체 번호, 계획 ID',
+                'Body number, plan ID',
+                '車体番号、計画ID',
+                '车身编号、计划ID',
+              )
+            "
+            data-test="f-text"
+        /></label>
+        <label
+          ><input v-model="filter.reworkOnly" type="checkbox" data-test="f-rework" />
+          {{ t('재작업만', 'Rework only', '再作業のみ', '仅返工') }}</label
         >
         <button
           type="button"
-          class="pv-btn"
-          :class="{ 'pv-right': !loadedAt }"
+          class="pv-btn pv-right"
           :disabled="loading"
           data-test="reload"
           @click="load"
@@ -204,44 +241,6 @@ const stepText = (v) =>
         >
           {{ t('공정별 CSV', 'Process CSV', '工程別CSV', '工序CSV') }}
         </button>
-      </header>
-
-      <div class="hs-filters">
-        <label
-          >{{ t('상태', 'Status', '状態', '状态') }}
-          <select v-model="filter.status" data-test="f-status">
-            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
-            <option v-for="(_label, k) in VEHICLE_STATUS_LABEL" :key="k" :value="k">
-              {{ vehicleStatus(k) }}
-            </option>
-          </select>
-        </label>
-        <label
-          >{{ t('사양', 'Specification', '仕様', '规格') }}
-          <select v-model="filter.spec" data-test="f-spec">
-            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
-            <option v-for="s in specs" :key="s" :value="s">{{ specLabel(s) }}</option>
-          </select>
-        </label>
-        <label
-          >{{ t('찾기', 'Search', '検索', '搜索') }}
-          <input
-            v-model="filter.text"
-            type="search"
-            :placeholder="
-              t(
-                '차체 번호, 계획 ID',
-                'Body number, plan ID',
-                '車体番号、計画ID',
-                '车身编号、计划ID',
-              )
-            "
-            data-test="f-text"
-        /></label>
-        <label
-          ><input v-model="filter.reworkOnly" type="checkbox" data-test="f-rework" />
-          {{ t('재작업만', 'Rework only', '再作業のみ', '仅返工') }}</label
-        >
       </div>
       <p class="hs-scope">
         {{

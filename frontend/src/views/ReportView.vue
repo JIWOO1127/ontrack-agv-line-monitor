@@ -229,14 +229,20 @@ onMounted(run)
 
 <template>
   <div class="rp-page">
-    <div class="page-head">
+    <header class="page-head">
       <h1>관제 근무 정리</h1>
       <span v-if="mode !== 'server'" class="badge" data-test="fake-badge"
         >가짜 모드 데이터 (실제 운영 값 아님)</span
       >
-    </div>
+      <span v-if="report" class="meta" data-test="meta">
+        {{ formatKst(report.period.from) }} ~ {{ formatKst(report.period.to) }} ({{
+          report.period.label
+        }}) · 생성 {{ formatKst(report.generatedAt) }} · 데이터 최신
+        {{ formatKst(report.latestDataAt) }}
+      </span>
+    </header>
 
-    <form class="controls" @submit.prevent="run">
+    <form class="controls rp-bar" @submit.prevent="run">
       <fieldset class="presets">
         <legend>기간 (KST)</legend>
         <label v-for="p in PERIOD_PRESETS" :key="p.id">
@@ -263,15 +269,11 @@ onMounted(run)
         Markdown 내려받기
       </button>
     </form>
-    <p v-if="periodError" class="err" role="alert" data-test="period-error">{{ periodError }}</p>
+    <p v-if="periodError" class="err strip" role="alert" data-test="period-error">
+      {{ periodError }}
+    </p>
 
-    <template v-if="report">
-      <p class="meta" data-test="meta">
-        {{ formatKst(report.period.from) }} ~ {{ formatKst(report.period.to) }} ({{
-          report.period.label
-        }}) · 생성 {{ formatKst(report.generatedAt) }} · 데이터 최신
-        {{ formatKst(report.latestDataAt) }}
-      </p>
+    <div v-if="report" class="rp-body">
       <p v-if="failed.length" class="err" role="alert" data-test="partial">
         받지 못한 데이터: {{ failed.map((c) => c.label).join(', ') }} — 그 칸은 '조회 실패'로
         표시합니다.
@@ -521,30 +523,55 @@ onMounted(run)
           <li v-for="l in report.limits" :key="l">{{ l }}</li>
         </ul>
       </details>
-    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* 목업 틀: 헤더 아래 전체 폭, 흰 띠(머리·조건 바)와 12px 간격 본문, 카드 머리는 선으로 나눔 */
 .rp-page {
   height: calc(100vh - var(--header-h, 48px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 16px 24px 32px;
+  background: var(--surface-2);
+}
+.rp-page > * {
+  flex: none;
 }
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 6px 12px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 .page-head h1 {
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.rp-bar {
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.strip {
+  margin: 0;
+  padding: 6px 16px;
+  background: var(--critical-bg);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.rp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 24px;
 }
 .badge {
   font-size: var(--fs-sm);
@@ -557,14 +584,14 @@ onMounted(run)
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px;
+  gap: 8px 12px;
 }
 .presets {
   display: flex;
   gap: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 6px 10px;
+  padding: 2px 10px 4px;
   margin: 0;
 }
 .presets legend {
@@ -578,14 +605,18 @@ onMounted(run)
   font-family: var(--font-mono);
 }
 .card {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 12px 16px;
+  padding: 0 12px 12px;
 }
 .card h2 {
-  margin: 0 0 8px;
-  font-size: var(--fs-lg);
+  margin: 0 -12px 12px;
+  padding: 9px 12px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 .card h3 {
@@ -673,7 +704,7 @@ onMounted(run)
   border-bottom: 1px solid var(--line);
 }
 .tbl th {
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-2);
 }
 .tbl .num {
@@ -752,8 +783,16 @@ onMounted(run)
   margin-top: 6px;
 }
 details.card summary {
+  margin: 0 -12px;
+  padding: 9px 12px;
+  min-height: 38px;
   cursor: pointer;
+  font-size: var(--fs-md);
   font-weight: 600;
+}
+details.card[open] summary {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 details.card ul {
   margin: 8px 0 0;

@@ -1,5 +1,5 @@
 <script setup>
-// 공통 헤더 (48px, 목업 FE-COM-01·04): 로고·공장 이름 · 메뉴(관제 / 투입 계획 / 이력 / 관리는 ADMIN만) · 바디번호 검색 · 라인 상태·UPH(관제 중) · 데이터 모드 · 수신 상태(AGV·설비) · 시각 · 역할·사용자 · 로그아웃
+// 공통 헤더 (48px, 목업 FE-COM-01·04): 로고·공장 이름·기준정보 버전(ADMIN) · 메뉴(관제 / 투입 계획 / 이력(미확인 경보 수) / 관리는 ADMIN만) · 바디번호 검색 · 데이터 모드 · 라인 상태·UPH(관제 중) · 수신 상태(AGV·설비) · 시각 · 역할·사용자 · 로그아웃
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
@@ -12,6 +12,8 @@ import { useControlLocale } from '@/domain/controlLocale'
 import AlertAudioControls from '@/components/control/AlertAudioControls.vue'
 import DisplayLanguageSettings from './DisplayLanguageSettings.vue'
 import { FAKE_START_OPTIONS, getFakeStart, setFakeStart } from '@/api/fake/runtime'
+import { fetchVersions } from '@/api/masterAdmin'
+import { needsAck } from '@/components/control/summary'
 
 const session = useSessionStore()
 const plant = usePlantStore()
@@ -64,6 +66,24 @@ const siteName = computed(
       'EVO East 总装 · PV5',
     ),
 )
+
+// 지금 적용된 기준정보 버전: 버전 목록 API가 ADMIN 전용이라 ADMIN일 때만 읽는다(모르면 배지를 숨긴다)
+const masterVersion = ref(null)
+async function loadMasterVersion() {
+  if (!session.can('admin')) {
+    masterVersion.value = null
+    return
+  }
+  try {
+    masterVersion.value = (await fetchVersions())[0]?.version ?? null
+  } catch {
+    masterVersion.value = null
+  }
+}
+watch(() => session.can('admin'), loadMasterVersion, { immediate: true })
+
+// 이력 탭 배지: 아직 아무도 확인하지 않은 경보 수 (실시간으로 받은 경보 기준)
+const unackCount = computed(() => plant.openAlerts.filter(needsAck).length)
 
 // 실시간 연결 상태. 관제 화면을 떠나면 연결을 닫으므로 그때의 closed는 '꺼짐'(경보 아님)
 const conn = computed(() => {
@@ -229,7 +249,28 @@ async function onLogout() {
   <header class="hdr">
     <div class="hdr-left">
       <RouterLink to="/" class="brand">OnTrack</RouterLink>
+      <span class="sep" aria-hidden="true" />
       <span class="site" data-test="site">{{ siteName }}</span>
+      <RouterLink
+        v-if="masterVersion != null && session.can('admin')"
+        to="/admin"
+        class="mbadge"
+        data-test="master-version"
+        :title="
+          t(
+            `지금 적용된 기준정보 v${masterVersion} — 눌러서 기준정보 화면`,
+            `Applied master data v${masterVersion} — click to open master data`,
+            `適用中のマスターデータ v${masterVersion} — クリックでマスターデータ画面`,
+            `当前应用的主数据 v${masterVersion} — 点击打开主数据页面`,
+            `Dữ liệu gốc đang áp dụng v${masterVersion} — bấm để mở màn hình dữ liệu gốc`,
+          )
+        "
+      >
+        <span class="mbadge-k">{{
+          t('기준정보', 'Master data', 'マスターデータ', '主数据', 'Dữ liệu gốc')
+        }}</span>
+        <span class="mbadge-v">v{{ masterVersion }}</span>
+      </RouterLink>
       <nav class="tabs" :aria-label="t('메뉴', 'Navigation', 'メニュー', '导航')">
         <RouterLink to="/" class="tab" exact-active-class="is-active">{{
           t('관제', 'Control', '監視', '监控')
@@ -237,9 +278,24 @@ async function onLogout() {
         <RouterLink to="/plans" class="tab" active-class="is-active">{{
           t('투입 계획', 'Plans', '投入計画', '投产计划')
         }}</RouterLink>
-        <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history">{{
-          t('이력', 'History', '履歴', '历史记录')
-        }}</RouterLink>
+        <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history"
+          >{{ t('이력', 'History', '履歴', '历史记录')
+          }}<span
+            v-if="unackCount"
+            class="tab-badge mono"
+            data-test="nav-history-unack"
+            :title="
+              t(
+                `미확인 경보 ${unackCount}건`,
+                `${unackCount} unacknowledged alerts`,
+                `未確認アラート ${unackCount} 件`,
+                `${unackCount} 条未确认警报`,
+                `${unackCount} cảnh báo chưa xác nhận`,
+              )
+            "
+            >{{ unackCount > 99 ? '99+' : unackCount }}</span
+          ></RouterLink
+        >
         <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report">{{
           t('보고서', 'Report', 'レポート', '报告', 'Báo cáo')
         }}</RouterLink>
@@ -253,24 +309,30 @@ async function onLogout() {
         >
       </nav>
       <form class="search" role="search" @submit.prevent="onSearch">
-        <input
-          v-model="query"
-          type="search"
-          class="search-input"
-          :placeholder="
-            t(
-              '바디번호 (예: 0003)',
-              'Body number (e.g. 0003)',
-              '車体番号（例：0003）',
-              '车身编号（如 0003）',
-            )
-          "
-          :aria-label="
-            t('바디번호 검색', 'Search by body number', '車体番号で検索', '按车身编号搜索')
-          "
-          data-test="search"
-          @input="searchResult = null"
-        />
+        <label class="search-box">
+          <svg class="search-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" fill="none" />
+          </svg>
+          <input
+            v-model="query"
+            type="search"
+            class="search-input"
+            :placeholder="
+              t(
+                '바디번호 (예: 0003)',
+                'Body number (e.g. 0003)',
+                '車体番号（例：0003）',
+                '车身编号（如 0003）',
+              )
+            "
+            :aria-label="
+              t('바디번호 검색', 'Search by body number', '車体番号で検索', '按车身编号搜索')
+            "
+            data-test="search"
+            @input="searchMsg = ''"
+          />
+        </label>
         <span v-if="searchMsg" class="search-msg" role="status" data-test="search-msg">{{
           searchMsg
         }}</span>
@@ -283,12 +345,7 @@ async function onLogout() {
           type="button"
           class="badge"
           :aria-expanded="fakeMenu"
-          :title="`${t(
-            '서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)',
-            'Example data without a server (VITE_API_MODE=fake)',
-            'サーバーを使わずにサンプルデータを表示します（VITE_API_MODE=fake）',
-            '无需服务器，使用示例数据（VITE_API_MODE=fake）',
-          )} · ${fakeStartLabel}`"
+          :title="`${t('서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)', 'Example data without a server (VITE_API_MODE=fake)', 'サーバーを使わずにサンプルデータを表示します（VITE_API_MODE=fake）', '无需服务器，使用示例数据（VITE_API_MODE=fake）')} · ${fakeStartLabel}`"
           data-test="fake-badge"
           @click="fakeMenu = !fakeMenu"
         >
@@ -322,10 +379,8 @@ async function onLogout() {
         </div>
       </div>
       <span v-if="live && line.state" class="item line" :class="lineCls" data-test="line">
-        {{ t('라인', 'Line', 'ライン', '生产线') }} <b>{{ t(...LINE_TEXT[line.state]) }}</b>
-        <template v-if="line.bfCapacity != null">
-          · BF <span class="num">{{ line.bfUsed ?? '—' }}/{{ line.bfCapacity }}</span></template
-        >
+        <span class="lbl">{{ t('라인', 'Line', 'ライン', '生产线') }}</span>
+        <b class="line-state">{{ t(...LINE_TEXT[line.state]) }}</b>
         <span
           data-test="uph"
           :title="
@@ -337,12 +392,29 @@ async function onLogout() {
             )
           "
         >
-          · UPH
           <span class="num"
             >{{ uph.actual }}<template v-if="uph.target != null">/{{ uph.target }}</template></span
-          ></span
+          >
+          <span class="lbl">UPH</span></span
         >
+        <span
+          v-if="line.bfCapacity != null"
+          class="buf"
+          :title="
+            t(
+              'BF 분기 버퍼 사용 칸',
+              'BF branch buffer slots in use',
+              'BF分岐バッファの使用枠',
+              'BF分支缓冲占用格数',
+              'Số ô đệm nhánh BF đang dùng',
+            )
+          "
+        >
+          <span class="lbl">BF</span>
+          <span class="num">{{ line.bfUsed ?? '—' }}/{{ line.bfCapacity }}</span>
+        </span>
       </span>
+      <span v-if="live && line.state" class="sep" aria-hidden="true" />
       <template v-if="live">
         <span
           class="item conn"
@@ -351,8 +423,7 @@ async function onLogout() {
           :title="`${conn.text} · ${t('AGV 마지막 수신 (5초 이상 지연, 10초 이상 끊김)', 'Last AGV update (delayed at 5 s, lost at 10 s)', 'AGV 最終受信（5 秒で遅延、10 秒で切断）', 'AGV 最后接收（5 秒为延迟，10 秒为断开）')}`"
         >
           <span class="dot" aria-hidden="true" />
-          AGV
-          <span class="mono">{{ agvAge }}</span>
+          <span class="lbl">AGV·MQTT</span> <span class="mono">{{ agvAge }}</span>
         </span>
         <span
           class="item conn"
@@ -368,7 +439,9 @@ async function onLogout() {
           "
         >
           <span class="dot" aria-hidden="true" />
-          {{ t('설비', 'Equipment', '設備', '设备') }}
+          <span class="lbl">{{
+            t('설비·MQTT', 'Equipment · MQTT', '設備・MQTT', '设备·MQTT', 'Thiết bị · MQTT')
+          }}</span>
           <span class="mono">{{ equipmentFeed }}</span>
         </span>
       </template>
@@ -376,7 +449,9 @@ async function onLogout() {
         <span class="dot" aria-hidden="true" />
         {{ conn.text }}
       </span>
+      <span class="sep" aria-hidden="true" />
       <span class="item mono clock" data-test="clock">{{ clock }}</span>
+      <span class="sep" aria-hidden="true" />
       <span v-if="session.user" class="item user">
         <span class="role" :title="roleText">{{
           language === 'ko' ? session.role : roleText
@@ -397,21 +472,39 @@ async function onLogout() {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 0 1 220px;
+  min-width: 96px;
 }
-.search-input {
-  width: 180px;
-  height: 28px;
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: 3px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.search-box:focus-within {
+  border-color: var(--text);
   background: var(--surface);
+}
+.search-ico {
+  flex: none;
+}
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
   color: var(--text);
   font: inherit;
-  font-size: var(--fs-md);
-}
-.search-input:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 1px;
+  font-size: var(--fs-sm);
 }
 .search-msg {
   position: absolute;
@@ -426,11 +519,75 @@ async function onLogout() {
   white-space: nowrap;
   box-shadow: var(--shadow);
 }
-.line.is-warning b {
+.line {
+  gap: 4px;
+}
+.line .line-state {
+  font-weight: 600;
+  color: var(--text);
+}
+.line .buf {
+  margin-left: 6px;
+}
+.line.is-warning .line-state {
   color: var(--warning);
 }
-.line.is-critical b {
+.line.is-critical .line-state {
   color: var(--critical);
+}
+.lbl {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+}
+/* 지금 기준정보 버전 배지 */
+.mbadge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-size: var(--fs-xs);
+  text-decoration: none;
+  color: var(--text-2);
+  overflow: hidden;
+}
+.mbadge-k {
+  padding: 0 5px;
+  background: var(--surface-2);
+  border-right: 1px solid var(--line);
+  line-height: 18px;
+}
+.mbadge-v {
+  padding: 0 5px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 18px;
+}
+.mbadge:hover {
+  border-color: var(--text);
+}
+.mbadge:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.tab-badge {
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--critical);
+  color: var(--text-inverse);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
 }
 .hdr {
   display: flex;
@@ -448,8 +605,19 @@ async function onLogout() {
 .hdr-right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
+}
+/* 글자는 줄바꿈하지 않는다. 폭이 모자라면 검색창·공장 이름이 먼저 줄고, 그다음 덜 중요한 요소를 숨긴다 */
+.hdr-left {
+  flex: 1 1 0;
+}
+.hdr-right {
+  flex: none;
+}
+:where(.hdr-left, .hdr-right) > * {
+  flex: none;
+  white-space: nowrap;
 }
 .brand {
   font-weight: 700;
@@ -459,8 +627,12 @@ async function onLogout() {
   letter-spacing: 0.02em;
 }
 .site {
-  color: var(--text-2);
-  font-size: var(--fs-sm);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 500;
   white-space: nowrap;
 }
 .tabs {
@@ -470,10 +642,11 @@ async function onLogout() {
 .tab {
   display: flex;
   align-items: center;
-  padding: 0 14px;
+  padding: 0 12px;
   color: var(--text-2);
   text-decoration: none;
   border-bottom: 2px solid transparent;
+  margin-bottom: -1px; /* 선택 밑줄이 헤더 아래 선을 덮는다 */
 }
 .tab:hover {
   color: var(--text);
@@ -573,7 +746,8 @@ button.badge {
   font-size: var(--fs-lg);
 }
 .user .name {
-  color: var(--text);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 .user .role {
   padding: 0 6px;
@@ -585,30 +759,47 @@ button.badge {
   color: var(--text-2);
 }
 .logout {
-  padding: 0;
+  padding: 0 2px;
   border: 0;
   background: none;
-  color: var(--text);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
 }
 .logout:hover {
-  color: var(--text-2);
+  color: var(--text);
 }
-@media (max-width: 1360px) {
+/* 좁아질수록 덜 중요한 것부터 숨긴다 (줄바꿈·겹침 방지) */
+@media (max-width: 1700px) {
+  .site,
+  .conn .lbl,
+  .user .name {
+    display: none;
+  }
+}
+@media (max-width: 1600px) {
+  .buf,
+  .mbadge-k {
+    display: none;
+  }
+}
+@media (max-width: 1480px) {
   .hdr-left,
   .hdr-right {
     gap: 9px;
   }
   .tab {
-    padding: 0 8px;
+    padding: 0 9px;
   }
-  .search-input {
-    width: 140px;
+  .search {
+    min-width: 64px;
   }
+}
+@media (max-width: 1360px) {
   .clock,
-  .site {
+  .lbl {
     display: none;
   }
 }

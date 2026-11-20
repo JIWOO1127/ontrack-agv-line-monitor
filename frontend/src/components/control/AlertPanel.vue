@@ -204,7 +204,11 @@ const stageOf = (a) => {
             <span class="mono ov-muted rc-ts">{{ hms(a.updatedAt ?? a.openedAt) }}</span>
           </header>
           <div class="rc-target ov-muted">
-            {{ kindLabel(a.kind) }}<template v-if="a.target"> · {{ a.target }}</template> ·
+            {{ kindLabel(a.kind)
+            }}<template v-if="a.targetLabel || a.target">
+              · {{ a.targetLabel || a.target }}</template
+            >
+            ·
             {{ label(ALERT_STATE_LABEL, a.state) }}
           </div>
           <dl v-if="a.causes?.length || a.suggestions?.length" class="rc-list">

@@ -131,10 +131,39 @@ describe('AppHeader', () => {
     expect(line.text()).toContain('정지')
     expect(line.text()).toContain('2/2')
     expect(line.classes()).toContain('is-warning')
-    expect(wrapper.get('[data-test="uph"]').text()).toContain('UPH 0')
+    expect(wrapper.get('[data-test="uph"]').text()).toMatch(/0\s*UPH/)
     await router.push('/plans')
     await flushPromises()
     expect(wrapper.find('[data-test="line"]').exists()).toBe(false)
+  })
+
+  it('기준정보 버전 배지는 ADMIN일 때만, 실제 버전 목록의 최신 값으로', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('[data-test="master-version"]').exists()).toBe(false)
+    await useSessionStore().login('00000001', 'admin')
+    // 버전 목록은 비동기로 받는다
+    await vi.waitFor(() => expect(wrapper.find('[data-test="master-version"]').exists()).toBe(true))
+    const badge = wrapper.get('[data-test="master-version"]')
+    expect(badge.text()).toMatch(/기준정보\s*v\d+/)
+    expect(badge.attributes('href')).toBe('/admin')
+  })
+
+  it('이력 탭에 미확인 경보 수를 보인다 (확인했거나 없으면 숨김)', async () => {
+    const { wrapper } = await setup()
+    const plant = usePlantStore()
+    expect(wrapper.find('[data-test="nav-history-unack"]').exists()).toBe(false)
+    plant.alerts = {
+      a1: { id: 'a1', state: 'OPEN', severity: 'CRITICAL' },
+      a2: { id: 'a2', state: 'OPEN', severity: 'WARNING' },
+      a3: { id: 'a3', state: 'ACKED', ackedBy: '00000001', ackedAt: 1 },
+      a4: { id: 'a4', state: 'CLEARED' },
+    }
+    await flushPromises()
+    // a4는 해제됐지만 확인 기록이 없어도 openAlerts에서 빠진다
+    expect(wrapper.get('[data-test="nav-history-unack"]').text()).toBe('2')
+    plant.alerts = { a3: plant.alerts.a3 }
+    await flushPromises()
+    expect(wrapper.find('[data-test="nav-history-unack"]').exists()).toBe(false)
   })
 
   it('바디번호 검색: 찾으면 관제 화면에서 그 차량 선택, 여러 대·없음은 안내', async () => {

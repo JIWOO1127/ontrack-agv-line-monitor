@@ -274,6 +274,35 @@ describe('경보 표시', () => {
     expect(alertMarks(S, null)).toEqual([])
   })
 
+  it('묶은 메인 라인 막힘은 첫 구역이 아니라 메인 라인 전체의 가운데에 하나만 표시한다', () => {
+    const line = ['IN', 'M1', 'M2', 'M3', 'M4', 'M5'].map((id) => S.zoneById[id])
+    const x0 = Math.min(...line.map((e) => e.x))
+    const x1 = Math.max(...line.map((e) => e.x + e.w))
+    const marks = alertMarks(S, {
+      m: {
+        id: 'LINE_BLOCKED:MAIN',
+        level: 'CRITICAL',
+        state: 'OPEN',
+        kind: 'LINE_BLOCKED',
+        target: 'M1', // 첫 막힌 구역이지만 표시 위치는 이것이 아니다
+        title: '메인 라인 막힘',
+      },
+      b: { id: 'b', level: 'WARNING', state: 'OPEN', target: 'BF', title: 'BF 주의' },
+    })
+    const main = marks.find((m) => m.key === 'MAIN_LINE')
+    expect(main).toMatchObject({ level: 'CRITICAL', rows: ['메인 라인 막힘'] })
+    expect(main.x).toBeCloseTo((x0 + x1) / 2, 5)
+    expect(main.y).toBeCloseTo(Math.max(...line.map((e) => e.y + e.d)) - 1.2, 5)
+    expect(marks.find((m) => m.key === 'M1')).toBeUndefined()
+    expect(marks.find((m) => m.key === 'BF')).toBeTruthy() // 다른 경보는 그대로
+    // 해제되면 표시하지 않는다
+    expect(
+      alertMarks(S, {
+        m: { id: 'LINE_BLOCKED:MAIN', level: 'CRITICAL', state: 'CLEARED', target: 'M1' },
+      }),
+    ).toEqual([])
+  })
+
   it('제목이 비면 종류 이름(한국어) + 대상, 영어 코드를 그대로 쓰지 않는다', () => {
     const marks = alertMarks(S, {
       1: { id: '1', level: 'WARNING', state: 'OPEN', target: 'M1', kind: 'COMM_LOST', title: '' },

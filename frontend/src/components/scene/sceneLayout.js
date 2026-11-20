@@ -9,6 +9,7 @@ import { agvBatteryLow, unitsOfZone, zonesOfEquipment } from '@/domain/master/ad
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
 import { ALERT_KIND_LABEL, sinceText } from '../control/format'
+import { MAIN_BLOCKED_ID, MAIN_LINE_ZONES } from '@/domain/lineBlocked'
 
 // 지도 경보 글자: 제목 → 없으면 종류 이름(한국어) + 대상. 서버 기본 경보는 title이 비어 올 수 있다(COMM_LOST 등)
 function markText(a) {
@@ -345,16 +346,30 @@ export function agvRoute(S, agv, task, pos = agv) {
 // ---------------------------------------------------------------- 경보 표시
 
 const LEVEL_RANK = { CRITICAL: 0, WARNING: 1 }
+
+// 메인 라인(IN·M1~M5) 전체의 가운데 바닥 점. 막힘 경보는 첫 구역이 아니라 라인 전체를 대표해 여기에 하나만 둔다.
+// 구역이 하나도 없으면 null
+export const MAIN_LINE_KEY = 'MAIN_LINE'
+function mainLinePoint(S) {
+  const line = MAIN_LINE_ZONES.map((id) => S.zoneById[id]).filter(Boolean)
+  if (!line.length) return null
+  const x0 = Math.min(...line.map((e) => e.x))
+  const x1 = Math.max(...line.map((e) => e.x + e.w))
+  return { x: (x0 + x1) / 2, y: Math.max(...line.map((e) => e.y + e.d)) - 1.2 }
+}
+
 // 열린 경보(WARNING·CRITICAL) → 바닥 표시 [{ key, x, y, level, rows: [title] }]. 대상이 구역·설비·노드인 것만
 export function alertMarks(S, alerts) {
   const byPoint = new Map()
   for (const a of Object.values(alerts || {})) {
     if (!a || a.state === 'CLEARED' || !(a.level in LEVEL_RANK) || !a.target) continue
-    const key =
-      S.zoneById[a.target] || S.nodeById[a.target]
+    const isMain = a.id === MAIN_BLOCKED_ID
+    const key = isMain
+      ? MAIN_LINE_KEY
+      : S.zoneById[a.target] || S.nodeById[a.target]
         ? a.target
         : zonesOfEquipment(S.layout, a.target)[0] || null
-    const p = key && pointOf(S, key)
+    const p = key && (isMain ? mainLinePoint(S) : pointOf(S, key))
     if (!p) continue
     const m = byPoint.get(key) || { key, x: p.x, y: p.y, level: 'WARNING', rows: [] }
     if (LEVEL_RANK[a.level] < LEVEL_RANK[m.level]) m.level = a.level
