@@ -5,7 +5,7 @@ import { localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
 // 라인을 멈추라고 하지 않는다(11/19): 남은 여유 안에 원인(AGV·셀)을 처리해 라인이 계속 돌게 하는 것이 목적. 이 카드는 상황과 [확인]만.
 import { computed } from 'vue'
 import { hms, mss, sinceText } from './format'
-import { needsAck, recommendationStage } from './summary'
+import { isAcked, needsAck, recommendationStage } from './summary'
 import { useNow } from './useNow'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
@@ -18,6 +18,8 @@ const props = defineProps({
   // 카드를 따로 띄우지 않고 이 카드 안 '원인' 줄로 보인다
   stalled: { type: Array, default: () => [] },
   busyIds: { type: Array, default: () => [] },
+  ackError: { type: String, default: '' }, // 이 권고 확인 실패 (T3-81)
+  ackErrors: { type: Object, default: () => ({}) }, // 원인 줄(진행 없음) 확인 실패 { 경보 id: 글자 }
 })
 const emit = defineEmits(['ack', 'locate'])
 
@@ -75,7 +77,7 @@ const marginCls = computed(() => {
 <template>
   <article
     class="rc"
-    :class="[`st-${stage.stage}`]"
+    :class="[`st-${stage.stage}`, { 'is-acked': isAcked(alert) }]"
     :data-stage="stage.stage"
     :aria-label="uiText('메인 라인 정지')"
   >
@@ -131,6 +133,14 @@ const marginCls = computed(() => {
       >
         {{ uiText('진행 없음 확인') }}
       </button>
+      <p
+        v-if="ackErrors[s.alert.id] && needsAck(s.alert)"
+        class="stalled-err is-critical"
+        role="alert"
+        data-test="ack-error"
+      >
+        {{ ackErrors[s.alert.id] }}
+      </p>
     </div>
 
     <dl class="rc-list">
@@ -173,6 +183,7 @@ const marginCls = computed(() => {
       :can-ack="canAck"
       :busy="busy"
       :need="needsAck(alert)"
+      :error="ackError"
       @ack="emit('ack', alert.id)"
     />
   </article>
@@ -207,6 +218,11 @@ const marginCls = computed(() => {
 }
 .stalled-cause .ov-btn {
   margin-left: auto;
+}
+.stalled-err {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
 }
 .margin .ov-faint {
   margin-left: auto;

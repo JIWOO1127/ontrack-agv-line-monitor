@@ -2,6 +2,7 @@
 import { localizeAlertNotes, uiText } from './displayText'
 // 오른쪽 서랍 "권고 · 경보": 위에서부터 AGV 이상(11/19 맨 위로) → 라인(메인 라인 정지·검사 라인) → 그 밖의 경보.
 // 미확인이 위(summary.sortAlerts). [확인]은 확인 권한(can('ack'))이 있을 때만 보인다.
+// T3-81: 확인한 카드는 각 칸에서 확인 전 것 아래로, 흐리게(is-acked). 확인 실패는 그 카드에.
 // T3-76: 맨 위 "AGV" 칸 = AGV 이상(agvIssues: 통신 끊김·진행 없음 경보 + AGV 오류 + 작업 막힘), 위험 → 주의 → 알림.
 //        진행 없음이 정지 권고의 원인이면 권고 카드 안 '원인' 줄로만 보이고 AGV 칸에 따로 안 띄운다.
 //        같은 종류(이유)가 3개 이상이면 묶고 누르면 펼친다. 기록만 단계(RECORD)는 목록에서 뺀다.
@@ -12,6 +13,7 @@ import {
   RECOMMENDATION_KINDS,
   alertTier,
   groupAlerts,
+  isAcked,
   needsAck,
   sortAlerts,
   stalledCauseOf,
@@ -28,6 +30,7 @@ const props = defineProps({
   alerts: { type: [Array, Object], default: () => [] }, // Alert[] 또는 id → Alert
   canAck: { type: Boolean, default: false },
   busyIds: { type: Array, default: () => [] }, // 확인 요청을 보내는 중인 경보 id
+  ackErrors: { type: Object, default: () => ({}) }, // 확인 실패 { 경보 id: 글자 } (T3-81, 그 카드에 보인다)
   agvs: { type: Object, default: () => ({}) }, // AGV 이상(오류·마지막 노드·적재)
   tasks: { type: Object, default: () => ({}) }, // AGV 이상(작업 막힘 BLOCKED·block_cause)
 })
@@ -114,6 +117,7 @@ const stageOf = (a) => {
         :issue="i"
         :can-ack="canAck"
         :busy="!!i.alert && isBusy(i.alert.id)"
+        :ack-error="(i.alert && ackErrors[i.alert.id]) || ''"
         @ack="emit('ack', $event)"
         @locate="emit('locate', $event)"
       />
@@ -136,6 +140,8 @@ const stageOf = (a) => {
         :busy="isBusy(a.id)"
         :stalled="causeOf[a.id]"
         :busy-ids="busyIds"
+        :ack-error="ackErrors[a.id] || ''"
+        :ack-errors="ackErrors"
         @ack="emit('ack', $event)"
         @locate="emit('locate', $event)"
       />
@@ -144,6 +150,7 @@ const stageOf = (a) => {
         :alert="a"
         :can-ack="canAck"
         :busy="isBusy(a.id)"
+        :ack-error="ackErrors[a.id] || ''"
         @ack="emit('ack', $event)"
         @select-vehicle="emit('select-vehicle', $event)"
       />
@@ -176,7 +183,11 @@ const stageOf = (a) => {
         v-for="a in row.items ? (open[row.kind] ? row.items : []) : [row.alert]"
         :key="a.id"
       >
-        <article class="rc" :class="`st-${stageOf(a)}`" data-test="alert-row">
+        <article
+          class="rc"
+          :class="[`st-${stageOf(a)}`, { 'is-acked': isAcked(a) }]"
+          data-test="alert-row"
+        >
           <header class="rc-head">
             <span
               class="ov-tag stage"
@@ -219,6 +230,7 @@ const stageOf = (a) => {
             :can-ack="canAck"
             :busy="isBusy(a.id)"
             :need="needsAck(a)"
+            :error="ackErrors[a.id] || ''"
             @ack="emit('ack', a.id)"
           />
         </article>

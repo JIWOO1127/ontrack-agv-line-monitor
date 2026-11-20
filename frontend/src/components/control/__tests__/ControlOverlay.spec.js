@@ -177,6 +177,12 @@ describe('ControlOverlay', () => {
     await w.get('[data-test="ack"]').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('확인을 보내지 못했습니다')
+    // T3-81: 서랍 맨 위가 아니라 누른 카드에, 다시 누르면 지운다
+    expect(w.get('.drawer--right [data-test="ack-error"]').text()).toContain('403')
+    h.plant.ackAlert.mockResolvedValue(null)
+    await w.get('[data-test="ack"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="ack-error"]').exists()).toBe(false)
     w.unmount()
   })
 

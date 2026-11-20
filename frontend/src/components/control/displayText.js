@@ -57,6 +57,29 @@ const labels = {
   '확인 제안': ['Suggested check', '推奨される確認', '建议检查'],
   원인: ['Cause', '原因', '原因'],
   '조치 제안': ['Suggested action', '推奨措置', '建议措施'],
+  // T3-81 확인 표시·범례
+  '다시 확인': ['Retry acknowledge', '再確認', '重新确认'],
+  '방금 확인함': ['Just acknowledged', '確認しました', '刚刚确认'],
+  '결품·정지·설비 막힘': [
+    'Shortage, stop, or equipment blocked',
+    '欠品・停止・設備閉塞',
+    '缺料、停止或设备阻塞',
+  ],
+  '고장 · 라인 막힘 (경보)': [
+    'Fault · line blocked (alert)',
+    '故障・ライン閉塞（警報）',
+    '故障 · 产线阻塞（警报）',
+  ],
+  'AGV 위험 (빨간 바닥 고리, 미확인이면 퍼짐)': [
+    'AGV critical (red floor ring, pulses until acknowledged)',
+    'AGV危険（赤い床リング、未確認なら点滅）',
+    'AGV危险（红色地面圆环，未确认时扩散）',
+  ],
+  'AGV 주의 (주황 바닥 고리)': [
+    'AGV warning (orange floor ring)',
+    'AGV注意（オレンジの床リング）',
+    'AGV警告（橙色地面圆环）',
+  ],
   // T3-76 AGV 이상 카드 (AgvIssueCard·agvIssues)
   'AGV 이상': ['AGV issue', 'AGV異常', 'AGV异常'],
   'AGV 위험': ['AGV critical', 'AGV危険', 'AGV危险'],

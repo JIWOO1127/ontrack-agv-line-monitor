@@ -5,7 +5,7 @@ import { localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
 // Q-CV1을 멈추고 켜는 것은 사람이 작업자 HMI에서 한다. 이 카드는 권고와 [확인]만.
 import { computed } from 'vue'
 import { EQUIP_STATE_LABEL, hms, label, mss, stateClass } from './format'
-import { needsAck, recommendationStage } from './summary'
+import { isAcked, needsAck, recommendationStage } from './summary'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
 
@@ -13,6 +13,7 @@ const props = defineProps({
   alert: { type: Object, required: true },
   canAck: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  ackError: { type: String, default: '' }, // 확인 실패 (T3-81)
 })
 const emit = defineEmits(['ack', 'select-vehicle'])
 
@@ -22,7 +23,7 @@ const stage = computed(() => recommendationStage(props.alert))
 <template>
   <article
     class="rc"
-    :class="[`st-${stage.stage}`]"
+    :class="[`st-${stage.stage}`, { 'is-acked': isAcked(alert) }]"
     :data-stage="stage.stage"
     :aria-label="uiText('검사 라인 대기 권고')"
   >
@@ -100,6 +101,7 @@ const stage = computed(() => recommendationStage(props.alert))
       :can-ack="canAck"
       :busy="busy"
       :need="needsAck(alert)"
+      :error="ackError"
       @ack="emit('ack', alert.id)"
     />
   </article>

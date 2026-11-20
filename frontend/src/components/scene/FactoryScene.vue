@@ -488,7 +488,7 @@ function frame(t) {
   syncAgvs(now)
   bodies.update(S, store.vehicles, store.agvs, views, sel?.kind === 'vehicle' ? sel.id : null, dt)
   if (statesDirty) {
-    states = zoneStates(S, store.equipments, store.zones)
+    states = zoneStates(S, store.equipments, store.zones, store.alerts)
     convTargets = conveyorTargets(S, store.equipments, store.zones, drivers)
     for (const s of conveyorSigns) {
       const { text, tone } = driverText(s.id, store.equipments?.[s.id])
@@ -653,6 +653,7 @@ watch(
   () => store.alerts,
   () => {
     marksDirty = true
+    statesDirty = true // 라인 막힘 경보 → 구역 빨강 (T3-81)
   },
   { deep: true },
 )

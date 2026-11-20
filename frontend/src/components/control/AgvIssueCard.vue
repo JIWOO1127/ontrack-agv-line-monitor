@@ -10,7 +10,7 @@ import { computed } from 'vue'
 import { LEVEL_LABEL, hms, label, sinceText } from './format'
 import { uiText } from './displayText'
 import { useControlLocale } from '@/domain/controlLocale'
-import { needsAck } from './summary'
+import { isAcked, needsAck } from './summary'
 import { FIELD_CHECKLIST } from './agvIssues'
 import { useNow } from './useNow'
 import AckRow from './AckRow.vue'
@@ -20,6 +20,7 @@ const props = defineProps({
   issue: { type: Object, required: true },
   canAck: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  ackError: { type: String, default: '' }, // 확인 실패 (T3-81)
 })
 const emit = defineEmits(['ack', 'locate'])
 
@@ -45,7 +46,7 @@ const reasonLines = computed(() =>
 <template>
   <article
     class="rc"
-    :class="[stripe, { compact }]"
+    :class="[stripe, { compact, 'is-acked': isAcked(i.alert) }]"
     :data-severity="i.severity"
     data-test="issue-card"
     :aria-label="`${uiText('AGV 이상')} ${label(LEVEL_LABEL, i.severity)} ${i.agvId}`"
@@ -121,6 +122,7 @@ const reasonLines = computed(() =>
         :can-ack="canAck"
         :busy="busy"
         :need="needsAck(i.alert)"
+        :error="ackError"
         @ack="emit('ack', i.alert.id)"
       />
       <div v-if="needsAck(i.alert) && !canAck" class="foot ov-muted" data-test="issue-unacked">

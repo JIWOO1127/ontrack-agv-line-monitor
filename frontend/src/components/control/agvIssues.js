@@ -6,7 +6,7 @@
 // AGV 한 대당 이상 하나로 모으고, 가장 심각한 이유가 제목이 된다.
 // 심각도 기준: 이유를 모르거나 사람이 손대야 풀리면 위험, FMS가 처리 중이거나 원인이 AGV 밖이면 주의,
 //             실은 것 없이 다른 AGV가 대신하면 알림. ①②③은 화면이 판단한 것이라 경보 단계(배너·소리)는 바꾸지 않는다.
-import { needsAck } from './summary'
+import { isAcked, needsAck } from './summary'
 import { localizeAlertNote, localizeAlertNotes, uiText } from './displayText'
 
 export const SEVERITY_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 }
@@ -199,8 +199,10 @@ export function agvIssues(alerts, agvs, tasks, { skipAlertIds = [] } = {}) {
       checklist: !!top.checklist,
     })
   }
+  // 확인한 경보의 이상은 확인 전 것 아래로 (T3-81, 경보 칸 sortAlerts와 같은 규칙)
   return out.sort(
     (a, b) =>
+      isAcked(a.alert) - isAcked(b.alert) ||
       rank(a.severity) - rank(b.severity) ||
       (a.since ?? Infinity) - (b.since ?? Infinity) ||
       a.agvId.localeCompare(b.agvId),

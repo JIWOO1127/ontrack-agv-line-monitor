@@ -24,8 +24,9 @@ const cargos = computed(() => [
 const states = [
   { label: '정상 (가동·대기)', color: equipColor('RUN'), line: true },
   { label: '컨베이어 가동 (채움·흐름)', color: COLORS.conveyorRun, line: true },
-  { label: '결품·막힘·정지', color: equipColor('STOP') },
-  { label: '고장', color: equipColor('DOWN') },
+  // 라인 막힘 경보(LINE_BLOCKED)가 열린 구역은 배너와 같은 빨강 (T3-81, sceneLayout.zoneStates)
+  { label: '결품·정지·설비 막힘', color: equipColor('STOP') },
+  { label: '고장 · 라인 막힘 (경보)', color: equipColor('DOWN') },
   { label: '통신 끊김·모름', color: equipColor('UNKNOWN') },
   { label: 'AGV 위험 (빨간 바닥 고리, 미확인이면 퍼짐)', color: COLORS.critical },
   { label: 'AGV 주의 (주황 바닥 고리)', color: COLORS.warning },

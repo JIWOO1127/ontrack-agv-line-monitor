@@ -8,7 +8,6 @@ import { ALERT_ACTION_LABEL, ALERT_KIND_LABEL } from './format'
 export const RECOMMENDATION_KINDS = ['LINE_STOP_RISK', 'INSPECTION_IDLE']
 
 const LEVEL_RANK = { CRITICAL: 0, WARNING: 1, INFO: 2 }
-const STATE_RANK = { OPEN: 0, ACKED: 1, CLEARED: 2 }
 
 // 객체(id → 값) 또는 배열을 배열로
 export function toList(src) {
@@ -21,13 +20,21 @@ export function needsAck(alert) {
   return !!alert && alert.state !== 'ACKED' && !alert.ackedBy && alert.ackedAt == null
 }
 
+// 확인했지만 아직 해제 전 (T3-81): 서랍에서 확인 전 것 아래로 내리고 흐리게 그린다
+export function isAcked(alert) {
+  return !!alert && alert.state !== 'CLEARED' && !needsAck(alert)
+}
+// 확인 직후 "방금 확인함"을 눈에 띄게 보이는 시간 (T3-81, 눌러도 반응 없어 보이지 않게)
+export const JUST_ACKED_MS = 5000
+const stateRank = (a) => (a.state === 'CLEARED' ? 2 : isAcked(a) ? 1 : 0)
+
 // 경보 정렬: 미확인 → 확인함 → 해제, 같은 안에서는 위험 → 주의 → 알림, 그다음 최근 갱신이 위
 export function sortAlerts(alerts) {
   return toList(alerts)
     .slice()
     .sort(
       (a, b) =>
-        (STATE_RANK[a.state] ?? 9) - (STATE_RANK[b.state] ?? 9) ||
+        stateRank(a) - stateRank(b) ||
         (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9) ||
         (b.updatedAt ?? b.openedAt ?? 0) - (a.updatedAt ?? a.openedAt ?? 0),
     )

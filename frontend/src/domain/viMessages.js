@@ -98,6 +98,14 @@ export const VI_MESSAGES = {
   'Cannot clear BF': 'Không thể giải phóng BF',
   Cargo: 'Hàng chở',
   Cause: 'Nguyên nhân',
+  // T3-81 확인 표시·범례
+  'Retry acknowledge': 'Xác nhận lại',
+  'Just acknowledged': 'Vừa xác nhận',
+  'Shortage, stop, or equipment blocked': 'Thiếu hàng, dừng hoặc thiết bị bị chặn',
+  'Fault · line blocked (alert)': 'Lỗi · dây chuyền bị chặn (cảnh báo)',
+  'AGV critical (red floor ring, pulses until acknowledged)':
+    'AGV nguy hiểm (vòng đỏ dưới sàn, nhấp nháy đến khi xác nhận)',
+  'AGV warning (orange floor ring)': 'AGV cảnh báo (vòng cam dưới sàn)',
   // T3-76 AGV 이상 카드
   ' onward': ' trở đi',
   'AGV issue': 'Sự cố AGV',

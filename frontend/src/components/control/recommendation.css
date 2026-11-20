@@ -25,6 +25,17 @@
 .rc.st-cleared {
   color: var(--text-2);
 }
+/* 확인함(해제 전, T3-81): 흐리게. 누른 직후 3초는 진하게 두어 "방금 확인함"이 보이게 하고 천천히 흐려진다.
+   처음부터 확인된 카드는 바로 흐리다(전환은 값이 바뀔 때만 돈다). 마우스를 올리면 다시 진하게 */
+.rc.is-acked {
+  opacity: 0.6;
+  transition: opacity 0.4s ease 3s;
+}
+.rc.is-acked:hover,
+.rc.is-acked:focus-within {
+  opacity: 1;
+  transition-delay: 0s;
+}
 .rc-head {
   display: flex;
   align-items: center;

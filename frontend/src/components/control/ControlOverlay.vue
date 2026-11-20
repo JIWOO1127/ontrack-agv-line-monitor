@@ -65,15 +65,23 @@ const activeRecs = computed(
 const canAck = computed(() => session.can('ack'))
 
 const busyIds = ref([])
-const ackError = ref('')
+// 확인 실패 { 경보 id: 글자 } — 서랍 맨 위가 아니라 누른 카드에 보인다(T3-81). 다시 누르면 지운다
+const ackErrors = ref({})
 async function onAck(id) {
   if (!canAck.value || busyIds.value.includes(id)) return // 두 번 눌러도 요청은 한 번
   busyIds.value = [...busyIds.value, id]
-  ackError.value = ''
+  if (ackErrors.value[id]) {
+    const rest = { ...ackErrors.value }
+    delete rest[id]
+    ackErrors.value = rest
+  }
   try {
     await plant.ackAlert(id)
   } catch (e) {
-    ackError.value = `${uiText('확인을 보내지 못했습니다')}: ${e?.message || uiText('알 수 없는 오류')}`
+    ackErrors.value = {
+      ...ackErrors.value,
+      [id]: `${uiText('확인을 보내지 못했습니다')}: ${e?.message || uiText('알 수 없는 오류')}`,
+    }
   } finally {
     busyIds.value = busyIds.value.filter((x) => x !== id)
   }
@@ -280,11 +288,11 @@ onBeforeUnmount(() => {
       :label="uiText('권고 · 경보')"
       @toggle="ui.right = !ui.right"
     >
-      <p v-if="ackError" class="ack-err is-critical" role="status">{{ ackError }}</p>
       <AlertPanel
         :alerts="panelAlerts"
         :can-ack="canAck"
         :busy-ids="busyIds"
+        :ack-errors="ackErrors"
         :agvs="plant.agvs"
         :tasks="plant.tasks"
         @ack="onAck"
@@ -434,13 +442,6 @@ onBeforeUnmount(() => {
 .cam:disabled {
   color: var(--text-3);
   cursor: default;
-}
-.ack-err {
-  margin: 0;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--critical-bg);
-  font-size: var(--fs-sm);
 }
 .h-num {
   color: var(--text-2);

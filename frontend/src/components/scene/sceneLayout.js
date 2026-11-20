@@ -108,16 +108,26 @@ export function pointOf(S, id) {
 // ---------------------------------------------------------------- 구역 상태
 
 // 구역별 상태: 그 구역 설비 상태 + 구역(라인) 상태 중 가장 나쁜 것
-// → Map zoneId → { state, tone, plannedStop, units: { unitId: state }, bufferUsed, bufferCapacity }
+// → Map zoneId → { state, tone, lineBlocked, plannedStop, units: { unitId: state }, bufferUsed, bufferCapacity }
 // 계획 정지(T3-59): 컨베이어 설비(Q-CV1 등)의 STOP은 권고에 따라 작업자가 일부러 멈춘 것이라 이상이 아니다.
 //   상태 글자는 '정지'로 두되 색(tone)은 칠하지 않는다. 컨베이어가 흰색·멈춤으로 바뀌는 것이 잘 보이게.
 //   고장(DOWN)·통신 끊김·모름은 지금처럼 색을 칠한다.
-export function zoneStates(S, equipments, zones) {
+// 라인 막힘(T3-81): 그 구역에 LINE_BLOCKED 경보가 열려 있으면(확인해도, 해제 전까지) 빨강(critical).
+//   배너가 위험(빨강)인데 지도만 주황이면 헷갈린다. 경보가 구역 상태보다 먼저 와도 '막힘'으로 보인다.
+//   경보 없는 BLOCKED(설비 막힘 등)는 지금처럼 주황. alerts = 정규화 Alert의 배열 또는 id → Alert
+export function zoneStates(S, equipments, zones, alerts) {
   const out = new Map()
   const get = (zid) => {
     let z = out.get(zid)
     if (!z) {
-      z = { states: [], units: {}, bufferUsed: null, bufferCapacity: null, plannedStop: false }
+      z = {
+        states: [],
+        units: {},
+        bufferUsed: null,
+        bufferCapacity: null,
+        plannedStop: false,
+        lineBlocked: false,
+      }
       out.set(zid, z)
     }
     return z
@@ -142,13 +152,21 @@ export function zoneStates(S, equipments, zones) {
     z.bufferUsed = zs.bufferUsed ?? null
     z.bufferCapacity = zs.bufferCapacity ?? null
   }
+  const alertList = Array.isArray(alerts) ? alerts : Object.values(alerts || {})
+  for (const a of alertList) {
+    if (a?.kind !== 'LINE_BLOCKED' || a.state === 'CLEARED' || !S.zoneById[a.target]) continue
+    const z = get(a.target)
+    z.lineBlocked = true
+    z.states.push('BLOCKED')
+  }
   for (const [zid, z] of out) {
     const worst = worstState(z.states)
     // 더 나쁜 상태(고장 등)가 없을 때만 계획 정지를 글자로 보인다. 색은 worst를 따른다
     const planned = z.plannedStop && !stateTone(worst)
     out.set(zid, {
       state: planned ? 'STOP' : worst,
-      tone: stateTone(worst),
+      tone: z.lineBlocked ? 'critical' : stateTone(worst),
+      lineBlocked: z.lineBlocked,
       plannedStop: planned,
       units: z.units,
       bufferUsed: z.bufferUsed,

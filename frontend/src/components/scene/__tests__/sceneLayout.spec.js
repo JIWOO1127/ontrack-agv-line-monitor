@@ -134,6 +134,44 @@ describe('구역 상태', () => {
       plannedStop: false,
     })
   })
+  // T3-81: 라인 막힘(LINE_BLOCKED)은 배너가 위험(빨강)이므로 지도 구역도 빨강
+  const lb = (o = {}) => ({
+    id: 'A1',
+    kind: 'LINE_BLOCKED',
+    level: 'CRITICAL',
+    state: 'OPEN',
+    target: 'BF',
+    targetKind: 'ZONE',
+    ...o,
+  })
+  it('라인 막힘 경보가 열려 있으면(확인해도) 그 구역은 빨강, 해제·경보 없음이면 주황', () => {
+    const zones = { BF: { zoneId: 'BF', state: 'BLOCKED' } }
+    const at = (alerts) => zoneStates(S, null, zones, alerts).get('BF')
+    expect(at({ A1: lb() })).toMatchObject({
+      state: 'BLOCKED',
+      tone: 'critical',
+      lineBlocked: true,
+    })
+    expect(at([lb({ state: 'ACKED' })])).toMatchObject({ tone: 'critical', lineBlocked: true })
+    expect(at([lb({ state: 'CLEARED' })])).toMatchObject({ tone: 'warning', lineBlocked: false })
+    expect(at()).toMatchObject({ state: 'BLOCKED', tone: 'warning', lineBlocked: false })
+  })
+  it('라인 막힘 경보가 구역 상태보다 먼저 와도 막힘·빨강, 모르는 구역·다른 경보는 무시', () => {
+    expect(zoneStates(S, null, null, [lb({ target: 'M5' })]).get('M5')).toMatchObject({
+      state: 'BLOCKED',
+      tone: 'critical',
+    })
+    const other = [lb({ target: 'NOPE' }), lb({ id: 'A2', kind: 'EQUIP_FAULT', target: 'S2' })]
+    expect(zoneStates(S, null, null, other).size).toBe(0)
+  })
+  it('고장이 같이 있으면 글자는 고장, 색은 빨강. 같은 경보 두 번이어도 같다', () => {
+    const eq = { 'S2-EQ2': { equipId: 'S2-EQ2', zoneId: 'S2', state: 'DOWN' } }
+    const once = zoneStates(S, eq, null, [lb({ target: 'S2' })]).get('S2')
+    expect(once).toMatchObject({ state: 'DOWN', tone: 'critical', lineBlocked: true })
+    expect(zoneStates(S, eq, null, [lb({ target: 'S2' }), lb({ target: 'S2' })]).get('S2')).toEqual(
+      once,
+    )
+  })
   it('빈 값·모르는 구역은 건너뜀', () => {
     expect(zoneStates(S, null, undefined).size).toBe(0)
     expect(zoneStates(S, { a: {} }, { b: { zoneId: 'NOPE', state: 'STOP' } }).size).toBe(0)

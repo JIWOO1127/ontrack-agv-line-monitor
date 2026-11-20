@@ -25,6 +25,13 @@ describe('MapLegend', () => {
     expect(w.text()).toContain('고장')
   })
 
+  it('라인 막힘(경보)은 빨강, 설비 막힘은 주황으로 따로 적는다 (T3-81)', () => {
+    const w = mount(MapLegend, { props: { layout } })
+    const items = w.findAll('li').map((li) => li.text())
+    expect(items).toContain('고장 · 라인 막힘 (경보)')
+    expect(items).toContain('결품·정지·설비 막힘')
+  })
+
   it('기준정보가 아직 없으면 라인 위 차체만', () => {
     const w = mount(MapLegend, { props: { layout: null } })
     expect(w.get('[data-test="legend-cargo"]').findAll('li')).toHaveLength(1)

@@ -2,6 +2,7 @@
 // - 생산 구역마다 구역 위에 작은 태그: 구역 ID + 이름 + 상태. 정상(가동)은 글자 없음, 대기는 무채색, 정지·결품·막힘 주황, 고장 빨강, 모름 회색.
 //   셀은 ①② 설비 상태 점, 버퍼는 사용 칸 수. 태그를 누르면 onSelect(zoneId).
 // - 구역 3D 색: 정상 흰색, DOWN 빨강, STOP·STARVED·BLOCKED 주황, UNKNOWN 회색 (buildFactory의 구역별 재질을 바꿈)
+//   라인 막힘 경보(LINE_BLOCKED)가 열린 구역은 빨강 (T3-81, 색은 zoneStates의 tone을 그대로 따른다)
 // - 선택 구역 테두리(진한 선), 선택 설비(셀의 ①·②) 테두리
 // createZoneStatus(root, S, zoneMats, onSelect) → { update(states, selected), dispose() }
 
