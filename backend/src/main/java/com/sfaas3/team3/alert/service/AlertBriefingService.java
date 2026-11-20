@@ -35,6 +35,8 @@ public class AlertBriefingService {
             "ko", new Phrases("주의.", "위험.", "대상",
                     "메인 라인 정지 권고입니다. 대상 %s.", "남은 여유는 %d초입니다.", "BF를 비울 수 없습니다.",
                     "현재 자료로 판단할 수 없습니다. 관리자 확인이 필요합니다.",
+                    "메인 라인 정지 위험 확인이 필요합니다. 대상 %s.", "직전 판정을 유지합니다.",
+                    "BF와 차체 AGV의 상태와 통신을 확인하세요.",
                     "BF와 차체 AGV를 확인하고 작업자 HMI에서 정지 여부를 판단하세요.",
                     "검사 라인 대기 권고입니다. 대상 %s. 곧 들어올 차가 없습니다. 검사 라인 컨베이어 정지 여부를 확인하세요.",
                     "%s 라인이 막혔습니다. 현장에서 라인 상태를 확인하세요.",
@@ -50,6 +52,8 @@ public class AlertBriefingService {
                     "Main line stop recommendation for %s.", "The remaining margin is %d seconds.",
                     "The buffer cannot be cleared.",
                     "Current data is not enough to judge. An administrator check is required.",
+                    "Main line stop risk at %s needs a check.", "The previous judgment is kept.",
+                    "Check the status and communication of the buffer and body AGVs.",
                     "Check the buffer and body AGVs, then decide whether to stop the line from the operator HMI.",
                     "Inspection line idle recommendation for %s. No vehicle is expected soon. "
                             + "Check whether to stop the inspection conveyor.",
@@ -65,6 +69,8 @@ public class AlertBriefingService {
             "ja", new Phrases("注意。", "重大。", "対象",
                     "%sでメインライン停止推奨です。", "残り余裕時間は%d秒です。", "BFを解消できません。",
                     "現在のデータでは判断できません。管理者の確認が必要です。",
+                    "%sでメインライン停止リスクの確認が必要です。", "直前の判定を維持します。",
+                    "BFと車体AGVの状態と通信を確認してください。",
                     "BFと車体AGVを確認し、作業者用HMIで停止するか判断してください。",
                     "%sで検査ライン待機推奨です。しばらく車両は到着しません。検査コンベヤを停止するか確認してください。",
                     "%sラインが閉塞しています。現場でラインを確認してください。",
@@ -80,6 +86,8 @@ public class AlertBriefingService {
             "zh-CN", new Phrases("警告。", "严重。", "对象",
                     "%s主线停线建议。", "剩余裕量为%d秒。", "无法清空BF。",
                     "当前数据无法判断。需要管理员确认。",
+                    "%s主线停线风险需要确认。", "维持上一次判定。",
+                    "请检查BF和车身AGV的状态与通信。",
                     "请检查BF和车身AGV，并通过操作员HMI判断是否停线。",
                     "%s检查线待机建议。短时间内无车辆到达。请确认是否停止检查线输送机。",
                     "%s产线阻塞。请到现场检查产线。",
@@ -95,6 +103,8 @@ public class AlertBriefingService {
                     "Khuyến nghị dừng dây chuyền chính tại %s.", "Thời gian dư còn lại là %d giây.",
                     "Không thể giải phóng BF.",
                     "Dữ liệu hiện tại không đủ để đánh giá. Cần quản trị viên kiểm tra.",
+                    "Cần kiểm tra nguy cơ dừng dây chuyền chính tại %s.", "Giữ nguyên đánh giá trước đó.",
+                    "Hãy kiểm tra trạng thái và kết nối của BF và AGV thân xe.",
                     "Hãy kiểm tra BF và AGV thân xe, rồi quyết định có dừng dây chuyền trên HMI vận hành hay không.",
                     "Khuyến nghị chờ dây chuyền kiểm tra tại %s. Sắp tới không có xe đến. "
                             + "Hãy kiểm tra có cần dừng băng tải kiểm tra không.",
@@ -132,8 +142,7 @@ public class AlertBriefingService {
             return agvCommunicationLoss(alert, language, phrases.agv(), severity, target);
         }
         String body = switch (String.valueOf(alert.type())) {
-            case "LINE_STOP_RISK" -> String.join(" ", phrases.lineStopRisk().formatted(target),
-                    margin(alert, phrases), phrases.lineStopCheck());
+            case "LINE_STOP_RISK" -> lineStopRisk(alert, phrases, target);
             case "INSPECTION_IDLE" -> phrases.inspectionIdle().formatted(target);
             case "LINE_BLOCKED" -> phrases.lineBlocked().formatted(target);
             case "EQUIP_FAULT" -> phrases.equipFault().formatted(target);
@@ -169,13 +178,26 @@ public class AlertBriefingService {
         return new Briefing(text, opening.isPresent() ? "ollama" : "template");
     }
 
+    /**
+     * 정지 권고. 판단 불가(UNKNOWN, T3-87 4번)면 "정지 권고"·"정지 여부 판단"을 말하지 않고 관리자 확인을 말한다.
+     * 단계가 CRITICAL로 유지된 판단 불가는 "직전 판정을 유지합니다"를 붙인다(화면 "확인 필요 · 직전 판정 유지"와 같은 뜻)
+     */
+    private static String lineStopRisk(AlertResponse alert, Phrases phrases, String target) {
+        if ("UNKNOWN".equals(alert.marginState())) {
+            String held = "CRITICAL".equals(alert.level()) ? phrases.heldJudgment() : "";
+            return String.join(" ", phrases.lineStopUnknown().formatted(target), held, phrases.unknownMargin(),
+                    phrases.unknownCheck());
+        }
+        return String.join(" ", phrases.lineStopRisk().formatted(target), margin(alert, phrases),
+                phrases.lineStopCheck());
+    }
+
     private static String margin(AlertResponse alert, Phrases phrases) {
         if (alert.marginS() != null) {
             return phrases.margin().formatted(alert.marginS());
         }
         return switch (String.valueOf(alert.marginState())) {
             case "CANNOT_CLEAR" -> phrases.cannotClear();
-            case "UNKNOWN" -> phrases.unknownMargin(); // 판단 불가: 비울 수 없다고 하지 않는다 (T3-87 4번)
             default -> "";
         };
     }
@@ -194,7 +216,8 @@ public class AlertBriefingService {
 
     /** 언어 하나의 검수한 문구. %s = 대상 ID, %d = 남은 여유(초) */
     private record Phrases(String warning, String critical, String unknownTarget, String lineStopRisk,
-                           String margin, String cannotClear, String unknownMargin, String lineStopCheck, String inspectionIdle,
+                           String margin, String cannotClear, String unknownMargin, String lineStopUnknown,
+                           String heldJudgment, String unknownCheck, String lineStopCheck, String inspectionIdle,
                            String lineBlocked, String equipFault, String invTrip, String equipmentCommLost,
                            String zoneCommLost, Wording agv) {
     }

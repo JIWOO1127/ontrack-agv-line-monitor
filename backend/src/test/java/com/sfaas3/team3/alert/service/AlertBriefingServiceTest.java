@@ -211,4 +211,59 @@ class AlertBriefingServiceTest {
         assertThat(service.create(alert, "en").text()).doesNotContain("cannot be cleared");
         assertThat(service.create(alert, "ko").text()).doesNotContain("비울 수 없습니다");
     }
+
+    /** 판단 불가 정지 권고 (T3-87 4번). level만 바꿔 쓴다 */
+    private static AlertResponse unknownLineStop(String level) {
+        return new AlertResponse(12L, "LINE_STOP_RISK", level, "OPEN", "BF", "ZONE", null, "UNKNOWN", null,
+                List.of(), List.of(), OffsetDateTime.parse("2026-11-20T18:00:06+09:00"), null, null, null, null, null);
+    }
+
+    @Test
+    void 판단_불가면_정지_권고라고_하지_않고_정지_판단도_요구하지_않는다() {
+        // 언어별: 판단 불가 첫 문장, 마지막 확인 문장, 쓰면 안 되는 "정지 권고" 문장, 쓰면 안 되는 "정지 여부 판단" 문장
+        String[][] cases = {
+                {"ko", "주의. 메인 라인 정지 위험 확인이 필요합니다. 대상 BF.", "BF와 차체 AGV의 상태와 통신을 확인하세요.",
+                        "정지 권고입니다", "정지 여부를 판단하세요"},
+                {"en", "Warning. Main line stop risk at BF needs a check.",
+                        "Check the status and communication of the buffer and body AGVs.",
+                        "stop recommendation", "decide whether to stop"},
+                {"ja", "注意。 BFでメインライン停止リスクの確認が必要です。", "BFと車体AGVの状態と通信を確認してください。",
+                        "停止推奨です", "停止するか判断"},
+                {"zh-CN", "警告。 BF主线停线风险需要确认。", "请检查BF和车身AGV的状态与通信。", "停线建议", "判断是否停线"},
+                {"vi", "Cảnh báo. Cần kiểm tra nguy cơ dừng dây chuyền chính tại BF.",
+                        "Hãy kiểm tra trạng thái và kết nối của BF và AGV thân xe.",
+                        "Khuyến nghị dừng", "quyết định có dừng"}};
+        for (String[] c : cases) {
+            String text = service.create(unknownLineStop("WARNING"), c[0]).text();
+            assertThat(text).as(c[0]).startsWith(c[1]).endsWith(c[2]).doesNotContain(c[3], c[4]);
+        }
+    }
+
+    @Test
+    void 판단_불가인데_CRITICAL이_유지되면_직전_판정_유지를_말한다() {
+        String[][] held = {
+                {"ko", "직전 판정을 유지합니다."},
+                {"en", "The previous judgment is kept."},
+                {"ja", "直前の判定を維持します。"},
+                {"zh-CN", "维持上一次判定。"},
+                {"vi", "Giữ nguyên đánh giá trước đó."}};
+        for (String[] h : held) {
+            assertThat(service.create(unknownLineStop("CRITICAL"), h[0]).text()).as(h[0]).contains(h[1]);
+            assertThat(service.create(unknownLineStop("WARNING"), h[0]).text()).as(h[0]).doesNotContain(h[1]);
+        }
+        assertThat(service.create(unknownLineStop("CRITICAL"), "ko").text()).isEqualTo(
+                "위험. 메인 라인 정지 위험 확인이 필요합니다. 대상 BF. 직전 판정을 유지합니다. "
+                        + "현재 자료로 판단할 수 없습니다. 관리자 확인이 필요합니다. BF와 차체 AGV의 상태와 통신을 확인하세요.");
+    }
+
+    @Test
+    void 판단_불가가_아니면_정지_권고_문구는_그대로다() {
+        AlertResponse cannotClear = new AlertResponse(13L, "LINE_STOP_RISK", "CRITICAL", "OPEN", "BF", "ZONE", null,
+                "CANNOT_CLEAR", null, List.of(), List.of(), OffsetDateTime.parse("2026-11-20T18:00:06+09:00"), null,
+                null, null, null, null);
+
+        assertThat(service.create(cannotClear, "ko").text()).isEqualTo(
+                "위험. 메인 라인 정지 권고입니다. 대상 BF. BF를 비울 수 없습니다. "
+                        + "BF와 차체 AGV를 확인하고 작업자 HMI에서 정지 여부를 판단하세요.");
+    }
 }
