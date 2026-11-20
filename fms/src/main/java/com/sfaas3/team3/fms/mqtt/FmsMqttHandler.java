@@ -79,6 +79,8 @@ public final class FmsMqttHandler {
     private final Map<String, RemainingTime> remainingByTask = new HashMap<>();
     /** task 별로 마지막에 내보낸 eta_s. */
     private final Map<String, Integer> lastEta = new HashMap<>();
+    /** task 별로 마지막에 내보낸 pickup_eta_s(null 이면 맵에 없다). */
+    private final Map<String, Integer> lastPickupEta = new HashMap<>();
     private final Map<String, String> lastNodeByAgv = new HashMap<>();
     /** 상태가 안 바뀌어도 eta_s 가 이만큼(초) 이상 달라지면 fms/task 를 다시 내보낸다. */
     static final int ETA_REPUBLISH_STEP_S = 5;
@@ -1027,7 +1029,7 @@ public final class FmsMqttHandler {
 
     private void publishChanges() {
         for (Task t : board.drainPassedThrough()) {
-            bus.publish(Topics.FMS_TASK, messages.task(t, currentEta(t))); // 건너뛴 중간 단계(최종 단계 앞)
+            bus.publish(Topics.FMS_TASK, messages.task(t, currentEta(t), publishedPickupEta(t))); // 건너뛴 중간 단계(최종 단계 앞)
         }
         for (Task t : board.drainChanged()) {
             boolean done = t.status() == TaskStatus.COMPLETED || t.status() == TaskStatus.FAILED
@@ -1043,8 +1045,49 @@ public final class FmsMqttHandler {
                     lastEta.put(t.taskId(), eta);
                 }
             }
-            bus.publish(Topics.FMS_TASK, messages.task(t, eta));
+            bus.publish(Topics.FMS_TASK, messages.task(t, eta, publishedPickupEta(t)));
         }
+    }
+
+    /**
+     * 싣고 TO_DROPOFF 로 바뀔 때까지 남은 초. eta_s 와 달리 계산할 수 없으면 null(마지막 값을 유지하지 않는다).
+     * ASSIGNED·TO_PICKUP·LOADING 만 값이 있고 BLOCKED·종료·TO_DROPOFF 이후·PLANNED·통신 끊김·일시정지는 null.
+     */
+    private Integer pickupEta(Task t) {
+        if (t.status() != TaskStatus.ASSIGNED && t.status() != TaskStatus.TO_PICKUP
+                && t.status() != TaskStatus.LOADING) {
+            return null;
+        }
+        String agv = t.agvId();
+        if (agv == null || fleet.snapshot(agv).map(s -> s.link() == Link.LOST).orElse(false)
+                || fleet.lastReport(agv).map(AgvReport::paused).orElse(false)) {
+            return null;
+        }
+        if (t.status() == TaskStatus.LOADING) {
+            if (t.loadingStartedAt() == null) {
+                return null;
+            }
+            long elapsed = Duration.between(t.loadingStartedAt(), clock()).toSeconds();
+            return (int) Math.max(0, RemainingTime.LOADING_S - elapsed);
+        }
+        RemainingTime rt = remainingByTask.get(t.taskId());
+        if (rt == null) {
+            return null;
+        }
+        var eta = rt.pickupAt(t.status(), lastNodeByAgv.get(agv));
+        // 위치를 모르거나 경로에 없으면(배정·재배정 직후, 셀 고장 이동처럼 위치 갱신이 뒤처진 경우) 배정 시점 값
+        return eta.isPresent() ? Integer.valueOf(eta.getAsInt()) : Integer.valueOf(rt.pickupAtAssignment());
+    }
+
+    /** pickupEta 를 계산하고 마지막으로 낸 값으로 기억한다. */
+    private Integer publishedPickupEta(Task t) {
+        Integer v = pickupEta(t);
+        if (v == null) {
+            lastPickupEta.remove(t.taskId());
+        } else {
+            lastPickupEta.put(t.taskId(), v);
+        }
+        return v;
     }
 
     /** 지금 상태·AGV 위치로 본 남은 시간. 계산할 수 없으면(막힘 등) 마지막에 낸 값을 그대로 쓴다. */
@@ -1062,7 +1105,12 @@ public final class FmsMqttHandler {
         board.activeTaskOf(agvId).ifPresent(t -> {
             Integer eta = currentEta(t);
             Integer last = lastEta.get(t.taskId());
-            if (eta != null && (last == null || Math.abs(eta - last) >= ETA_REPUBLISH_STEP_S)) {
+            Integer pickup = pickupEta(t);
+            Integer lastPickup = lastPickupEta.get(t.taskId());
+            boolean pickupMoved = pickup != null && lastPickup != null
+                    && Math.abs(pickup - lastPickup) >= ETA_REPUBLISH_STEP_S;
+            if (pickupMoved
+                    || (eta != null && (last == null || Math.abs(eta - last) >= ETA_REPUBLISH_STEP_S))) {
                 board.markEtaChanged(t.taskId()); // revision 을 올려야 OnTrack 이 반영한다
                 publishChanges();
             }

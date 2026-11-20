@@ -67,6 +67,29 @@ public final class RemainingTime {
         }
     }
 
+    /**
+     * 차체를 싣고 TO_DROPOFF 로 바뀔 때까지 남은 초(ASSIGNED·TO_PICKUP 만). 출발지까지 남은 거리 ÷ 무적재 속도(올림) + 적재 시간.
+     * LOADING 은 적재 경과가 필요해 호출하는 쪽이 계산한다. 모르면 empty.
+     */
+    public OptionalInt pickupAt(TaskStatus status, String lastNodeId) {
+        if (offsets.isEmpty() || (status != TaskStatus.ASSIGNED && status != TaskStatus.TO_PICKUP)) {
+            return OptionalInt.empty();
+        }
+        int i = beforePickup(lastNodeId);
+        if (i < 0) {
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of(seconds(offsets.get(pickupIndex) - offsets.get(i), 0) + LOADING_S);
+    }
+
+    /** 배정 직후(AGV 는 경로의 첫 노드에 있음)의 픽업까지 남은 초. AGV 위치를 아직 모를 때 쓴다. */
+    public int pickupAtAssignment() {
+        return seconds(totalToPickup(), 0) + LOADING_S;
+    }
+
+    /** 임시, 기준정보 상·하차 30초와 다름. 시뮬레이터 --dwell-sec 기본 5. */
+    public static final int LOADING_S = 5;
+
     /** 출발지까지 가는 구간(0..pickupIndex)에서의 위치. 같은 노드를 돌아서 다시 지나도 앞 구간만 본다. */
     private int beforePickup(String node) {
         int i = node == null ? -1 : path.subList(0, pickupIndex + 1).lastIndexOf(node);

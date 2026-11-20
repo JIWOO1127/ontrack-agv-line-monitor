@@ -78,6 +78,11 @@ public final class FmsMessages {
 
     /** @param etaS 남은 작업 시간(초). 모르면 null */
     public String task(Task t, Integer etaS) {
+        return task(t, etaS, null);
+    }
+
+    /** @param pickupEtaS 싣고 TO_DROPOFF 로 바뀔 때까지 남은 초. 모르면 null(0 이어도 픽업 완료가 아니다) */
+    public String task(Task t, Integer etaS, Integer pickupEtaS) {
         ObjectNode o = JsonSupport.newObject();
         o.put("msg_id", UUID.randomUUID().toString());
         o.put("ts", TS_KST.format(clock.instant()));
@@ -113,6 +118,11 @@ public final class FmsMessages {
             o.putNull("eta_s");
         } else {
             o.put("eta_s", etaS.intValue());
+        }
+        if (pickupEtaS == null) {
+            o.putNull("pickup_eta_s");
+        } else {
+            o.put("pickup_eta_s", pickupEtaS.intValue());
         }
         o.put("revision", t.revision());
         return o.toString();

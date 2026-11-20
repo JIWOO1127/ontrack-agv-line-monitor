@@ -33,6 +33,7 @@ public final class Task {
     private String prevAgvId;    // 통신 끊김으로 다른 AGV 에 넘겼을 때 이전 AGV
     private int orderUpdateId;   // 재배정할 때마다 1 올린다(새 AGV 에 보내는 order 의 orderUpdateId)
     private boolean reassignable; // BLOCKED(AGV_LOST) 인 task 를 다른 AGV 에 넘겨도 되는 것으로 판정했다
+    private Instant loadingStartedAt; // LOADING 으로 간 시각(pickup_eta_s 계산용). 재배정하면 지운다
 
     /** 지금 값을 그대로 복사한 불변 용도 스냅샷(건너뛴 단계를 그 시점 값으로 발행하려고 쓴다). */
     Task(Task o) {
@@ -43,6 +44,7 @@ public final class Task {
         this.suspendedStatus = o.suspendedStatus; this.blockCause = o.blockCause; this.revision = o.revision;
         this.kitZone = o.kitZone; this.kitCode = o.kitCode; this.qty = o.qty; this.prevAgvId = o.prevAgvId;
         this.orderUpdateId = o.orderUpdateId; this.reassignable = o.reassignable;
+        this.loadingStartedAt = o.loadingStartedAt;
     }
 
     Task(String planId, int planSeq, int unit, int leg, String spec, int priority, Instant plannedStart,
@@ -116,6 +118,7 @@ public final class Task {
     public String prevAgvId() { return prevAgvId; }
     public int orderUpdateId() { return orderUpdateId; }
     public boolean reassignable() { return reassignable; }
+    public Instant loadingStartedAt() { return loadingStartedAt; }
 
     /** 같은 차를 이루는 두 task 를 묶는 키. */
     String unitKey() {
@@ -142,10 +145,12 @@ public final class Task {
     void setBlockCause(String v) { blockCause = v; }
     void bump() { revision++; }
     void setReassignable(boolean v) { reassignable = v; }
+    void setLoadingStartedAt(Instant v) { loadingStartedAt = v; }
     void reassignTo(String agvId) {
         prevAgvId = this.agvId;
         orderUpdateId++;
         reassignable = false;
+        loadingStartedAt = null;
         this.agvId = agvId;
     }
 

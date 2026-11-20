@@ -630,6 +630,9 @@ public final class TaskBoard {
     private void transition(Task t, TaskStatus to, String type, String detail) {
         TaskStatus from = t.status();
         t.setStatus(to);
+        if (to == TaskStatus.LOADING) {
+            t.setLoadingStartedAt(clock.instant());
+        }
         emit(t, type, from, detail);
     }
 
