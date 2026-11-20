@@ -166,7 +166,16 @@ public final class VdaOrderBuilder {
      */
     public synchronized String build(String agvId, String taskId, List<String> nodePath, long orderUpdateId,
             int releasedCount, List<NodeAction> actions) {
-        return compose(agvId, taskId, nodePath, orderUpdateId, 0, releasedCount, actions);
+        return compose(agvId, taskId, nodePath, orderUpdateId, 0, releasedCount, actions, 0);
+    }
+
+    /**
+     * 취소 뒤 같은 AGV 에서 이어가는 order 를 점유의 base/horizon 으로 낸다(첫 노드의 sequenceId 는 {@code firstSequenceId}).
+     * 액션 id 는 취소로 FAILED 가 된 옛 액션과 겹치지 않는 것을 넘겨야 한다.
+     */
+    public synchronized String buildResume(String agvId, String taskId, List<String> nodePath, long orderUpdateId,
+            int firstSequenceId, int releasedCount, List<NodeAction> actions) {
+        return compose(agvId, taskId, nodePath, orderUpdateId, 0, releasedCount, actions, firstSequenceId);
     }
 
     /**
@@ -181,11 +190,20 @@ public final class VdaOrderBuilder {
         if (anchorIndex < 0 || anchorIndex >= releasedCount) {
             throw new IllegalArgumentException("앵커는 확정 범위 안이어야 한다: " + anchorIndex + " / " + releasedCount);
         }
-        return compose(agvId, taskId, nodePath, orderUpdateId, anchorIndex, releasedCount, actions);
+        return compose(agvId, taskId, nodePath, orderUpdateId, anchorIndex, releasedCount, actions, 0);
+    }
+
+    /** {@link #update(String, String, List, long, int, int, List)} 인데 경로의 첫 노드 sequenceId 가 {@code firstSequenceId}인 order(취소 뒤 이어 보낸 order)용. */
+    public synchronized String update(String agvId, String taskId, List<String> nodePath, long orderUpdateId,
+            int anchorIndex, int releasedCount, List<NodeAction> actions, int firstSequenceId) {
+        if (anchorIndex < 0 || anchorIndex >= releasedCount) {
+            throw new IllegalArgumentException("앵커는 확정 범위 안이어야 한다: " + anchorIndex + " / " + releasedCount);
+        }
+        return compose(agvId, taskId, nodePath, orderUpdateId, anchorIndex, releasedCount, actions, firstSequenceId);
     }
 
     private String compose(String agvId, String taskId, List<String> nodePath, long orderUpdateId, int from,
-            int releasedCount, List<NodeAction> actions) {
+            int releasedCount, List<NodeAction> actions, int seqBase) {
         if (nodePath == null || nodePath.isEmpty()) {
             throw new IllegalArgumentException("경로가 비어 있다");
         }
@@ -214,7 +232,7 @@ public final class VdaOrderBuilder {
         for (int i = from; i < nodePath.size(); i++) {
             ObjectNode n = nodes.addObject();
             n.put("nodeId", nodePath.get(i));
-            n.put("sequenceId", 2 * i);
+            n.put("sequenceId", seqBase + 2 * i);
             n.put("released", i < releasedCount);
             ArrayNode acts = n.putArray("actions");
             for (NodeAction a : actions) {
@@ -235,7 +253,7 @@ public final class VdaOrderBuilder {
             if (i > from) {
                 ObjectNode e = edges.addObject();
                 e.put("edgeId", nodePath.get(i - 1) + "->" + nodePath.get(i));
-                e.put("sequenceId", 2 * i - 1);
+                e.put("sequenceId", seqBase + 2 * i - 1);
                 e.put("released", i < releasedCount);
                 e.put("startNodeId", nodePath.get(i - 1));
                 e.put("endNodeId", nodePath.get(i));

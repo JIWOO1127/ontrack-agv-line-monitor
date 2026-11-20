@@ -33,4 +33,27 @@ public final class OrderActions {
                 NodeAction.pick(pickupIndex, taskId + "-pick", loadId, loadType),
                 NodeAction.drop(pathSize - 1, taskId + "-drop", loadId, loadType));
     }
+
+    /**
+     * 취소 뒤 같은 orderId 로 이어 보내는 order 의 액션. 옛 `{task_id}-pick|drop` 은 취소로 FAILED 가 되어 시뮬레이터 이력에 남아
+     * 있으므로(같은 actionId 를 다른 위치에 다시 쓸 수 없다) `-u{orderUpdateId}` 를 붙인 새 id 를 쓴다. 이미 실었으면(pickupIndex < 0)
+     * 하역만 담는다.
+     *
+     * @param pickupIndex 경로에서 싣는 노드의 위치, 이미 싣고 있으면 -1
+     */
+    public static List<NodeAction> forResume(TaskType type, String taskId, String vehicleNo, int pathSize, int pickupIndex,
+            long orderUpdateId) {
+        if (type == null || taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("type·taskId 가 필요하다");
+        }
+        if (pathSize < 1 || pickupIndex >= pathSize) {
+            throw new IllegalArgumentException("싣는 노드가 경로 밖이다: " + pickupIndex + " / " + pathSize);
+        }
+        boolean kit = type == TaskType.KIT_SUPPLY;
+        String loadType = kit ? "KIT" : "BODY";
+        String loadId = kit || vehicleNo == null || vehicleNo.isBlank() ? taskId : vehicleNo;
+        NodeAction drop = NodeAction.drop(pathSize - 1, taskId + "-drop-u" + orderUpdateId, loadId, loadType);
+        return pickupIndex < 0 ? List.of(drop)
+                : List.of(NodeAction.pick(pickupIndex, taskId + "-pick-u" + orderUpdateId, loadId, loadType), drop);
+    }
 }

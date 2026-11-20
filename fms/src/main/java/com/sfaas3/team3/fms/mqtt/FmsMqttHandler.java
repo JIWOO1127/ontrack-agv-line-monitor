@@ -112,7 +112,7 @@ public final class FmsMqttHandler {
 
     /** AGV 별로 마지막에 보낸 order: 어느 task 의 어떤 경로·액션을 몇 개 노드까지 확정했는가. */
     private record SentOrder(String taskId, List<String> path, List<VdaOrderBuilder.NodeAction> actions,
-            int releasedCount, boolean charge, int updateId) {}
+            int releasedCount, boolean charge, int updateId, int firstSeq) {}
 
     private final Map<String, SentOrder> sentOrders = new HashMap<>();
     /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
@@ -757,9 +757,7 @@ public final class FmsMqttHandler {
         if (prev != null && fleet.snapshot(prev).map(s -> s.link() != Link.LOST).orElse(false)) {
             trafficRelease(prev, t.taskId()); // 취소가 끝난 이전 AGV: 옛 앞길 예약을 놓는다(끊긴 AGV 는 취소가 확인될 때까지 유지)
         }
-        trafficForget(a.agvId());
-        bus.publish(Topics.agvOrder(a.agvId()),
-                orders.buildResume(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(), firstSeq));
+        publishResume(a, t, firstSeq, true);
         RemainingTime rt = messages.remaining(a);
         remainingByTask.put(t.taskId(), rt);
         lastEta.put(t.taskId(), rt.atAssignment());
@@ -858,9 +856,7 @@ public final class FmsMqttHandler {
         board.redirectToCell(t.taskId(), CellFaultPolicy.FALLBACK_CELL, loaded ? TaskStatus.TO_DROPOFF : null);
         Assignment a = plan.get();
         Integer seq = lastSeqByAgv.get(agv);
-        trafficForget(agv);
-        bus.publish(Topics.agvOrder(agv), orders.buildResume(agv, t.taskId(), a.nodePath(), t.orderUpdateId(),
-                seq == null ? 0 : seq));
+        publishResume(a, t, seq == null ? 0 : seq, !loaded);
         RemainingTime rt = messages.remaining(a);
         remainingByTask.put(t.taskId(), rt);
         lastEta.put(t.taskId(), rt.atAssignment());
@@ -952,7 +948,7 @@ public final class FmsMqttHandler {
             chargeOrderByAgv.put(o.agvId(), orderId);
             bus.publish(Topics.agvOrder(o.agvId()), orders.build(o.agvId(), orderId, path.get(), 0, g.grantedCount(),
                     List.of()));
-            sentOrders.put(o.agvId(), new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0));
+            sentOrders.put(o.agvId(), new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0, 0));
         }
     }
 
@@ -1037,6 +1033,10 @@ public final class FmsMqttHandler {
                 parkOrders.remove(agvId); // 대기 장소에 닿았다: 앞길 예약을 놓는다(서 있는 노드는 남는다)
                 trafficRelease(agvId, parkId);
             }
+            SentOrder so = sentOrders.get(agvId);
+            if (seq != null && so != null && so.firstSeq() > 0) {
+                seq = seq >= so.firstSeq() ? seq - so.firstSeq() : null; // 이어 보낸 order: 경로 위치 = (seq - 첫 sequenceId)/2
+            }
             applyGrants(traffic.onReport(agvId, report.lastNodeId(), report.orderId(), seq));
         }
     }
@@ -1072,7 +1072,7 @@ public final class FmsMqttHandler {
                 }
                 parkOrders.put(b, orderId);
                 bus.publish(Topics.agvOrder(b), orders.build(b, orderId, path.get(), 0, g.grantedCount(), List.of()));
-                sentOrders.put(b, new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0));
+                sentOrders.put(b, new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0, 0));
             }
         }
     }
@@ -1103,7 +1103,34 @@ public final class FmsMqttHandler {
         bus.publish(Topics.agvOrder(a.agvId()), orders.build(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(),
                 g.grantedCount(), acts));
         sentOrders.put(a.agvId(), new SentOrder(t.taskId(), List.copyOf(a.nodePath()), acts, g.grantedCount(), false,
-                t.orderUpdateId()));
+                t.orderUpdateId(), 0));
+    }
+
+    /**
+     * 취소 뒤 같은 AGV 에서 이어 보내는 order(수동·셀 고장 재배정). 점유를 켰으면 옛 예약·갱신 기록을 지운 뒤 새 경로를 다시
+     * 예약해 허가된 앞부분만 확정하고(실제 sequence offset 유지) 나머지는 horizon 으로 둔다. 취소로 옛 취급 액션이 FAILED 가
+     * 됐으므로 새 id 의 HARD pick(싣기 전이면)·drop 을 담는다. 꺼져 있으면 지금까지와 같은 order(전 구간 확정, 액션 없음).
+     *
+     * @param needPick 아직 싣지 않았다(경로가 출발지를 거친다)
+     */
+    private void publishResume(Assignment a, Task t, int firstSeq, boolean needPick) {
+        String agv = a.agvId();
+        trafficForget(agv);
+        if (traffic == TrafficManager.NONE) {
+            bus.publish(Topics.agvOrder(agv), orders.buildResume(agv, t.taskId(), a.nodePath(), t.orderUpdateId(), firstSeq));
+            return;
+        }
+        Grant g = traffic.request(agv, t.taskId(), a.nodePath());
+        if (g.grantedCount() < 1) {
+            board.block(agv, ROUTE_BLOCKED); // 위치를 믿을 수 없다: order 를 보내지 않는다(사람이 확인)
+            return;
+        }
+        List<VdaOrderBuilder.NodeAction> acts = OrderActions.forResume(t.type(), t.taskId(), t.vehicleNo(),
+                a.nodePath().size(), needPick ? a.pickupIndex() : -1, t.orderUpdateId());
+        bus.publish(Topics.agvOrder(agv), orders.buildResume(agv, t.taskId(), a.nodePath(), t.orderUpdateId(), firstSeq,
+                g.grantedCount(), acts));
+        sentOrders.put(agv, new SentOrder(t.taskId(), List.copyOf(a.nodePath()), acts, g.grantedCount(), false,
+                t.orderUpdateId(), firstSeq));
     }
 
     /** 더 확정해도 되는 AGV 에 앵커부터의 suffix 갱신 order 를 보낸다(같은 orderId, 더 높은 orderUpdateId). */
@@ -1124,9 +1151,9 @@ public final class FmsMqttHandler {
                 updateId = board.nextOrderUpdateId(s.taskId());
             }
             bus.publish(Topics.agvOrder(gr.agvId()), orders.update(gr.agvId(), s.taskId(), s.path(), updateId,
-                    s.releasedCount() - 1, gr.grantedCount(), s.actions()));
+                    s.releasedCount() - 1, gr.grantedCount(), s.actions(), s.firstSeq()));
             sentOrders.put(gr.agvId(), new SentOrder(s.taskId(), s.path(), s.actions(), gr.grantedCount(), s.charge(),
-                    updateId));
+                    updateId, s.firstSeq()));
         }
     }
 
