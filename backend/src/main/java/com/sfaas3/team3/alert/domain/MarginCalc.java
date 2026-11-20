@@ -5,20 +5,29 @@ package com.sfaas3.team3.alert.domain;
  * 여유 = tFull − tClear, tFull = (BF 칸 수 − 점유 칸 수) × 택트 + tNext, tClear = max(etaAgv, etaCell) (계약 §4)
  * tFull은 BF가 꽉 차는 시점이 아니라 다음 차체가 못 들어가는(입고 차단) 시점이다. 꽉 차는 시점은 tBfFull() (T3-87)
  *
- * @param tNext   다음 차가 M5를 나올 때까지 남은 시간. 라인에 차가 없으면 무한대
- * @param etaAgv  쉬는 차체 AGV가 BF에 오는 시간. 없으면 무한대 (decision D-056)
- * @param etaCell BF 맨 앞 차의 목적 셀이 받을 수 있게 되는 시간. 셀 고장이면 무한대
+ * @param tNext      다음 차가 M5를 나올 때까지 남은 시간. 라인에 차가 없으면 무한대
+ * @param etaAgv     BF 픽업 담당 AGV의 슬롯 해제 ETA, 없으면 쉬는 차체 AGV가 BF에 오는 시간. 없으면 무한대
+ *                   (decision D-056, T3-87)
+ * @param etaCell    BF 맨 앞 차의 목적 셀이 받을 수 있게 되는 시간. 셀 고장이면 무한대(확정)
+ * @param agvUnknown etaAgv가 무한대일 때 모르는 AGV(통신 끊김·받은 적 없음·작업 여부 모름·위치 모름·담당 ETA 무효)가
+ *                   섞였는지. 섞였으면 "올 AGV가 없다"를 확정할 수 없다 (T3-87 4번)
  */
 public record MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,
-                         double etaAgv, double etaCell) {
+                         double etaAgv, double etaCell, boolean agvUnknown) {
 
-    /** 여유(초). 무한대끼리 빼면 NaN이 되므로 따로 다룬다 */
+    /** 모름 표시 추가 전 호출부(시험·예전 저장 값)와의 호환 생성자. 모름 없음 */
+    public MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,
+                      double etaAgv, double etaCell) {
+        this(bfOccupied, bfCapacity, takt, tNext, tFull, tClear, etaAgv, etaCell, false);
+    }
+
+    /** 여유(초). 무한대끼리 빼면 NaN이 되므로 따로 다룬다. UNKNOWN도 숫자가 없어 음의 무한대다(단계는 판정기가 정한다) */
     public double margin() {
         if (Double.isInfinite(tFull)) {
             return Double.POSITIVE_INFINITY; // 라인에 차가 없다: BF가 찰 일이 없다
         }
         if (Double.isInfinite(tClear)) {
-            return Double.NEGATIVE_INFINITY; // 치울 방법이 없다: 언젠가 반드시 찬다
+            return Double.NEGATIVE_INFINITY; // 치울 방법이 없거나 모른다
         }
         return tFull - tClear;
     }
@@ -33,14 +42,21 @@ public record MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNe
         return free == 0 ? 0 : (free - 1) * takt + tNext;
     }
 
-    /** margin()과 같은 순서로 판단한다: T_full 무한대(안전)가 T_clear 무한대(위험)보다 먼저 (decision D-062) */
+    /**
+     * margin()과 같은 순서로 판단한다: T_full 무한대(안전)가 T_clear 무한대보다 먼저 (decision D-062).
+     * T_clear 무한대는 확정 근거가 먼저다: 셀이 모두 못 쓰면 AGV를 몰라도 CANNOT_CLEAR.
+     * AGV 쪽만 무한대이고 모르는 AGV가 섞였으면 UNKNOWN (T3-87 4번).
+     */
     public MarginState state() {
         if (Double.isInfinite(tFull)) {
             return MarginState.NO_RISK;
         }
-        if (Double.isInfinite(tClear)) {
-            return MarginState.CANNOT_CLEAR;
+        if (!Double.isInfinite(tClear)) {
+            return MarginState.NUMBER;
         }
-        return MarginState.NUMBER;
+        if (Double.isInfinite(etaCell)) {
+            return MarginState.CANNOT_CLEAR; // AGV가 와도 내려놓을 셀이 없다
+        }
+        return agvUnknown ? MarginState.UNKNOWN : MarginState.CANNOT_CLEAR;
     }
 }

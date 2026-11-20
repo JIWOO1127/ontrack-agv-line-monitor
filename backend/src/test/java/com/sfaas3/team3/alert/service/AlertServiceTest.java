@@ -55,12 +55,22 @@ class AlertServiceTest {
         }, store, AlertFixtures.settings(), AlertFixtures.master(), clock);
     }
 
-    /** BF 2칸이 찼고 쉬는 차체 AGV가 없다: 여유 무한대 음수 → CRITICAL */
+    /**
+     * BF 2칸이 찼고 쉬는 차체 AGV가 없다(4대 모두 작업 중, 확정): 여유 무한대 음수 → CRITICAL.
+     * 신호가 없는 차체 AGV가 섞이면 확정할 수 없어 UNKNOWN이 된다(T3-87 4번) → 4대 모두 상태를 넣는다
+     */
     private void bfFullNoAgv() {
         carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
         carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 60);
-        busyAgv(store, "AGV-B01", "D_WB");
+        busyBodyAgvs("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04");
         bf(store, LineCondition.RUN, 2);
+    }
+
+    /** 이 차체 AGV들을 작업 중(확정)으로 둔다 */
+    private void busyBodyAgvs(String... agvIds) {
+        for (String agvId : agvIds) {
+            busyAgv(store, agvId, "D_WB");
+        }
     }
 
     // ---- 기본 경보 ----
@@ -201,6 +211,7 @@ class AlertServiceTest {
 
     @Test
     void 진행_없음이_열리는_그_판정에서_정지_권고도_그_AGV를_쉬는_AGV로_세지_않는다() {
+        busyBodyAgvs("AGV-B01", "AGV-B02", "AGV-B03"); // 나머지는 작업 중(확정). 신호가 없으면 UNKNOWN (T3-87 4번)
         carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
         carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 30);
         bf(store, LineCondition.RUN, 1);
@@ -491,6 +502,7 @@ class AlertServiceTest {
 
     @Test
     void 확인한_권고가_다시_올라가면_REOPENED_이력() {
+        busyBodyAgvs("AGV-B02", "AGV-B03", "AGV-B04"); // 나머지는 작업 중(확정). 신호가 없으면 UNKNOWN (T3-87 4번)
         carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
         AlertFixtures.idleAgv(store, "AGV-B01", "D_WB"); // 18초
         bf(store, LineCondition.RUN, 2); // 여유 52 − 18 = 34 → WARNING
@@ -504,5 +516,43 @@ class AlertServiceTest {
         assertThat(repository.findById(id).orElseThrow().status()).isEqualTo(AlertStatus.OPEN);
         assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
                 .containsExactly(AlertEventType.OPENED, AlertEventType.ACKED, AlertEventType.REOPENED);
+    }
+
+    // ---- 판단 불가 UNKNOWN (T3-87 4번) ----
+
+    @Test
+    void 차체_AGV_신호가_하나_없으면_판단_불가로_WARNING을_열고_margin_state는_UNKNOWN() {
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 60);
+        busyBodyAgvs("AGV-B01", "AGV-B02", "AGV-B03");
+        AlertFixtures.agv(store, "AGV-B04", "D_WB", "", List.of(), 80, true); // 통신 끊김: 후보 아님, 확정도 아님
+        bf(store, LineCondition.RUN, 2);
+
+        service.evaluate();
+
+        AlertResponse opened = (AlertResponse) published.getLast();
+        assertThat(opened.level()).isEqualTo("WARNING"); // 근거 없이 정지를 권하지 않는다
+        assertThat(opened.marginState()).isEqualTo("UNKNOWN");
+        assertThat(opened.marginS()).isNull();
+        assertThat(repository.rows().getFirst().calc().state()).isEqualTo(MarginState.UNKNOWN); // 저장도 됨
+    }
+
+    @Test
+    void CRITICAL이던_권고는_AGV_신호가_끊겨_판단_불가가_돼도_CRITICAL을_유지하고_확인해도_그대로다() {
+        bfFullNoAgv(); // 4대 모두 작업 중 → CRITICAL, CANNOT_CLEAR
+        service.evaluate();
+        long id = repository.rows().getFirst().id();
+
+        AlertFixtures.agv(store, "AGV-B04", "D_WB", "", List.of(), 80, true); // 한 대 통신 끊김
+        clock.advance(Duration.ofSeconds(1));
+        service.evaluate();
+        service.acknowledge(id, "12345678"); // 확인은 인지 기록일 뿐
+        clock.advance(Duration.ofSeconds(30));
+        service.evaluate();
+
+        Alert held = repository.findById(id).orElseThrow();
+        assertThat(held.level()).isEqualTo(AlertLevel.CRITICAL);
+        assertThat(held.calc().state()).isEqualTo(MarginState.UNKNOWN);
+        assertThat(held.clearedAt()).isNull(); // 판단 불가 동안 해제하지 않는다
     }
 }

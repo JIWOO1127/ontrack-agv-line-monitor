@@ -43,11 +43,11 @@
 | --- | --- |
 | `id` | 번호(정수). 확인 API에 쓴다 |
 | `type` | 아래 "종류" 표 |
-| `level` | `WARNING` 주의, `CRITICAL` 심각(정지 권고는 "정지 권고, 확인 필요") |
+| `level` | `WARNING` 주의, `CRITICAL` 심각(정지 권고는 "정지 권고, 확인 필요"). 정지 권고가 `UNKNOWN`이면: 새로 열 때 `WARNING`, 이미 열려 있으면 **직전 단계를 그대로 둔다**(`CRITICAL`이면 `CRITICAL` 유지). `margin_state = UNKNOWN`이고 `level = CRITICAL`이면 직전 판정을 유지한 것이다. `UNKNOWN`인 동안은 해제하지 않는다. 경보 확인(ACK)은 이 규칙을 바꾸지 않는다(T3-87 4번) |
 | `status` | `OPEN` 열림, `ACKED` 확인함(아직 원인이 남아 있음), `CLEARED` 해제됨 |
 | `target` / `target_kind` | 대상 ID와 종류: `ZONE`(zone_id), `EQUIPMENT`(equip_id), `AGV`(agv_id) |
 | `margin_s` | 정지 권고만. 여유(초, 정수로 내림) = `t_full_s − t_clear_s`. **`null`이면 무한대로 계산됐다.** 위험한 무한대인지 안전한 무한대인지는 `margin_state`로 본다. 기본 경보는 항상 `null` |
-| `margin_state` | 정지 권고만. 기본 경보는 `null`. `NUMBER`: `margin_s`에 값이 있다. `CANNOT_CLEAR`: `t_clear_s`가 무한대(쉬는 차체 AGV 없음, 목적 셀 고장 등). BF를 비울 수 없어 **위험**, `margin_s`는 `null`. `NO_RISK`: `t_full_s`가 무한대(메인 라인에 차가 없음). BF가 찰 일이 없어 **안전**, `margin_s`는 `null`. 둘 다 무한대면 `NO_RISK`. 화면은 `margin_s`가 `null`일 때 이 값으로 문구를 고른다 |
+| `margin_state` | 정지 권고만. 기본 경보는 `null`. `NUMBER`: `margin_s`에 값이 있다. `CANNOT_CLEAR`: `t_clear_s`가 무한대(쉬는 차체 AGV 없음, 목적 셀 고장 등). BF를 비울 수 없어 **위험**, `margin_s`는 `null`. `NO_RISK`: `t_full_s`가 무한대(메인 라인에 차가 없음). BF가 찰 일이 없어 **안전**, `margin_s`는 `null`. 둘 다 무한대면 `NO_RISK`. **`UNKNOWN`(T3-87 4번): 판단 불가.** `t_clear_s`가 무한대인데 AGV 쪽에 모르는 것(통신 끊김·받은 적 없음·작업 여부 모름·위치 모름·BF 픽업 담당 ETA 무효)이 섞여 "BF를 비울 수 없음"을 확정할 수 없다. `margin_s`는 `null`. 화면은 **"관리자 확인 필요"**로 보인다. 목적 셀이 모두 못 쓰는 상태면 AGV 쪽을 몰라도 `CANNOT_CLEAR`다(확정 근거가 먼저). 통신 끊김 AGV는 후보로 쓰지 않지만 그 한 대만으로 비움 불가를 확정하지도 않는다. 화면은 `margin_s`가 `null`일 때 이 값으로 문구를 고른다 |
 | `calc` | 정지 권고만. 계산에 쓴 값(초). 무한대인 값은 `null`. 기본 경보는 `null`. `t_full_s` = 빈 칸 수 × 택트 + `t_next_s`로, BF가 물리적으로 차는 시점이 아니라 **다음 차체를 받지 못하는(입고 차단) 시점**이다(예: BF 1/2, 다음 유입 52초, 택트 124초 → BF가 차는 것은 52초 뒤, 입고 차단은 176초 뒤이고 `t_full_s`는 176). 화면에 "BF 만차 예상"으로 쓰지 않는다(T3-87). `t_bf_full_s` = BF가 물리적으로 꽉 차는 시점 = 빈 칸이 없으면 0, 있으면 (빈 칸 수 − 1) × 택트 + `t_next_s`(위 예에서 52). 표시용이고 여유·단계 계산에는 쓰지 않는다. 다음 차가 없고 빈 칸이 있으면 `null`(T3-87 3번, 저장하지 않고 응답 때 계산). `eta_agv_s` = BF 픽업 담당 AGV의 슬롯 해제 ETA(`fms/task`의 `pickup_eta_s`), 유효한 담당 AGV가 없으면 가장 가까운 쉬는 차체 AGV의 이동 시간(아래 `BODY_AGV_SHORTAGE`) |
 | `causes` | 원인 후보 `{code, message}`. 비어 있을 수 있다 |
 | `actions` | 조치 제안 `{code, message}`. 기본 경보는 보통 `[]` |

@@ -86,9 +86,12 @@ public class AgvPositionEtaSource implements EtaSource {
                 }
             }
         }
+        // 모름: 이 AGV들은 후보로 쓰지 않지만 실제로는 올 수도 있다. 작업 중·진행 없음·충전 필요는 확정 (T3-87 4번)
+        // 쉬는 AGV가 있으면 시간이 숫자라 판정에 영향이 없다: 무한대일 때만 모름을 표시한다
+        boolean unknown = bestAgv == null && unknownWork + lost + unknownPlace + noData > 0;
         return new AgvEta(best, bestAgv,
                 summary(bestAgv, best, busy, stalled, unknownWork, lowBattery, lost, unknownPlace, noData),
-                stalledActions);
+                stalledActions, bestAgv == null ? Kind.NONE : Kind.IDLE, unknown);
     }
 
     private static String summary(String bestAgv, double best, int busy, List<String> stalled, int unknownWork,

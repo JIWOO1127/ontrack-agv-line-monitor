@@ -19,7 +19,9 @@ import java.util.Set;
  * 담당 AGV는 작업 중이라 쉬는 AGV 계산에서 빠지므로, 이것이 없으면 오고 있는 AGV가 있어도 ∞가 된다.
  *
  * <p>계약(11/20 예림님 합의): pickup_eta_s = BF 픽업 task가 TO_DROPOFF(슬롯 해제)로 바뀌기까지 남은 초.
- * 받은 값을 그대로 쓰고 ts 이후 시간을 빼지 않는다(정지한 AGV를 구분할 수 없음. 그대로 쓰면 실제보다 커서 안전 쪽).
+ * 받은 값을 그대로 쓰고 ts 이후 시간을 빼지 않는다(정지한 AGV를 구분할 수 없어 빼면 멈춘 AGV가 0초가 된다).
+ * 그대로 쓴다고 안전하지는 않다: AGV가 멈추거나 늦으면 받은 값이 실제보다 작다(낙관적). 아래 무효 판정은 오래 멈춘 값을
+ * 걸러 낼 뿐 감지 전(최대 staleAfter, 진행 없음 판정 시간)의 오차는 막지 못한다 (interface.md §3.7).
  * 0이어도 픽업 완료가 아니다. 해제는 status가 TO_DROPOFF로 바뀌는 것으로만 안다(그때부터 대상이 아님).
  *
  * <p>무효 = 값 없음(null), ts가 staleAfter보다 오래됨, 담당 AGV 통신 끊김·상태 모름, 열린 AGV_STALLED.
@@ -89,8 +91,12 @@ public class BfPickupEtaSource implements EtaSource {
         for (Alert s : stalls) {
             s.actions().stream().filter(a -> !actions.contains(a)).forEach(actions::add);
         }
+        // 담당 AGV의 ETA를 모르면(값 없음·오래됨·통신 끊김·상태 모름) 그 AGV가 오고 있을 수도 있다: 모름.
+        // 진행 없음만이 이유면 확정이다 (T3-87 4번)
+        boolean pickupUnknown = unknown.size() > stalls.size();
         return new AgvEta(idle.seconds(), idle.agvId(),
-                "BF 픽업 담당 " + String.join(", ", unknown) + " · " + idle.summary(), actions, idle.kind());
+                "BF 픽업 담당 " + String.join(", ", unknown) + " · " + idle.summary(), actions, idle.kind(),
+                pickupUnknown || idle.unknown());
     }
 
     /** @return 무효 이유. 유효하면 null */

@@ -216,4 +216,27 @@ class BfPickupEtaSourceTest {
 
         assertThat(source.etaToBf(T0).seconds()).isInfinite();
     }
+
+    // ---- 모름 표시 (T3-87 4번 UNKNOWN) ----
+
+    @Test
+    void 담당_AGV의_ETA가_무효이고_쉬는_AGV도_없으면_모름이다() {
+        for (String id : java.util.List.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04")) {
+            busyAgv(store, id, "D_S2");
+        }
+        bfPickup("AGV-B01", "TO_PICKUP", 40, T0);
+
+        EtaSource.AgvEta eta = source.etaToBf(T0.plusSeconds(45)); // 30초 넘은 값
+
+        assertThat(eta.seconds()).isInfinite();
+        assertThat(eta.unknown()).isTrue(); // 담당 AGV가 오고 있을 수도 있다
+    }
+
+    @Test
+    void 담당_AGV가_유효하면_모름이_아니다() {
+        busyAgv(store, "AGV-B01", "D_S2");
+        bfPickup("AGV-B01", "TO_PICKUP", 40, T0);
+
+        assertThat(source.etaToBf(T0).unknown()).isFalse();
+    }
 }

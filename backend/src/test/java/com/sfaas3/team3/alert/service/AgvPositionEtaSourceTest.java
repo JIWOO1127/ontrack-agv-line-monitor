@@ -115,4 +115,69 @@ class AgvPositionEtaSourceTest {
         assertThat(eta.agvId()).isEqualTo("AGV-B02");
         assertThat(eta.seconds()).isEqualTo(16);
     }
+
+    // ---- 모름 표시 (T3-87 4번 UNKNOWN). 통신 끊김은 후보에서 빼지만 확정 불가가 아니다(승재 11/20) ----
+
+    @Test
+    void 쉬는_AGV가_없고_모두_확정이면_모름이_아니다() {
+        busyAll();
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.seconds()).isInfinite();
+        assertThat(eta.unknown()).isFalse();
+    }
+
+    @Test
+    void 통신_끊김_AGV가_있으면_후보에서_빼고_모름으로_본다() {
+        busyAll();
+        AlertFixtures.agv(store, "AGV-B04", "D_WB", "", List.of(), 80, true);
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.seconds()).isInfinite(); // 후보로는 쓰지 않는다
+        assertThat(eta.unknown()).isTrue();
+    }
+
+    @Test
+    void 받은_적_없음_작업_여부_모름_위치_모름도_모름이다() {
+        agvState(store, "AGV-B01", "D_WB", "T-1", false, List.of(), 2, 1);
+        agvState(store, "AGV-B02", "D_WB", "T-2", false, List.of(), 2, 1);
+        agvState(store, "AGV-B03", "D_WB", "T-3", false, List.of(), 2, 1);
+        assertThat(source.etaToBf(T0).unknown()).as("받은 적 없음").isTrue();
+
+        agvState(store, "AGV-B04", "D_WB", "", false, List.of(), null, null);
+        assertThat(source.etaToBf(T0).unknown()).as("작업 여부 모름").isTrue();
+
+        agvState(store, "AGV-B04", "N_MID", "", false, List.of(), 0, 0); // 스테이션이 아닌 노드
+        assertThat(source.etaToBf(T0).unknown()).as("위치 모름").isTrue();
+    }
+
+    @Test
+    void 쉬는_AGV가_있으면_다른_AGV를_몰라도_모름이_아니다() {
+        agvState(store, "AGV-B01", "D_WB", "", false, List.of(), 0, 0); // 쉬는 AGV, 18초
+
+        EtaSource.AgvEta eta = source.etaToBf(T0);
+
+        assertThat(eta.seconds()).isEqualTo(18);
+        assertThat(eta.unknown()).isFalse();
+    }
+
+    @Test
+    void 진행_없음과_충전_필요는_확정_불가다() {
+        agvState(store, "AGV-B01", "D_WB", "T-1", false, List.of(), 2, 1);
+        agvState(store, "AGV-B02", "D_WB", "T-2", false, List.of(), 2, 1);
+        AlertFixtures.agv(store, "AGV-B03", "D_WB", "", List.of(), 15, false); // 충전 필요
+        agvState(store, "AGV-B04", "D_WB", "T-4", false, List.of(), 0, 0);
+        stalled("AGV-B04", new AlertNote(AlertNote.CALL_FMS, "FMS 담당 호출"));
+
+        assertThat(source.etaToBf(T0.plusSeconds(80)).unknown()).isFalse();
+    }
+
+    /** 차체 AGV 4대 모두 작업 중(확정) */
+    private void busyAll() {
+        for (String id : List.of("AGV-B01", "AGV-B02", "AGV-B03", "AGV-B04")) {
+            agvState(store, id, "D_WB", "T-" + id, false, List.of(), 2, 1);
+        }
+    }
 }

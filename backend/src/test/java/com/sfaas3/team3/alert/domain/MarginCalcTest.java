@@ -81,4 +81,45 @@ class MarginCalcTest {
         assertThat(bf(1, INF).tBfFull()).isInfinite();
         assertThat(bf(2, INF).tBfFull()).isZero();
     }
+
+    // ---- 판단 불가 UNKNOWN (T3-87 4번): 모름이 판정을 바꿀 수 있을 때만 ----
+
+    /** t_full 176초. AGV 쪽 시간 etaAgv, 셀 쪽 시간 etaCell, AGV 쪽 무한대에 모르는 AGV가 섞였는지 agvUnknown */
+    private static MarginCalc clear(double etaAgv, double etaCell, boolean agvUnknown) {
+        return new MarginCalc(1, 2, 124, 52, 176, Math.max(etaAgv, etaCell), etaAgv, etaCell, agvUnknown);
+    }
+
+    @Test
+    void AGV_쪽이_무한대이고_모르는_AGV가_있으면_UNKNOWN() {
+        MarginCalc c = clear(INF, 0, true); // 통신 끊김·받은 적 없음 등이 있어 오는 AGV가 있을 수도 있다
+
+        assertThat(c.state()).isEqualTo(MarginState.UNKNOWN);
+        assertThat(c.margin()).isEqualTo(Double.NEGATIVE_INFINITY); // 여유 숫자는 없다
+    }
+
+    @Test
+    void AGV_쪽이_무한대여도_모두_확정이면_CANNOT_CLEAR() {
+        assertThat(clear(INF, 0, false).state()).isEqualTo(MarginState.CANNOT_CLEAR); // 모두 작업 중·충전 필요 등
+    }
+
+    @Test
+    void 셀이_모두_고장이면_AGV_쪽을_몰라도_CANNOT_CLEAR() {
+        assertThat(clear(INF, INF, true).state()).isEqualTo(MarginState.CANNOT_CLEAR); // 와도 내려놓을 곳이 없다
+        assertThat(clear(18, INF, true).state()).isEqualTo(MarginState.CANNOT_CLEAR);
+    }
+
+    @Test
+    void 숫자가_나오면_모름이_섞여도_NUMBER() {
+        assertThat(clear(18, 0, true).state()).isEqualTo(MarginState.NUMBER);
+    }
+
+    @Test
+    void 메인_라인에_차가_없으면_모름이_있어도_NO_RISK() {
+        assertThat(new MarginCalc(1, 2, 124, INF, INF, INF, INF, 0, true).state()).isEqualTo(MarginState.NO_RISK);
+    }
+
+    @Test
+    void 예전_생성자는_모름_없음() {
+        assertThat(new MarginCalc(1, 2, 124, 52, 176, INF, INF, 0).agvUnknown()).isFalse();
+    }
 }

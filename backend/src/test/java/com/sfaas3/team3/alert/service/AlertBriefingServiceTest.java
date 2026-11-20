@@ -192,4 +192,23 @@ class AlertBriefingServiceTest {
         return new AlertResponse(1L, type, "WARNING", "OPEN", "AGV-B01", "AGV",
                 null, null, null, causes, List.of(), opened, opened, null, null, null, null);
     }
+
+    @Test
+    void 정지_권고가_판단_불가면_관리자_확인을_말하고_비울_수_없다고_하지_않는다() {
+        AlertResponse alert = new AlertResponse(11L, "LINE_STOP_RISK", "CRITICAL", "OPEN", "BF", "ZONE", null,
+                "UNKNOWN", null, List.of(), List.of(), OffsetDateTime.parse("2026-11-20T18:00:06+09:00"), null,
+                null, null, null, null);
+        String[][] expected = {
+                {"ko", "현재 자료로 판단할 수 없습니다. 관리자 확인이 필요합니다."},
+                {"en", "Current data is not enough to judge. An administrator check is required."},
+                {"ja", "現在のデータでは判断できません。管理者の確認が必要です。"},
+                {"zh-CN", "当前数据无法判断。需要管理员确认。"},
+                {"vi", "Dữ liệu hiện tại không đủ để đánh giá. Cần quản trị viên kiểm tra."}};
+        for (String[] pair : expected) {
+            String text = service.create(alert, pair[0]).text();
+            assertThat(text).as(pair[0]).contains(pair[1]);
+        }
+        assertThat(service.create(alert, "en").text()).doesNotContain("cannot be cleared");
+        assertThat(service.create(alert, "ko").text()).doesNotContain("비울 수 없습니다");
+    }
 }

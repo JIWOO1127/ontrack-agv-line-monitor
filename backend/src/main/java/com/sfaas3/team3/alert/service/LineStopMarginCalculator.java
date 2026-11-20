@@ -80,7 +80,8 @@ public class LineStopMarginCalculator {
         EtaSource.AgvEta agv = etaSource.etaToBf(now);
         CellEta cell = cellEta(vehicles, now);
         double tClear = Math.max(agv.seconds(), cell.seconds());
-        MarginCalc calc = new MarginCalc(occupied, capacity, takt, tNext, tFull, tClear, agv.seconds(), cell.seconds());
+        MarginCalc calc = new MarginCalc(occupied, capacity, takt, tNext, tFull, tClear, agv.seconds(), cell.seconds(),
+                agv.unknown()); // AGV 쪽에 모르는 것이 있으면 UNKNOWN 판단에 쓴다 (T3-87 4번)
         return Optional.of(notes(calc, agv, cell));
     }
 

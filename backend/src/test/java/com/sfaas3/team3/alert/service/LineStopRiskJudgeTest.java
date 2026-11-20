@@ -7,6 +7,7 @@ import com.sfaas3.team3.alert.domain.Alert;
 import com.sfaas3.team3.alert.domain.AlertLevel;
 import com.sfaas3.team3.alert.domain.AlertStatus;
 import com.sfaas3.team3.alert.domain.MarginCalc;
+import com.sfaas3.team3.alert.domain.MarginState;
 import com.sfaas3.team3.alert.support.AlertFixtures;
 import java.time.Instant;
 import java.util.List;
@@ -144,5 +145,80 @@ class LineStopRiskJudgeTest {
     void 처음_열_때_정상_범위면_열지_않는다() {
         assertThat(tick(0, 124)).isEmpty(); // 124는 "124 미만"이 아니다
         assertThat(judge.judge(null, margin(500), false, Instant.now())).isEmpty();
+    }
+
+    // ---- 판단 불가 UNKNOWN (T3-87 4번). 자료가 빠졌다는 이유만으로 낮추거나 해제하지 않는다 ----
+
+    private static final double INF = Double.POSITIVE_INFINITY;
+
+    /** AGV 쪽을 몰라 BF 비움 시간을 계산하지 못함 (t_full 52초) */
+    private static MarginResult unknown() {
+        return new MarginResult(new MarginCalc(2, 2, 124, 52, 52, INF, INF, 0, true), List.of(), List.of());
+    }
+
+    /** BF를 비울 수 없음이 확정 (AGV 모두 작업 중) */
+    private static MarginResult cannotClear() {
+        return new MarginResult(new MarginCalc(2, 2, 124, 52, 52, INF, INF, 0, false), List.of(), List.of());
+    }
+
+    @Test
+    void 처음부터_UNKNOWN이면_WARNING으로_열고_여유는_null() {
+        Alert opened = tick(0, unknown(), false).orElseThrow();
+
+        assertThat(opened.level()).isEqualTo(AlertLevel.WARNING); // 근거 없이 정지를 권하지 않는다
+        assertThat(opened.marginS()).isNull();
+        assertThat(opened.calc().state()).isEqualTo(MarginState.UNKNOWN);
+    }
+
+    @Test
+    void CRITICAL이었으면_UNKNOWN이_돼도_CRITICAL을_유지한다() {
+        assertThat(tick(0, cannotClear(), false).orElseThrow().level()).isEqualTo(AlertLevel.CRITICAL);
+
+        Alert held = tick(1, unknown(), false).orElseThrow(); // 여유 상태가 바뀌어 다시 보낸다
+
+        assertThat(held.level()).isEqualTo(AlertLevel.CRITICAL);
+        assertThat(held.calc().state()).isEqualTo(MarginState.UNKNOWN);
+        assertThat(held.status()).isEqualTo(AlertStatus.OPEN);
+    }
+
+    @Test
+    void 숫자로_CRITICAL이었어도_UNKNOWN이면_유지한다() {
+        tick(0, -10);
+
+        assertThat(tick(1, unknown(), false).orElseThrow().level()).isEqualTo(AlertLevel.CRITICAL);
+    }
+
+    @Test
+    void WARNING에서_UNKNOWN이면_WARNING_그다음_비울_수_없음이_확정되면_CRITICAL() {
+        tick(0, 100);
+        assertThat(tick(1, unknown(), false).orElseThrow().level()).isEqualTo(AlertLevel.WARNING);
+
+        assertThat(tick(2, cannotClear(), false).orElseThrow().level()).isEqualTo(AlertLevel.CRITICAL);
+    }
+
+    @Test
+    void UNKNOWN인_동안은_해제하지_않고_해제_대기도_처음부터_다시_센다() {
+        tick(0, 100);
+        for (int s = 1; s <= 9; s++) {
+            tick(s, 200); // 해제 기준 이상 9초
+        }
+        tick(10, unknown(), false); // 모름: 해제 대기를 끊는다
+        for (int s = 11; s <= 20; s++) {
+            tick(s, 200);
+            assertThat(book.active(judge.key())).as("%d초", s).isPresent();
+        }
+        Alert cleared = tick(21, 200).orElseThrow(); // 모름 뒤 유효 데이터로 해제 기준 10초를 다시 채움
+
+        assertThat(cleared.status()).isEqualTo(AlertStatus.CLEARED);
+    }
+
+    @Test
+    void UNKNOWN이_오래_이어져도_해제하지_않는다() {
+        tick(0, unknown(), false);
+        for (int s = 1; s <= 60; s++) {
+            tick(s, unknown(), false);
+        }
+
+        assertThat(book.active(judge.key())).isPresent();
     }
 }
