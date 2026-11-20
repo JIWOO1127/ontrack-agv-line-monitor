@@ -61,7 +61,8 @@ public final class FmsRuntime {
                     return rule == null || rule.defaultCell() != null; // 셀 단계가 없는 사양(CHASSIS)은 false
                 }, TaskBoard.startRevisionAt(clock.instant())); // 재시작 뒤 revision 이 이전보다 커야 OnTrack 이 받는다
         FleetRegistry fleet = new FleetRegistry(clock, masterData.settings().commLost(),
-                masterData.settings().reassignWait(), masterData.agvs().keySet());
+                masterData.settings().reassignWait(), masterData.settings().agvStallAfter(),
+                masterData.agvs().keySet());
         RouteFinder routes = new RouteFinder(masterData.graph());
         Dispatcher dispatcher = new Dispatcher(masterData, routes, new CellSelector());
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));

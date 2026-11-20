@@ -28,6 +28,7 @@ import com.sfaas3.team3.fms.task.domain.Plan;
 import com.sfaas3.team3.fms.task.domain.Task;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
 import com.sfaas3.team3.fms.task.domain.TaskStatus;
+import com.sfaas3.team3.fms.task.domain.TaskType;
 import com.sfaas3.team3.fms.mqtt.EquipEventParser.KitEvent;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.EquipStatus;
 import com.sfaas3.team3.fms.mqtt.StatusParsers.LineStatus;
@@ -95,6 +96,16 @@ public final class FmsMqttHandler {
     }
 
     private final Map<String, StaleOrder> staleAgvs = new HashMap<>();
+
+    // 진행 없음 재배정(T3-77). 키는 "task_id|agv_id".
+    /** 진행 없음 판정으로 보낸 cancelOrder 의 actionId → 쌍. 결과가 나오면 지운다. */
+    private final Map<String, String> stallCancels = new HashMap<>();
+    /** 진행 없음 취소를 이미 보낸 쌍. 실패·시간 초과여도 같은 쌍에 다시 보내지 않는다(자동 재시도 없음). */
+    private final Set<String> stallTried = new java.util.HashSet<>();
+    /** 진행 없음 취소가 끝나 재배정을 기다리는 쌍. 이 기록이 있을 때만 REASSIGN_AGV_STALLED 로 알린다. */
+    private final Set<String> stallPairs = new java.util.HashSet<>();
+    /** 진행 없음으로 task 를 넘긴 AGV → 격리할 때의 노드. driving=true 한 번 또는 노드가 바뀌면 푼다. */
+    private final Map<String, String> stallHolds = new HashMap<>();
 
     /** 수동 재배정(§3.10): 기존 AGV 의 cancelOrder 가 끝나기를 기다리는 요청(task_id 별 하나). */
     private record PendingManual(String requestMsgId, String newAgv, String cancelActionId) {}
@@ -169,6 +180,7 @@ public final class FmsMqttHandler {
         this.orders = orders;
         this.messages = messages;
         this.cellStatus = cellStatus;
+        dispatcher.stalledWhen((taskId, agvId) -> stallPairs.contains(pair(taskId, agvId)));
     }
 
     /** 충전 관리를 켠다. 배터리 낮은 AGV 의 충전 order 를 내고 충전 중에는 배차에서 뺀다(배차 제외는 Dispatcher 에 따로 건다). */
@@ -244,6 +256,7 @@ public final class FmsMqttHandler {
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
         releaseIfCleared(agvId, report);
+        releaseIfMoved(agvId, report);
         reportToCharge(report);
         // 취소가 끝나지 않았거나 방금 성공한 보고는 order 진행(배송 완료 추정)으로 읽지 않는다.
         // 취소가 끝난 AGV 의 state 는 정상 완료와 같은 모양(orderId 유지, 남은 경로 없음)이라 구분할 수 없다.
@@ -424,6 +437,7 @@ public final class FmsMqttHandler {
     public synchronized void tick() {
         applyLinkChanges();
         markReassignable();
+        cancelStalled();
         applyCommandResults(actions.expire(clock()));
         afterChange();
     }
@@ -492,6 +506,7 @@ public final class FmsMqttHandler {
                 board.block(c.agvId(), c.loaded() ? ORDER_CANCELLED_LOADED : ORDER_CANCELLED);
                 cancelled = true;
             }
+            cancelled |= stallAfterCancel(c);
             manualAfterCancel(c);
             cellFaultAfterCancel(c);
             commandListener.accept(c);
@@ -543,6 +558,95 @@ public final class FmsMqttHandler {
             if (!r.loaded() && r.driving() && task.get().taskId().equals(r.orderId()) && pickup.isPresent()
                     && r.pendingNodes() != null && r.pendingNodes().contains(pickup.get())) {
                 board.markReassignable(task.get().taskId());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 진행 없음 재배정 (T3-77)
+    private static String pair(String taskId, String agvId) {
+        return taskId + "|" + agvId;
+    }
+
+    /**
+     * 통신은 살아 있는데 빈 채로 서 있는 AGV(FleetRegistry.stallDue, 차체·부품)의 task 가 아직 싣기 전(ASSIGNED·TO_PICKUP)이면
+     * cancelOrder 를 보낸다. 같은 task·AGV 쌍에는 한 번만 보낸다. 셀 고장·수동 재배정이 이미 취소를 기다리는 task 와
+     * 다른 취소가 열려 있는 AGV 는 건드리지 않는다(그 경로의 취소를 진행 없음으로 착각하지 않게).
+     */
+    private void cancelStalled() {
+        for (FleetRegistry.AgvSnapshot s : fleet.snapshots()) {
+            if (!fleet.stallDue(s.agvId())) {
+                continue;
+            }
+            // 차체 운반·키트 공급 모두. 다른 AGV 는 Dispatcher 가 같은 종류(BODY/PARTS)에서만 고른다
+            Optional<Task> task = board.activeTaskOf(s.agvId()).filter(t -> (t.type() == TaskType.BODY_TRANSFER
+                    || t.type() == TaskType.KIT_SUPPLY)
+                    && (t.status() == TaskStatus.ASSIGNED || t.status() == TaskStatus.TO_PICKUP));
+            if (task.isEmpty()) {
+                continue;
+            }
+            String key = pair(task.get().taskId(), s.agvId());
+            if (stallTried.contains(key) || cellFaultPending.containsKey(task.get().taskId())
+                    || manualPending.containsKey(task.get().taskId()) || actions.openCancel(s.agvId()).isPresent()) {
+                continue;
+            }
+            Request r = request(s.agvId(), ActionType.CANCEL_ORDER);
+            if (r.published()) { // 이번에 새로 보낸 것만 진행 없음 취소로 기억한다
+                stallTried.add(key);
+                stallCancels.put(r.actionId(), key);
+            }
+        }
+    }
+
+    /**
+     * 진행 없음 취소의 결과. 성공 + 적재 없음이면 재배정 대기로 표시한다. AGV 가 진행 중 order 가 없다고 답한 경우
+     * (FAILED + noOrderToCancel, 11/18 F 모양: AGV 는 order 를 끝냈는데 FMS 는 픽업 전)도 그 보고가 적재 없음·정지이면
+     * 취소 성공과 같이 다룬다. 단 AGV 가 그 task 의 하역 노드에 서 있으면 이미 배송했을 수 있어 넘기지 않는다(사람이 확인).
+     * 다른 실패·시간 초과는 지금처럼 재배정하지 않는다.
+     * @return 이번에 task 를 막았으면(F 모양) true. 그 보고를 order 진행으로 읽지 않게 한다
+     */
+    private boolean stallAfterCancel(Command c) {
+        if (c.type() != ActionType.CANCEL_ORDER || !c.status().done() || !stallCancels.containsKey(c.actionId())) {
+            return false;
+        }
+        String key = stallCancels.remove(c.actionId());
+        boolean blockedNow = false;
+        if (c.status() == Status.SUCCEEDED) {
+            if (c.loaded()) {
+                return false; // 적재 중 취소는 자동 재배정하지 않는다(§3.9 4번)
+            }
+        } else if (c.status() == Status.FAILED && InstantActionTracker.NO_ORDER_TO_CANCEL.equals(c.reason())) {
+            Optional<AgvReport> last = fleet.lastReport(c.agvId());
+            if (last.isEmpty() || last.get().loaded() || last.get().driving()) {
+                return false;
+            }
+            Optional<String> dropoff = board.task(c.orderId()).flatMap(board::dropoffNodeOf);
+            if (dropoff.isPresent() && dropoff.get().equals(last.get().lastNodeId())) {
+                return false; // 하역 노드에서 order 를 끝냈다: 배송을 마쳤을 수 있다
+            }
+            board.block(c.agvId(), ORDER_CANCELLED);
+            blockedNow = true;
+        } else {
+            return false;
+        }
+        Optional<Task> t = board.task(c.orderId()).filter(x -> x.status() == TaskStatus.BLOCKED
+                && ORDER_CANCELLED.equals(x.blockCause()) && c.agvId().equals(x.agvId())
+                && (x.suspendedStatus() == TaskStatus.ASSIGNED || x.suspendedStatus() == TaskStatus.TO_PICKUP));
+        if (t.isPresent() && board.markReassignable(t.get().taskId())) {
+            stallPairs.add(key);
+        }
+        return blockedNow;
+    }
+
+    /** 진행 없음으로 격리한 AGV 가 driving=true 를 한 번 보고하거나 노드가 바뀌면 다시 후보로 돌린다. */
+    private void releaseIfMoved(String agvId, AgvReport r) {
+        if (!stallHolds.containsKey(agvId)) {
+            return;
+        }
+        String heldAt = stallHolds.get(agvId);
+        if (r.driving() || (r.lastNodeId() != null && !r.lastNodeId().equals(heldAt))) {
+            stallHolds.remove(agvId);
+            if (!staleAgvs.containsKey(agvId)) { // 통신 끊김 경로의 격리는 그 경로가 푼다
+                fleet.release(agvId);
             }
         }
     }
@@ -714,6 +818,7 @@ public final class FmsMqttHandler {
             fleet.quarantine(prev);
         }
         Assignment a = plan.get();
+        fleet.restartStallTimer(a.agvId());
         bus.publish(Topics.agvOrder(a.agvId()),
                 orders.buildResume(a.agvId(), t.taskId(), a.nodePath(), t.orderUpdateId(), firstSeq));
         RemainingTime rt = messages.remaining(a);
@@ -814,6 +919,7 @@ public final class FmsMqttHandler {
         board.redirectToCell(t.taskId(), CellFaultPolicy.FALLBACK_CELL, loaded ? TaskStatus.TO_DROPOFF : null);
         Assignment a = plan.get();
         Integer seq = lastSeqByAgv.get(agv);
+        fleet.restartStallTimer(agv);
         bus.publish(Topics.agvOrder(agv), orders.buildResume(agv, t.taskId(), a.nodePath(), t.orderUpdateId(),
                 seq == null ? 0 : seq));
         RemainingTime rt = messages.remaining(a);
@@ -902,6 +1008,13 @@ public final class FmsMqttHandler {
                 staleAgvs.putIfAbsent(a.task().prevAgvId(), new StaleOrder(a.task().taskId()));
                 fleet.quarantine(a.task().prevAgvId()); // 돌아와도 취소가 끝날 때까지 후보가 아니다
             }
+            if (a.reason() == Dispatcher.AssignmentReason.REASSIGN_AGV_STALLED && a.task().prevAgvId() != null) {
+                String prev = a.task().prevAgvId();
+                stallPairs.remove(pair(a.task().taskId(), prev));
+                fleet.quarantine(prev); // 같은 자리에서 다시 멈추지 않게, 움직인 증거가 있을 때까지 후보에서 뺀다
+                stallHolds.put(prev, fleet.lastReport(prev).map(AgvReport::lastNodeId).orElse(null));
+            }
+            fleet.restartStallTimer(a.agvId()); // 진행 없음은 order 를 보낸 때부터 잰다
             bus.publish(Topics.agvOrder(a.agvId()),
                     orders.build(a.agvId(), a.task().taskId(), a.nodePath(), a.task().orderUpdateId()));
             RemainingTime rt = messages.remaining(a);

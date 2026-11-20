@@ -95,6 +95,7 @@ public final class MasterDataLoader {
         double empty = d.emptySpeedMps();
         double loaded = d.loadedSpeedMps();
         Duration reassignWait = d.reassignWait();
+        Duration stallAfter = d.agvStallAfter();
         Double chargeEntry = null;
         Double chargeRelease = null;
         for (JsonNode s : settings) {
@@ -105,6 +106,7 @@ public final class MasterDataLoader {
                 case "충전 진입 기준" -> chargeEntry = JsonSupport.number(s, "value");
                 case "충전 완료 기준" -> chargeRelease = JsonSupport.number(s, "value");
                 case "재배정 대기 시간" -> reassignWait = Duration.ofSeconds(JsonSupport.integer(s, "value"));
+                case "AGV 진행 없음 판정 시간" -> stallAfter = Duration.ofSeconds(JsonSupport.integer(s, "value")); // T3-75 와 같은 행
                 default -> { }
             }
         }
@@ -134,7 +136,7 @@ public final class MasterDataLoader {
             charge = new ChargeSettings(chargeEntry, chargeRelease, chargers);
         }
         return new MasterData(graph, st, ag, sp,
-                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait),
+                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait, stallAfter),
                 List.copyOf(kits), charge, Map.copyOf(chargeZones));
     }
 

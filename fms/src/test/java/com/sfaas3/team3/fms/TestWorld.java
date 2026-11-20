@@ -103,6 +103,7 @@ public final class TestWorld {
         agvs.put("AGV-B02", new AgvProfile("AGV-B02", AgvType.BODY, "BODY"));
         agvs.put("AGV-B03", new AgvProfile("AGV-B03", AgvType.BODY, "BODY"));
         agvs.put("AGV-P01", new AgvProfile("AGV-P01", AgvType.PARTS, "PARTS"));
+        agvs.put("AGV-P02", new AgvProfile("AGV-P02", AgvType.PARTS, "PARTS")); // 보고하기 전에는 후보가 아니다
         Map<String, SpecRule> specs = Map.of(
                 "CARGO", new SpecRule("CARGO", "S1", "S4"),
                 "PASSENGER", new SpecRule("PASSENGER", "S2", "S4"),

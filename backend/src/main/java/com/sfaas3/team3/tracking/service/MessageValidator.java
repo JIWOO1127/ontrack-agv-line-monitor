@@ -42,9 +42,9 @@ class MessageValidator {
      */
     public static final Set<String> TASK_STATUSES = Set.of("PLANNED", "REQUESTED", "ASSIGNED", "TO_PICKUP",
             "LOADING", "TO_DROPOFF", "UNLOADING", "COMPLETED", "BLOCKED", "FAILED", "CANCELLED");
-    /** 배정 이유 (계약 3.8) */
+    /** 배정 이유 (계약 3.8). REASSIGN_AGV_STALLED는 T3-77(빈 채로 멈춘 AGV 재배정). DB CHECK는 V10 변경안 반영 뒤 저장된다 */
     private static final Set<String> ASSIGNMENT_REASONS =
-            Set.of("NEAREST", "REASSIGN_CELL_FAULT", "REASSIGN_AGV_LOST", "MANUAL");
+            Set.of("NEAREST", "REASSIGN_CELL_FAULT", "REASSIGN_AGV_LOST", "REASSIGN_AGV_STALLED", "MANUAL");
     /** VDA 5050 batteryCharge는 0~100 % */
     private static final double MAX_BATTERY = 100.0;
     /** 점유 칸 수를 꼭 보내야 하는 구역 (인터페이스 계약 3.4) */

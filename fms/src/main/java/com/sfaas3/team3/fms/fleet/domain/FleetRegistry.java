@@ -82,11 +82,14 @@ public final class FleetRegistry {
         Instant lastSeen;
         ConnectionState connection;
         Link reported = Link.NEVER_SEEN;
+        String stillNode;   // 진행 없음 판정(T3-77): 빈 채로 서 있는 노드
+        Instant stillSince; // 그 상태가 시작된 시각. 조건이 깨지면 null
     }
 
     private final Clock clock;
     private final Duration commLost;
     private final Duration reassignWait;
+    private final Duration stallAfter;
     private final Map<String, Entry> agvs = new LinkedHashMap<>();
     /** 다른 AGV 에 task 를 넘긴 뒤 돌아온 AGV: 정리(취소 FINISHED 등)가 끝날 때까지 배차 후보가 아니다. */
     private final java.util.Set<String> quarantined = new java.util.HashSet<>();
@@ -97,9 +100,16 @@ public final class FleetRegistry {
 
     /** @param reassignWait 끊김 판정 뒤 재배정까지 더 기다리는 시간(마지막 state 기준 commLost + reassignWait) */
     public FleetRegistry(Clock clock, Duration commLost, Duration reassignWait, Collection<String> agvIds) {
+        this(clock, commLost, reassignWait, Duration.ofSeconds(20), agvIds); // 운영 기준 행이 없을 때 20초(가정)
+    }
+
+    /** @param stallAfter 빈 채로 같은 노드에 서 있으면 진행 없음으로 보는 시간(운영 기준 "AGV 진행 없음 판정 시간") */
+    public FleetRegistry(Clock clock, Duration commLost, Duration reassignWait, Duration stallAfter,
+            Collection<String> agvIds) {
         this.clock = clock;
         this.commLost = commLost;
         this.reassignWait = reassignWait;
+        this.stallAfter = stallAfter;
         for (String id : agvIds) {
             agvs.put(id, new Entry());
         }
@@ -111,8 +121,18 @@ public final class FleetRegistry {
         if (e == null) {
             return false;
         }
+        Instant now = clock.instant();
+        boolean gap = e.lastSeen != null && Duration.between(e.lastSeen, now).compareTo(commLost) > 0;
+        boolean still = !r.driving() && !r.paused() && !r.loaded() && r.lastNodeId() != null;
+        if (!still) {
+            e.stillNode = null;
+            e.stillSince = null;
+        } else if (gap || e.stillSince == null || !r.lastNodeId().equals(e.stillNode)) {
+            e.stillNode = r.lastNodeId(); // 끊겼다 돌아왔거나 새로 섰다: 처음부터 다시 잰다
+            e.stillSince = now;
+        }
         e.last = r;
-        e.lastSeen = clock.instant();
+        e.lastSeen = now;
         return true;
     }
 
@@ -122,6 +142,9 @@ public final class FleetRegistry {
             return false;
         }
         e.connection = s;
+        if (s != ConnectionState.ONLINE) {
+            e.stillSince = null; // 끊긴 사이의 시간은 진행 없음으로 세지 않는다
+        }
         return true;
     }
 
@@ -148,6 +171,26 @@ public final class FleetRegistry {
             return false;
         }
         return Duration.between(e.lastSeen, clock.instant()).compareTo(commLost.plus(reassignWait)) >= 0;
+    }
+
+    /**
+     * 진행 없음(T3-77): 통신 정상이고, 빈 채로·일시정지 없이 같은 노드에 stallAfter 이상 서 있으면 true.
+     * task 단계 조건은 호출하는 쪽이 본다.
+     */
+    public boolean stallDue(String agvId) {
+        Entry e = agvs.get(agvId);
+        if (e == null || e.stillSince == null || linkOf(e) != Link.ONLINE) {
+            return false;
+        }
+        return Duration.between(e.stillSince, clock.instant()).compareTo(stallAfter) >= 0;
+    }
+
+    /** order 를 보낸 때부터 다시 잰다(그 전에 쉬던 시간을 진행 없음으로 세지 않게). 서 있는 중이 아니면 그대로. */
+    public void restartStallTimer(String agvId) {
+        Entry e = agvs.get(agvId);
+        if (e != null && e.stillSince != null) {
+            e.stillSince = clock.instant();
+        }
     }
 
     public void quarantine(String agvId) {

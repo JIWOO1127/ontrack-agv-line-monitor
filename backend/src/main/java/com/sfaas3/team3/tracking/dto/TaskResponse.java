@@ -33,7 +33,7 @@ public record TaskResponse(
         AssignmentResponse assignment,
         OffsetDateTime updatedAt) {
 
-    /** 배정 정보 (계약 3.8). reason: NEAREST, REASSIGN_CELL_FAULT, REASSIGN_AGV_LOST, MANUAL */
+    /** 배정 정보 (계약 3.8). reason: NEAREST, REASSIGN_CELL_FAULT, REASSIGN_AGV_LOST, REASSIGN_AGV_STALLED, MANUAL */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record AssignmentResponse(String agvId, String prevAgvId, String reason, String detail,
                                      OffsetDateTime assignedAt) {

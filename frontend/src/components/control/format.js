@@ -131,6 +131,7 @@ export const ASSIGN_REASON_LABEL = {
   NEAREST: '가장 가까움',
   REASSIGN_CELL_FAULT: '셀 고장 재배정',
   REASSIGN_AGV_LOST: '통신 끊김 재배정',
+  REASSIGN_AGV_STALLED: '진행 없음 재배정',
   MANUAL: '수동 배정',
 }
 // 차체 운반 구간 (task.leg)

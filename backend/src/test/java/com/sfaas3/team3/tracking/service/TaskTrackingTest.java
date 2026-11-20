@@ -176,6 +176,17 @@ class TaskTrackingTest {
     }
 
     @Test
+    void 진행_없음_재배정_reason을_받는다() { // T3-77: FMS 가 빈 채로 멈춘 AGV 의 task 를 넘길 때
+        send(msg.fmsTask(TASK, "ASSIGNED", 2));
+        assertThat(send(msg.fmsAssignment(TASK, "AGV-B02").with("prev_agv_id", "AGV-B01")
+                .with("reason", "REASSIGN_AGV_STALLED"))).isNotEqualTo(Status.REJECTED);
+
+        TaskAssignment a = service.taskAssignment(TASK).orElseThrow();
+        assertThat(a.reason()).isEqualTo("REASSIGN_AGV_STALLED");
+        assertThat(a.prevAgvId()).isEqualTo("AGV-B01");
+    }
+
+    @Test
     void 더_옛_시각의_assignment가_늦게_와도_마지막_배정을_바꾸지_않는다() {
         send(msg.fmsTask(TASK, "ASSIGNED", 2));
         Msg older = msg.fmsAssignment(TASK, "AGV-B01");

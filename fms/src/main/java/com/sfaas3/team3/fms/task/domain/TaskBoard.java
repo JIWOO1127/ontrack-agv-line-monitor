@@ -133,6 +133,11 @@ public final class TaskBoard {
         return t.source() == null ? Optional.empty() : nodeOfStation.apply(t.source());
     }
 
+    /** 그 task 도착지(하역)의 노드. */
+    public Optional<String> dropoffNodeOf(Task t) {
+        return t.destination() == null ? Optional.empty() : nodeOfStation.apply(t.destination());
+    }
+
     /** 다른 AGV 에 넘겨도 된다고 판정한 BLOCKED task 로 표시한다. 상태는 그대로(후보가 없으면 BLOCKED 로 기다린다). */
     public boolean markReassignable(String taskId) {
         Task t = require(taskId);

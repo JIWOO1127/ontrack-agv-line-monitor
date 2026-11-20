@@ -37,7 +37,7 @@ import java.util.function.Function;
  */
 public final class Dispatcher {
 
-    public enum AssignmentReason { NEAREST, REASSIGN_CELL_FAULT, REASSIGN_AGV_LOST, MANUAL }
+    public enum AssignmentReason { NEAREST, REASSIGN_CELL_FAULT, REASSIGN_AGV_LOST, REASSIGN_AGV_STALLED, MANUAL }
 
     /**
      * @param nodePath      AGV 현재 노드 → 출발지 → 도착지 전체 경로(order 의 노드 목록 근거)
@@ -74,6 +74,14 @@ public final class Dispatcher {
         this.excluded = excluded == null ? id -> false : excluded;
     }
 
+    /** (task_id, 이전 AGV) 가 진행 없음 판정으로 취소한 쌍인가(T3-77). 기본은 아무것도 아니다. */
+    private java.util.function.BiPredicate<String, String> stalled = (taskId, agvId) -> false;
+
+    /** 이 조건이 true 인 재배정은 REASSIGN_AGV_STALLED, 아니면 지금처럼 REASSIGN_AGV_LOST 로 알린다. */
+    public void stalledWhen(java.util.function.BiPredicate<String, String> stalled) {
+        this.stalled = stalled == null ? (taskId, agvId) -> false : stalled;
+    }
+
     public Dispatcher(MasterData md, RouteFinder routes, CellSelector cells) {
         this.md = md;
         this.routes = routes;
@@ -104,7 +112,9 @@ public final class Dispatcher {
                 }
                 String destination = t.destination();
                 boolean lostReassign = t.status() == TaskStatus.BLOCKED;
-                AssignmentReason reason = lostReassign ? AssignmentReason.REASSIGN_AGV_LOST : AssignmentReason.NEAREST;
+                AssignmentReason reason = !lostReassign ? AssignmentReason.NEAREST
+                        : stalled.test(t.taskId(), t.agvId()) ? AssignmentReason.REASSIGN_AGV_STALLED // 진행 없음 취소 기록이 있을 때만
+                        : AssignmentReason.REASSIGN_AGV_LOST;
                 String chosenCell = null;
                 if (t.leg() == 1 && destination == null && !lostReassign) {
                     SpecRule rule = md.specs().get(t.spec());

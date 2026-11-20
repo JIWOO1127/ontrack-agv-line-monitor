@@ -59,11 +59,21 @@ public record MasterData(Graph graph, Map<String, Station> stations, Map<String,
      * @param emptySpeedMps   빈 차 주행 속도(운영 기준 "AGV 무적재 속도", 1.2 m/s)
      * @param loadedSpeedMps  적재 주행 속도(운영 기준 "AGV 적재 속도", 1.0 m/s)
      * @param reassignWait    끊김 판정 뒤 재배정까지 더 기다리는 시간(운영 기준 "재배정 대기 시간", 없으면 10초)
+     * @param agvStallAfter   빈 채로 서 있으면 진행 없음으로 보는 시간(운영 기준 "AGV 진행 없음 판정 시간", 없으면 20초, T3-77)
      */
     public record Settings(Duration commLost, String bufferStation, String inspectionStation,
-                           double emptySpeedMps, double loadedSpeedMps, Duration reassignWait) {
+                           double emptySpeedMps, double loadedSpeedMps, Duration reassignWait,
+                           Duration agvStallAfter) {
         /** 운영 기준 "재배정 대기 시간"이 없을 때 쓰는 값(interface.md §3.9 4-1: 10초). */
         public static final Duration DEFAULT_REASSIGN_WAIT = Duration.ofSeconds(10);
+        /** 운영 기준 "AGV 진행 없음 판정 시간"이 없을 때 쓰는 값(가정 20초, 백엔드 T3-75 와 같은 기본값). */
+        public static final Duration DEFAULT_AGV_STALL_AFTER = Duration.ofSeconds(20);
+
+        public Settings(Duration commLost, String bufferStation, String inspectionStation,
+                        double emptySpeedMps, double loadedSpeedMps, Duration reassignWait) {
+            this(commLost, bufferStation, inspectionStation, emptySpeedMps, loadedSpeedMps, reassignWait,
+                    DEFAULT_AGV_STALL_AFTER);
+        }
 
         public Settings(Duration commLost, String bufferStation, String inspectionStation,
                         double emptySpeedMps, double loadedSpeedMps) {

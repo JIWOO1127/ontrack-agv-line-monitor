@@ -125,12 +125,14 @@ public final class FmsMessages {
         o.put("task_id", a.task().taskId());
         o.put("agv_id", a.agvId());
         String prev = a.reason().name().equals("REASSIGN_AGV_LOST") || a.reason().name().equals("MANUAL")
-                ? a.task().prevAgvId() : null;
+                || a.reason().name().equals("REASSIGN_AGV_STALLED") ? a.task().prevAgvId() : null;
         o.put("prev_agv_id", prev);
         o.put("reason", a.reason().name());
         o.put("detail", a.reason().name().equals("NEAREST")
                 ? "가장 가까운 쉬는 AGV (" + a.pickupDistanceM() + " m)"
                 : a.reason().name().equals("REASSIGN_CELL_FAULT") ? "목적 셀 고장으로 도착지를 " + a.cellId() + " 로 변경"
+                : a.reason().name().equals("REASSIGN_AGV_STALLED")
+                        ? prev + " 진행 없음(빈 채로 정지), 취소 확인 뒤 다른 AGV 로 재배정"
                 : a.reason().name().equals("MANUAL") ? "관제 요원 수동 재배정" + (prev == null ? "" : " (" + prev + " → " + a.agvId() + ")")
                 : prev != null ? prev + " 통신 끊김, 마지막 state 기준 재배정 대기 뒤 다른 AGV 로 재배정" : null);
         o.put("pickup_distance_m", a.pickupDistanceM());

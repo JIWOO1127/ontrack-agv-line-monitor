@@ -8,6 +8,7 @@
 - 변경: 11/17 T3-58 — 기준정보 배치를 Confluence 레이아웃에 맞춤: 부품 통로는 셀 남쪽 한 줄(y=39.4), 북쪽·서쪽 부품 통로(`N_W1`·`N_W2`) 삭제, 키팅 출구 교차로 INT-01 = `N_KT_W`~`N_KT`~`N_KT_E`·`D_KT`. 전체 y −15 (메인 라인 M1 y=1.4)
 - 변경: 11/18 FMS–AGV `orderUpdateId` 규칙 추가(§3.9): 신규·재전송·취소 후 재개·재배정(통신 끊긴 AGV 예외 포함)·state 구분. 시뮬레이터(`simulators/agv`) 실제 동작 기준
 - 변경: 11/18 T3-42·T3-27 변경안(제안, 팀 합의 전): `fms/task` `block_cause` 값 표(§3.7), 점유 대기와 order 갱신 규칙(§3.9 6), 수동 재배정 명령 토픽(§3.10, 동결(11/20) 뒤 후속). 통신 단절 후 재배정의 정본은 §3.9 4-1(서지우 결정 11/18)
+- 변경: 11/19 T3-77 — `fms/assignment` `reason`에 `REASSIGN_AGV_STALLED`(진행 없음 재배정) 추가(§3.8), 통신은 살아 있는데 빈 채로 멈춘 차체 AGV의 재배정 규칙(§3.9 4-2). DB CHECK는 변경안(`docs/plan/T3-77-migration-proposal.sql`, V10 가정)을 사람이 반영한 뒤 저장된다
 - 관련: `docs/adr/0008-realtime-websocket.md`, `docs/adr/0018-messaging-protocol.md`, `docs/adr/0019-vda5050.md`, `docs/adr/0020-data-flow-fanout.md`
 - 기준정보: 팀 기준정보 시트(구역, 스테이션, 노드, 간선, 구간 거리표, AGV, 사양, 라우팅, 재고 기준, 공통 코드, 운영 기준, 투입 계획)
 
@@ -189,7 +190,7 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 
 ### 3.8 배정 `fms/assignment`
 
-배정과 재배정 이유를 화면에 보여 주기 위한 메시지. `reason`은 `NEAREST`, `REASSIGN_CELL_FAULT`, `REASSIGN_AGV_LOST`, `MANUAL` 중 하나.
+배정과 재배정 이유를 화면에 보여 주기 위한 메시지. `reason`은 `NEAREST`, `REASSIGN_CELL_FAULT`, `REASSIGN_AGV_LOST`, `REASSIGN_AGV_STALLED`, `MANUAL` 중 하나. `REASSIGN_AGV_STALLED`는 통신은 살아 있는데 빈 채로 멈춘 AGV의 task를 넘긴 것이다(§3.9 4-2, T3-77). `prev_agv_id`는 멈췄던 AGV.
 
 ```json
 {"msg_id":"...","ts":"...","task_id":"T-000123","agv_id":"AGV-B02","prev_agv_id":"AGV-B01","reason":"REASSIGN_AGV_LOST","detail":"AGV-B01 통신 끊김 5초"}
@@ -219,6 +220,12 @@ VDA 5050 2.x 표준 형식을 쓴다. 우리가 정한 것은 아래뿐이다.
      - **그 task의 진행 판단.** 재배정 뒤에는 새 AGV의 위치·state로만 판단한다. 끊겼던 AGV의 state는 `serialNumber`가 달라 그 시도의 결과로 보지 않는다(5번).
      - **끊겼던 AGV가 돌아왔을 때.** FMS는 다른 order를 주기 전에 바로 `cancelOrder`를 보낸다(`actionId`로 `FINISHED` 확인). 그때까지 그 AGV에 새 order를 보내지 않고 배차 후보에서 뺀다. 돌아온 AGV의 `orderId`는 이미 다른 AGV로 넘어간 task의 것이므로, 그 `orderId`로 task 상태를 바꾸지 않는다. 취소가 `FINISHED`이고 `nodeStates`·`edgeStates`가 비고 `loads`가 없으면 다시 쉬는 AGV로 본다. `loads`가 남아 있으면 쉬는 AGV로 세지 않는다(사람이 확인한다).
      - **돌아온 AGV 의 취소가 늦을 때.** 돌아온 AGV 에 보낸 `cancelOrder`가 10초 안에 `FINISHED`가 되지 않아도 그 task 를 실패 처리하지 않고 AGV 를 후보에서 뺀 채로 둔다. 같은 `actionId`의 `FINISHED`가 늦게 와도 받아서, `FINISHED` + 빈 `nodeStates`·`edgeStates` + `loads` 없음이면 다시 쉬는 AGV 로 돌린다. 다른 `actionId`의 `FINISHED`는 무시한다. `[확인 필요]` 끝내 `FINISHED`가 오지 않는 경우의 규칙(재전송·알림)은 아직 정하지 않았다.
+  4-2. **통신은 살아 있는데 빈 채로 멈춘 AGV의 재배정 (T3-77, 서지우 결정 11/19).** 4번 규칙(취소 확인 뒤 재배정)을 그대로 쓰고, 언제 취소할지만 정한다.
+     - **판정.** 아래가 모두 맞는 상태가 기준정보 운영 기준 `AGV 진행 없음 판정 시간`(백엔드 T3-75 경보와 같은 행, 없으면 20초(가정)) 동안 이어진다: 통신 정상, 마지막 state의 `loads` 없음·`driving=false`·`paused=false`, `lastNodeId`가 그대로, 그 AGV의 task가 차체 운반(`BODY_TRANSFER`) 또는 키트 공급(`KIT_SUPPLY`)의 `ASSIGNED`·`TO_PICKUP`. 하나라도 깨지면 다시 잰다. FMS가 그 AGV에 order를 보낸 때와 통신이 끊겼다 돌아온 때도 다시 잰다. 좌표(`agvPosition`)는 FMS가 갖고 있지 않아 쓰지 않는다. 일시정지는 사람이 세운 것이라 제외한다.
+     - **처리.** 판정되면 `cancelOrder`를 보낸다. 같은 task·AGV에는 한 번만 보낸다. `FINISHED` 확인(+ `loads` 없음)이면 task를 `BLOCKED`(`ORDER_CANCELLED`)로 두고 다른 AGV에 4번처럼 배정한다(`reason`=`REASSIGN_AGV_STALLED`). 새 AGV는 같은 종류(차체 task는 차체 AGV, 키트 task는 부품 AGV)에서만 고르고, 없으면 `BLOCKED`로 기다린다. AGV가 `FAILED` + `noOrderToCancel`(진행 중 order 없음)로 답하고 그 state가 `loads` 없음·`driving=false`이면 취소 성공과 같이 다룬다(11/18 관찰: AGV는 order를 끝냈는데 FMS는 픽업 전으로 본 경우). 단 AGV의 `lastNodeId`가 그 task의 하역 노드이면 이미 배송했을 수 있어 재배정하지 않는다(사람이 확인). 다른 실패·시간 초과는 재배정하지 않는다.
+     - **다른 취소와 구분.** 셀 고장·수동 재배정이 취소를 기다리는 task, 다른 취소가 열려 있는 AGV에는 보내지 않는다. `REASSIGN_AGV_STALLED`는 이 판정으로 취소한 task·AGV 쌍에만 쓴다.
+     - **멈췄던 AGV.** 배차 후보에서 뺀다. `driving=true`를 한 번 보고하거나 `lastNodeId`가 바뀌면 다시 후보로 돌린다. 움직이지 않으면 FMS를 다시 켤 때까지 빠져 있다(`[확인 필요]` 사람이 풀어 주는 통로는 없다).
+     - **범위 밖.** 적재 중인 AGV(백엔드 T3-75 경보로 사람이 확인).
   5. **state로 이전 메시지 구분.** AGV는 state에 현재 수락한 `orderId`와 `orderUpdateId`를 담고, 거절된 order의 값은 바뀌지 않는다. FMS는 `serialNumber`, `orderId`, `orderUpdateId`가 모두 현재 시도와 같은 state만 그 시도의 결과로 본다. `orderId`만 비교하지 않는다. 같은 `orderId`에서 `orderUpdateId`가 더 작은 state는 이전 시도의 늦은 메시지이므로 무시한다. 취소 확인은 위 일치에 더해 요청한 `actionId`의 `cancelOrder`가 `FINISHED`이어야 한다. order가 거절되면 `errors`에 `orderUpdateError` 또는 `orderError`가 담긴다. `[확인 필요]` 시뮬레이터는 거절 사유(과거 update, 진행 중, sequence 불일치, 다른 주문으로 전환됨)를 모두 `orderUpdateError`로 보내고 사유는 `errorDescription` 문자열뿐이다. FMS는 이 문자열을 파싱하지 않는다.
   6. **점유 대기와 진행 중 갱신 (T3-42, base/horizon 방식).** 교차로·구간 점유는 order의 확정(`released`) 범위로 나눠 관리한다. 근거: 시뮬레이터 PR #89 `docs/design/agv-order-execution.md`(main)와 PR #77 코멘트(2026-11-18, 시뮬레이터 담당). **상태: 합의됨, 시뮬레이터 PR #89 병합됨(12e7850).** FMS는 아직 base/`horizon` 형식의 order를 보내지 않고, FMS 구현은 T3-42에서 한다. 이전 `[확인 필요]`(stitching 여부)는 이 합의로 해소했다.
      - 처음 order부터 `released=false`인 `horizon` 구간을 포함해 보낸다. 전 구간을 `true`로 보낸 order는 마지막 노드에서 완료될 수 있어 대기가 되지 않는다.

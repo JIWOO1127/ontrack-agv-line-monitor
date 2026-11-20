@@ -46,6 +46,12 @@ describe('taskHistory', () => {
     expect(assignText(list[0])).toBe('가장 가까움')
     expect(assignText(list[3])).toBe('통신 끊김 재배정 (AGV-P02 → AGV-P01)')
     expect(assignText({})).toBe('')
+    // T3-77 진행 없음 재배정
+    expect(
+      assignText({
+        assignment: { agvId: 'AGV-B02', prevAgvId: 'AGV-B01', reason: 'REASSIGN_AGV_STALLED' },
+      }),
+    ).toBe('진행 없음 재배정 (AGV-B01 → AGV-B02)')
   })
   it('CSV: 머리글 11칸, 구간·막힘 이유', () => {
     const lines = taskCsv([list[2]]).replace(/^﻿/, '').trim().split('\r\n')
