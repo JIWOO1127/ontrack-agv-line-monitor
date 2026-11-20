@@ -37,6 +37,9 @@
 | S7 | WARNING만 보고 | (무관) | (무관) | 변화 없음. 화면에 경고 표시 | 없음 | 없음 |
 | S8 | FATAL이 사라짐 | (무관) | (무관) | 자동 재개하지 않음. `BLOCKED` 유지, 확인 대기 | "AGV 오류 해소, 확인 필요" | 설비담당자가 현장 확인 뒤 **명시적 재개를 요청**하면 재개(ACK만으로는 재개하지 않음) |
 | S9 | 통신 끊김 후 복구 | (무관) | (무관) | 현재 동작 유지: `BLOCKED(AGV_LOST)` 해제하고 재개. 재배정이 이미 됐다면 §4 | 없음 또는 "복구됨" | 없음 |
+| S10 | 경로상 정지: 교착 의심(`DEADLOCK_SUSPECTED`) | (무관) | (무관) | 자동 해소·재배정·우회를 하지 않는다. 탐지·BLOCKED는 T3-42(#112)가 맡고, 이 문서는 알림만 정한다. 경보 1건(`TASK_BLOCKED`, 원인 `DEADLOCK_SUSPECTED`, 등급 CRITICAL 제안) | "AGV 교착 의심, 현장 확인 필요" | 현장에서 AGV 이동·정리 후 명시적 재개 요청 |
+
+S4의 "적재 없음" 판정은 FMS가 마지막으로 받은 보고(`fleet.lastReport`)에 의존한다(승재 11/20). DWELL 보고를 받은 뒤 끊기면 `driving=false`와 후보 조건(단절 전 `ASSIGNED`/`TO_PICKUP`)으로 제외된다. 그러나 도착·적재 보고를 잃은 채 끊기면 마지막 보고가 `loads=[]`·`driving=true`·픽업 노드 남음일 수 있어 "적재 중 재배정 위험 없음"으로 확정하지 않는다. **DWELL 보고 수신 시 제외됨. 도착·적재 보고 유실 뒤 단절은 별도 검증 필요**(① 픽업 전 단절 ② DWELL 보고 수신 후 단절 ③ 도착·적재 보고 누락 후 단절 ④ 복귀 후 원래 AGV 격리·취소·`loads` 보존, `loads` 필드 없음과 빈 배열 구분 포함). 재현 시험은 아직 실행하지 않았다. legacy는 pick `actionStates`가 없어 action 기반 조건을 그대로 적용하지 않는다.
 
 적재 여부는 VDA `state.loads[]`만으로 판단하지 않고 현재 노드·sequence·그 order의 pick action 상태와 함께 본다. `loads` 필드가 없으면 모르는 것이므로 적재 중으로 본다(§5-3).
 
@@ -89,7 +92,7 @@ AGV가 보고하는 `state.loads[]`와 FMS가 아는 task 단계·기대 적재�
 
 | # | 상황 | 판정 근거 | 지금(main `3c84cfe`) | 제안 동작 | 사람 개입 |
 | --- | --- | --- | --- | --- | --- |
-| L1 | 다른 차체·적재물을 실음(잘못된 셀 픽업 등) | task `TO_PICKUP`·`LOADING` + `loads`가 비어 있지 않음 + 기대 적재물이 없음 | **구현됨.** 보정하지 않고 `BLOCKED(LOAD_MISMATCH)` | 유지. 설비담당자 알림 추가(알림은 아직 없음) | 실린 차체 회수, 올바른 차체 확인 |
+| L1 | 다른 차체·적재물을 실음(잘못된 셀 픽업 등) | task `TO_PICKUP`·`LOADING` + `loads`가 비어 있지 않음 + 기대 적재물이 없음 | **구현됨.** 보정하지 않고 `BLOCKED(LOAD_MISMATCH)` | 유지. 설비담당자 알림 추가(경보 1건, `TASK_BLOCKED`·원인 `LOAD_MISMATCH`, 등급 WARNING 제안. 알림은 아직 없음) | 실린 차체 회수, 올바른 차체 확인 |
 | L2 | 픽업 노드를 지났는데 싣지 못함 | task `TO_PICKUP` + 픽업 노드가 `nodeStates`에서 빠짐(출발 뒤에야 빠짐. 적재 중에는 남음, §5-3) + `loads`가 확실히 빈 배열 | 없음. 단계가 `TO_PICKUP`에 머물고 "진행 없음" 경보(T3-75)가 뒤늦게 열릴 수 있음 | `BLOCKED(LOAD_MISSING)` 후 알림. 재배정하지 않음 | AGV와 BF 확인 |
 | L3 | 가는 도중 적재물이 사라짐(떨어뜨림) | task `TO_DROPOFF` + `loads`가 확실히 빈 배열 | 없음 | `BLOCKED(LOAD_MISSING)` 후 알림 | 현장 확인 |
 | L4 | 하역을 못 함 | order 완료(`orderFinished`) 보고인데 `loads`가 남아 있음 | 없음. 완료 판정은 위치·주행·order 완료만 보고 `loads`는 보지 않는다 | `COMPLETED`로 넘기지 않고 `BLOCKED(LOAD_RESIDUAL)` 후 알림 | 차체 이동 |
@@ -106,7 +109,16 @@ L2·L3은 "AGV가 빈 배열을 보고함"과 "필드가 없음"을 반드시 �
 | `LOAD_MISSING` | 적재해야 하는데 비어 있음 | 제안 |
 | `LOAD_RESIDUAL` | 하역 뒤에도 적재물이 남음 | 제안 |
 
-백엔드는 `block_cause`를 해석하지 않으므로(§6-1) 이 값은 DB 변경 없이 문서(`interface.md` §3.7)만 바꾸면 된다. 계약 변경이라 Interface 세션을 거친다.
+`block_cause` 값 자체는 DB 변경 없이 문서(`interface.md` §3.7)만 바꾸면 된다. 계약 변경이라 Interface 세션을 거친다.
+
+### 7.3-1 알림 구현 방향 (제안)
+
+main `8de693f` 기준 백엔드 `alert` 패키지에는 task `BLOCKED`·`block_cause`를 보는 규칙이 없다. 그래서 L1(`LOAD_MISMATCH`)과 교착(S10) 알림은 새 규칙이 필요하다.
+
+- 경보 type은 하나(`TASK_BLOCKED`)로 하고 원인은 `block_cause`와 문구로 구분한다. L2~L4 값이 늘어도 DB를 다시 고치지 않는다.
+- `fms/task`가 `status=BLOCKED` + 대상 `block_cause`이면 경보를 열고, 해제되면 닫는다. 같은 AGV·같은 원인은 열린 경보 하나를 갱신한다.
+- 새 type은 `ck_alert_type` 변경이 필요하다. 마이그레이션은 사람이 검토해 반영하고, #114의 V10 변경안과 합쳐 한 번에 본다.
+- 교착 알림은 `DEADLOCK_SUSPECTED`가 main에 들어오는 #112 병합 뒤에 시험할 수 있다(점유 기능 기본 꺼짐). `LOAD_MISMATCH`를 먼저 한다.
 
 ### 7.4 확인 필요
 
@@ -116,6 +128,6 @@ L2·L3은 "AGV가 빈 배열을 보고함"과 "필드가 없음"을 반드시 �
 4. 픽업 노드가 `nodeStates`에서 빠지는 시점은 승재 확인으로 "적재(DWELL) 중에는 남고 출발 뒤 빠짐"으로 보이나, 판정 조건(L2)에 쓰기 전에 pick action 상태와 함께 시험으로 확인한다. legacy 경로는 pick `actionStates`가 없어 별도 판정이 필요하다.
 5. `LOAD_MISSING`·`LOAD_RESIDUAL`을 L1과 한 경보로 묶을지 따로 둘지(§5-1의 "같은 AGV·같은 원인은 열린 경보 하나"와 맞춰 정한다).
 
-## 8. 범위 밖: 교착
+## 8. 교착
 
-두 AGV 이상이 서로를 기다리는 교착은 이 문서에서 다루지 않는다. 점유(예약) 관리와 교착 의심 탐지는 T3-42(PR #112)에서 구현 중이며, 이 문서의 FATAL·적재 이상 판정과는 별개다. `interface.md`도 교착 사유 값은 "T3-42 교착 규칙이 정해지면 값을 정한다"고 남겨 두었다. 이 문서는 그 값을 정하지 않는다.
+대응은 S10으로 정했다: 자동 해소 없이 설비담당자에게 경보만 보낸다(11/20 사용자 결정). 점유(예약) 관리와 교착 의심 탐지는 T3-42(PR #112)가 맡는다. #112 브랜치는 사유 값 `DEADLOCK_SUSPECTED`를 쓰지만 main에는 아직 없다. 이 값은 #112 병합 전까지 **제안**이며, `interface.md`의 "T3-42 교착 규칙이 정해지면 값을 정한다"는 문구는 #112 병합 때 함께 정리한다. 알림 구현 방향은 §7.3-1을 따른다.
