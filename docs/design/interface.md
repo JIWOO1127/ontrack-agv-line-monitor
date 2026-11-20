@@ -40,7 +40,7 @@
 
 - 지금은 실제 시간(1배)으로 돌린다. 값은 기준정보 운영 기준 시트의 `시간 배속` 하나만 쓴다. 프로그램에 숫자를 적지 않는다.
 - 나중에 배속을 쓰면 공정·AGV 이동·배터리 시간만 나누고, 통신 끊김 판정·수집 주기·화면 갱신은 나누지 않는다. 배속을 바꾸면 모든 프로그램을 다시 시작한다.
-- 메시지의 `ts`와 FMS의 `eta_s`는 항상 실제 시각·실제 초다.
+- 메시지의 `ts`와 FMS의 `eta_s`·`pickup_eta_s`는 항상 실제 시각·실제 초다.
 
 ## 2. MQTT 토픽
 
@@ -151,7 +151,7 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
 `type`은 `BODY_TRANSFER`(차체 운반), `KIT_SUPPLY`(키트 공급), `CHARGE`(충전). `status`는 기준정보 공통 코드의 운송 작업 상태를 쓴다: `PLANNED`(예정) → `ASSIGNED` → `TO_PICKUP` → `LOADING` → `TO_DROPOFF` → `UNLOADING` → `COMPLETED`. 막히면 `BLOCKED`, 실패하면 `FAILED`, 취소하면 `CANCELLED`.
 
 ```json
-{"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","plan_seq":3,"spec":"CARGO","leg":1,"from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48,"block_cause":null,"revision":2}
+{"msg_id":"...","ts":"...","task_id":"T-000123","type":"BODY_TRANSFER","status":"ASSIGNED","body_no":"PV5-261116-0003","plan_id":"PLAN-261116-01","plan_seq":3,"spec":"CARGO","leg":1,"from_station":"ST-BF-OUT","to_station":"ST-S2-N","agv_id":"AGV-B01","eta_s":48,"pickup_eta_s":20,"block_cause":null,"revision":2}
 ```
 
 - **`KIT_SUPPLY`(키트 공급, T3-45).** 셀의 키트 재고가 `inventory_policy`의 `reorder_point` 이하가 되면 FMS가 만든다. 정본은 이 절이다(생산 시뮬레이터 쪽 수신 규칙은 `docs/design/kit-supply.md`).
@@ -162,10 +162,25 @@ MES는 이번 범위 밖이다. 권한이 있는 사용자가 Vue에서 투입 �
   - 생산 시뮬레이터는 `status`가 `COMPLETED`인 `KIT_SUPPLY`를 받으면 `to_station`의 구역에 `kit_code`를 `qty`만큼 채우고 `KIT_SUPPLIED` 이벤트를 낸다. 같은 `task_id`의 `COMPLETED`는 한 번만 반영한다.
   - `[확인 필요]` `spec`은 코드상 값이 없어 `null`로 나가지만 테스트가 단정하지 않는다. FMS 재시작 뒤 같은 재고 부족 이벤트가 다시 오면 같은 `task_id`로 `COMPLETED`가 한 번 더 나갈 수 있다(시뮬레이터의 `task_id` 기준 중복 제거에 기댄다).
 - `plan_seq`, `spec`, `leg`(1 = BF → 셀, 2 = 셀 → 검사), `block_cause`, `revision`은 T3-26에서 더한 필드다(FMS가 이미 보내는 값, 필드 추가라 v1 유지).
-- **`revision`은 필수다.** FMS는 task의 상태나 내용(예: `eta_s`)이 바뀌면 revision을 올린다. 발행 사이에 여러 번 바뀌면 수신한 번호가 건너뛸 수 있다("1씩"으로 가정하지 말고 크기만 비교한다). OnTrack은 양의 64비트 정수로 받고, 같은 `task_id`에서 마지막으로 반영한 값보다 큰 경우에만 반영한다(늦게 온 옛 상태로 되돌아가지 않게). 필드가 없으면 거부한다. #55 기준 첫 `PLANNED` 발행의 revision은 2다. #60이 반영되면 FMS의 시작 시각(밀리초)을 기준으로 시작하므로 첫 발행은 시작 시각 + 1이 된다(T3-27).
+- **`revision`은 필수다.** FMS는 task의 상태나 내용(예: `eta_s`, `pickup_eta_s`)이 바뀌면 revision을 올린다. 발행 사이에 여러 번 바뀌면 수신한 번호가 건너뛸 수 있다("1씩"으로 가정하지 말고 크기만 비교한다). OnTrack은 양의 64비트 정수로 받고, 같은 `task_id`에서 마지막으로 반영한 값보다 큰 경우에만 반영한다(늦게 온 옛 상태로 되돌아가지 않게). 필드가 없으면 거부한다. #55 기준 첫 `PLANNED` 발행의 revision은 2다. #60이 반영되면 FMS의 시작 시각(밀리초)을 기준으로 시작하므로 첫 발행은 시작 시각 + 1이 된다(T3-27).
 - OnTrack은 task가 어느 상태로 처음 와도 새 task로 만든다. `PLANNED`가 먼저 온다고 가정하지 않는다(T3-26 decision D-066).
 - 첫 상태의 정본은 `PLANNED`(예정, 11/15 결정)다. FMS는 `REQUESTED`를 보내지 않는다. 공통 코드 시트에 `REQUESTED`(요청됨)도 남아 있어서 OnTrack은 옛 값으로 받아 주지만, 새로 쓰지 않는다(시트 정리는 기준정보 담당과 확인 필요).
-- `eta_s`는 계산할 수 없으면(예: 막힘) `null`이다. OnTrack의 정지 권고 여유 계산은 지금 `fms/task`의 `eta_s`를 쓰지 않고 쉬는 AGV 위치와 구간 거리표로 계산하므로 `null`이 와도 영향이 없다. 나중에 `eta_s`를 쓰게 바꾸면 `null`은 "모름"으로 보고 그 AGV를 후보에서 뺀다(11/18 서지우 답변).
+- **`eta_s`(정수 초)는 task 전체가 끝날 때(최종 배송 완료)까지 남은 시간이다.** BF 슬롯이 비는 시간이 아니다. 실제 동작(2026-11-20 main `FmsMqttHandler.currentEta`·`publishChanges`를 읽어 확인):
+  - 경로 거리 ÷ 속도로 계산한다. 적재·하역 시간은 들어 있지 않다.
+  - **계산할 수 없는 상태(`BLOCKED` 등)에서는 `null`이 아니라 마지막으로 낸 값을 그대로 다시 낸다.**
+  - 종료(`COMPLETED`·`FAILED`·`CANCELLED`)면 `0`이다. 배정된 적이 없어 계산한 적이 없으면 `null`이다.
+  - OnTrack 정지 권고는 `eta_s`를 쓰지 않는다. BF 쪽은 아래 `pickup_eta_s`를 쓴다.
+- **`pickup_eta_s`(정수 초, T3-86·T3-87, 11/20 합의).** BF 픽업 task가 `TO_DROPOFF`로 바뀌기(차체를 싣고 BF 슬롯이 비기)까지 남은 시간이다. 필드 추가라 v1 유지. 정본은 이 절이다.
+  - **값:** `ASSIGNED`·`TO_PICKUP` = 픽업 지점까지 남은 거리 ÷ 무적재 속도(올림) + 적재 5초. `LOADING` = 5초 − 적재 경과(하한 0). 적재 5초는 임시값이다(기준정보 상·하차 30초와 다르다. AGV 시뮬레이터 `--dwell-sec` 기본 5초에 맞춘 것). 그래서 `TO_PICKUP`에서 `LOADING`으로 넘어갈 때 값이 늘지 않는다.
+  - **`null`:** 위 세 상태가 아닐 때(`PLANNED`, `BLOCKED`, `TO_DROPOFF` 이후, 종료), 담당 AGV가 통신 끊김(`LOST`)이거나 일시정지(`paused`)일 때. `eta_s`와 달리 마지막 값을 유지하지 않는다. 이유 코드는 따로 없고 `status`·`block_cause`로 구분한다.
+  - **0이어도 픽업 완료가 아니다.** BF 슬롯 해제는 `status`가 `TO_DROPOFF`로 바뀐 것으로만 판단한다.
+  - 모든 `type`에 필드가 들어간다. `KIT_SUPPLY`도 정상 배정(`Dispatcher` → `FmsMqttHandler.afterChange`가 `RemainingTime`을 저장)을 거치면 `pickupEta`가 type을 보지 않아 픽업 단계에서 값을 계산하는 경로가 있다. `[확인 필요]` `KIT_SUPPLY`의 `pickup_eta_s`가 실제 MQTT로 나가는지는 검증하지 않았다(`PickupEtaTest`에 `KIT_SUPPLY` 경우가 없다).
+  - **OnTrack이 쓰는 task(후보 조건):** `type = BODY_TRANSFER` + `from_station`이 BF 출구(`ST-BF-OUT`) + 담당 `agv_id`가 있음 + `status`가 `ASSIGNED`·`TO_PICKUP`·`LOADING` 중 하나. 이 조건이 아니면 `pickup_eta_s`를 보지 않는다(`TO_DROPOFF`부터는 슬롯 해제로 보고 대상에서 뺀다).
+  - AGV 위치를 모르면(배정 직후, 셀 고장 이동처럼 마지막 노드가 경로에 없을 때) 배정 시점 값(경로 처음부터 픽업까지 + 5초)을 낸다. `[확인 필요]` 마지막 노드가 경로 밖이면 실제보다 작을 수 있다(승재님 판단 대기).
+  - **`ts`와 다시 보내는 때:** `ts`는 발행 시각이고, 발행할 때마다 `pickup_eta_s`를 그 시각 기준으로 다시 계산한다(옛 값을 다시 싣지 않는다). FMS는 주기적으로 다시 보내지 않는다. 상태가 바뀔 때, 그리고 AGV state를 받아 `eta_s` 또는 `pickup_eta_s`가 마지막 발행보다 5초 이상 바뀌었을 때만 `revision`을 올려 보낸다. 그래서 AGV가 멈춰 있으면 `ts`가 오래된 채로 남는다. 재배정하면 `fms/assignment` 뒤에 새 `agv_id`·새 값으로 `revision`을 올려 보낸다.
+  - **OnTrack이 받는 규칙:** 받은 값을 그대로 쓰고 `ts` 이후 지난 시간을 빼지 않는다. 정지한 AGV를 구분할 수 없어 시간을 빼면 멈춘 AGV의 값이 0초까지 줄어들기 때문이다. **그대로 쓴다고 안전한 것은 아니다.** AGV가 멈추거나 늦어지면 실제 남은 시간은 늘어나는데 받은 값은 그대로라 **낙관적인(실제보다 작은) 값**이 된다. 필드가 없으면 `null`(모름), 음수면 메시지를 거부한다.
+  - **무효 판정은 별도 방어 조건이다:** `ts`가 30초보다 오래됨, `null`, 담당 AGV 통신 끊김·상태 모름, 진행 없음(`AGV_STALLED`, 기본 20초)이면 "확인 필요"로 보고 쓰지 않는다. 이 조건들은 오래 멈춘 값을 걸러 낼 뿐이고, **감지되기 전(최대 30초, 진행 없음은 20초)의 오차까지 막아 주지 않는다.** 그동안은 위의 낙관적인 값이 쓰인다. 30초는 임시값(`BfPickupEtaSource.DEFAULT_STALE_AFTER`)이다. FMS가 paused 전환을 바로 `null`로 보내면(아래 후속 수정 ①) 이 구간이 줄어든다.
+  - `[확인 필요]` FMS 후속 수정 필요(#121 리뷰, 11/20): ① 상태 변화 없이 `paused`만 되거나 풀리면 숫자 ↔ `null` 전환이 바로 발행되지 않는다(위 5초 조건이 두 값이 모두 숫자일 때만 본다). 그동안 OnTrack은 마지막 숫자를 쓰다가 진행 없음(20초)이나 30초 기준에 걸린다. ② `LOADING` 경과를 실제 시계로 재서 일시정지 시간도 적재가 진행된 것으로 센다. ③ `BLOCKED`에서 `LOADING`으로 돌아오면 적재 경과가 처음(5초)부터 다시 시작한다.
 - FMS가 보내는 `fms/task`에는 위 표의 필드 외에 `unit`, `ready`, `vehicle_no`, `source`, `destination`, `priority`, `planned_start`도 들어 있다. 필드 추가라 v1은 유지하고, OnTrack은 읽지 않는다(`[확인 필요]` 표에 정식으로 올릴지).
 - **`block_cause` 값 (T3-42 제안).** `status`가 `BLOCKED`일 때만 채운다(아니면 `null`). OnTrack은 값을 해석하지 않고 그대로 보여 준다. 값은 대문자 + 밑줄이다.
 
@@ -337,7 +352,7 @@ T_clear = max(ETA_agv→BF, ETA_cell_ready)
 ```
 
 - `t_next`: 다음 차가 M5를 나올 때까지 남은 시간.
-- `ETA_agv→BF`: 가장 빨리 BF에 올 수 있는 차체 AGV의 남은 작업 시간 + 구간 거리표 이동 시간. FMS task의 `eta_s`와 AGV 위치로 계산한다.
+- `ETA_agv→BF`: BF 슬롯이 비기까지의 시간. **BF 픽업을 맡은 AGV가 있으면 그 task의 `pickup_eta_s`**(§3.7, 여럿이면 가장 작은 값)를 쓴다. 유효한 담당 AGV가 없으면(없음, 값이 `null`, 30초 넘게 오래됨, 통신 끊김, 진행 없음, 상태 모름) 가장 가까운 쉬는 차체 AGV의 빈 차 이동 시간(구간 거리표)을 쓰고 원인에 "확인 필요"를 적는다(T3-87). `eta_s`(최종 배송 완료)는 쓰지 않는다.
 - `ETA_cell_ready`: BF 맨 앞 차의 목적 셀(S4 대체 포함)이 차를 받을 수 있게 되는 예상 시간. AGV가 와도 내려놓을 셀이 없으면 BF는 비지 않기 때문이다. 셀이 고장이거나 키트가 0이면 무한대로 보고 바로 권고한다.
 - **단계:** 여유 < 124초(1택트) → WARNING(주의 표시). 여유 < 0 → CRITICAL(정지 권고, 확인 필요).
 - **해제:** 여유 ≥ 154초(1택트 + 30초)인 상태가 10초 이어지면 해제. 경계값 근처에서 경보가 깜빡이지 않게 하기 위해서다.
