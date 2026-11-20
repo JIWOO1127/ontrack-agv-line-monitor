@@ -336,6 +336,21 @@ class AlertServiceTest {
     }
 
     @Test
+    void 쉬는_AGV가_없어도_BF_픽업_담당_AGV가_오고_있으면_그_ETA로_여유를_계산한다() {
+        bfFullNoAgv(); // AGV-B01은 작업 중 → 쉬는 AGV 없음
+        store.putTask(new FmsTask("T-000200", "BODY_TRANSFER", "TO_PICKUP", "PV5-261116-0009", "PLAN-261116-01", 9,
+                "CARGO", 1, "ST-BF-OUT", "ST-S2-N", null, null, "AGV-B01", 120, null, 2, clock.instant(),
+                clock.instant(), 40)); // T3-87: BF 슬롯 해제까지 40초
+
+        service.evaluate();
+
+        AlertResponse opened = (AlertResponse) published.getLast();
+        assertThat(opened.marginState()).isEqualTo("NUMBER"); // ∞(CANNOT_CLEAR)가 아니다
+        assertThat(opened.marginS()).isEqualTo(12); // t_full 52(M5 남은 시간) − t_clear 40
+        assertThat(opened.level()).isEqualTo("WARNING");
+    }
+
+    @Test
     void 비울_수_없는_권고는_margin_state가_CANNOT_CLEAR() {
         bfFullNoAgv();
 

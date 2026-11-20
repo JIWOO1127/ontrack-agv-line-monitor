@@ -38,7 +38,7 @@ class TaskTracker {
         }
         FmsTask task = new FmsTask(m.taskId(), m.type(), m.status(), m.bodyNo(), m.planId(), m.planSeq(),
                 m.spec(), m.leg(), m.fromStation(), m.toStation(), m.kitCode(), m.qty(), m.agvId(), m.etaS(),
-                m.blockCause(), m.revision(), ts, receivedAt);
+                m.blockCause(), m.revision(), ts, receivedAt, m.pickupEtaS());
         store.putTask(task);
         return Optional.of(task);
     }

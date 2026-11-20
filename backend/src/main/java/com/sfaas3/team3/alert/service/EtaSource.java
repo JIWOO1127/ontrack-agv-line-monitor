@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * ETA_agv→BF: 차체 AGV가 BF 출구에 와서 맨 앞 차를 실을 수 있게 되는 시간 (계약 §4 T_clear의 한쪽).
- * 지금 구현은 "쉬는 차체 AGV 위치 + 구간 거리표"(AgvPositionEtaSource). FMS의 fms/task가 들어오면
- * task의 eta_s를 쓰는 구현으로 바꾼다 (decision D-056).
+ * BF 픽업 담당 AGV의 fms/task pickup_eta_s(BfPickupEtaSource, T3-87)가 먼저, 없거나 무효면
+ * "쉬는 차체 AGV 위치 + 구간 거리표"(AgvPositionEtaSource, decision D-056). eta_s(최종 배송 완료)는 쓰지 않는다.
  */
 public interface EtaSource {
 

@@ -27,5 +27,6 @@ public record FmsTaskMessage(
         String agvId,
         Integer etaS,
         String blockCause,
-        Long revision) implements IncomingMessage { // FMS가 시작 시각(밀리초)에서 시작해 13자리가 된다(#60). int로는 못 담는다
+        Long revision, // FMS가 시작 시각(밀리초)에서 시작해 13자리가 된다(#60). int로는 못 담는다
+        Integer pickupEtaS) implements IncomingMessage { // BF 슬롯 해제(TO_DROPOFF)까지 남은 초. 없거나 null이면 모름 (T3-87)
 }

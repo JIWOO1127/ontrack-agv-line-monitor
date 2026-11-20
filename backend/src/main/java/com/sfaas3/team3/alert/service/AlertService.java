@@ -88,12 +88,14 @@ public class AlertService {
         this.stallJudge = j.stallJudge();
     }
 
-    /** 기준값·기준정보로 만드는 계산 클래스. ETA는 오늘 버전(AGV 위치 + 거리표, D-056), 검사 라인 다음 차 예상은 아직 없음(D-060) */
+    /** 기준값·기준정보로 만드는 계산 클래스. ETA는 BF 픽업 담당 AGV의 pickup_eta_s, 없으면 AGV 위치 + 거리표(D-056, T3-87), 검사 라인 다음 차 예상은 아직 없음(D-060) */
     private record Judges(BasicAlertRules rules, LineStopMarginCalculator calculator, LineStopRiskJudge lineStopJudge,
                           InspectionIdleJudge inspectionJudge, AgvStallJudge stallJudge) {
 
         static Judges of(AlertBook book, CurrentStateStore store, AlertSettings settings, AlertMasterData master) {
-            EtaSource eta = new AgvPositionEtaSource(store, master, settings, book);
+            // BF 픽업 담당 AGV의 pickup_eta_s가 먼저, 없거나 무효면 쉬는 AGV 위치 + 거리표 (T3-87)
+            EtaSource eta = new BfPickupEtaSource(store, master, book,
+                    new AgvPositionEtaSource(store, master, settings, book), BfPickupEtaSource.DEFAULT_STALE_AFTER);
             String inverter = master.inverterEquipIds().stream().sorted().findFirst().orElse(null);
             return new Judges(new BasicAlertRules(book, master.inverterEquipIds()),
                     new LineStopMarginCalculator(store, master, settings, eta),

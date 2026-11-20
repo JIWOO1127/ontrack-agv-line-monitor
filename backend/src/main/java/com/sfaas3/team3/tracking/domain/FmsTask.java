@@ -10,6 +10,8 @@ import java.util.Set;
  * @param revision   FMS가 바꿀 때마다 올리는 번호. 작거나 같은 것이 오면 반영하지 않는다
  * @param ts         마지막으로 반영한 fms/task의 시각(FMS 시계)
  * @param receivedAt 그 메시지를 받은 서버 시각. 끝난 task 보관 시간을 이것으로 잰다
+ * @param pickupEtaS BF 픽업 task가 TO_DROPOFF(슬롯 해제)로 바뀌기까지 남은 초. null이면 모름 (T3-87).
+ *                   0이어도 픽업 완료가 아니다. 메모리에만 두고 DB에는 저장하지 않는다(재시작 뒤 null)
  */
 public record FmsTask(
         String taskId,
@@ -29,7 +31,16 @@ public record FmsTask(
         String blockCause,
         long revision,
         Instant ts,
-        Instant receivedAt) {
+        Instant receivedAt,
+        Integer pickupEtaS) {
+
+    /** pickup_eta_s 추가 전 호출부(DB 복원 등)와의 호환 생성자. pickupEtaS는 모름(null). */
+    public FmsTask(String taskId, String type, String status, String bodyNo, String planId, Integer planSeq,
+                   String spec, Integer leg, String fromStation, String toStation, String kitCode, Integer qty,
+                   String agvId, Integer etaS, String blockCause, long revision, Instant ts, Instant receivedAt) {
+        this(taskId, type, status, bodyNo, planId, planSeq, spec, leg, fromStation, toStation, kitCode, qty,
+                agvId, etaS, blockCause, revision, ts, receivedAt, null);
+    }
 
     /** KIT_SUPPLY 필드 추가 전 호출부와의 호환 생성자. */
     public FmsTask(String taskId, String type, String status, String bodyNo, String planId, Integer planSeq,

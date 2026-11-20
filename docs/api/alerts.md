@@ -49,7 +49,7 @@
 | `target` / `target_kind` | 대상 ID와 종류: `ZONE`(zone_id), `EQUIPMENT`(equip_id), `AGV`(agv_id) |
 | `margin_s` | 정지 권고만. 여유(초, 정수로 내림) = `t_full_s − t_clear_s`. **`null`이면 무한대로 계산됐다.** 위험한 무한대인지 안전한 무한대인지는 `margin_state`로 본다. 기본 경보는 항상 `null` |
 | `margin_state` | 정지 권고만. 기본 경보는 `null`. `NUMBER`: `margin_s`에 값이 있다. `CANNOT_CLEAR`: `t_clear_s`가 무한대(쉬는 차체 AGV 없음, 목적 셀 고장 등). BF를 비울 수 없어 **위험**, `margin_s`는 `null`. `NO_RISK`: `t_full_s`가 무한대(메인 라인에 차가 없음). BF가 찰 일이 없어 **안전**, `margin_s`는 `null`. 둘 다 무한대면 `NO_RISK`. 화면은 `margin_s`가 `null`일 때 이 값으로 문구를 고른다 |
-| `calc` | 정지 권고만. 계산에 쓴 값(초). 무한대인 값은 `null`. 기본 경보는 `null` |
+| `calc` | 정지 권고만. 계산에 쓴 값(초). 무한대인 값은 `null`. 기본 경보는 `null`. `t_full_s` = 빈 칸 수 × 택트 + `t_next_s`로, BF가 물리적으로 차는 시점이 아니라 **다음 차체를 받지 못하는(입고 차단) 시점**이다(예: BF 1/2, 다음 유입 52초, 택트 124초 → BF가 차는 것은 52초 뒤, 입고 차단은 176초 뒤이고 `t_full_s`는 176). 화면에 "BF 만차 예상"으로 쓰지 않는다(T3-87). `eta_agv_s` = BF 픽업 담당 AGV의 슬롯 해제 ETA(`fms/task`의 `pickup_eta_s`), 유효한 담당 AGV가 없으면 가장 가까운 쉬는 차체 AGV의 이동 시간(아래 `BODY_AGV_SHORTAGE`) |
 | `causes` | 원인 후보 `{code, message}`. 비어 있을 수 있다 |
 | `actions` | 조치 제안 `{code, message}`. 기본 경보는 보통 `[]` |
 | `opened_at` / `updated_at` | 처음 열린 시각 / 마지막으로 바뀐 시각(단계·원인·여유·여유 상태가 바뀔 때) |
@@ -75,7 +75,7 @@
 | --- | --- |
 | `CELL_FAULT` | BF 맨 앞 차의 목적 셀(기본·넘침)이 고장 또는 통신 끊김 |
 | `CELL_FULL` | 목적 셀에 차가 있어 받을 수 없음(남은 작업 시간) |
-| `BODY_AGV_SHORTAGE` | 쉬는 차체 AGV가 없거나 멂(작업 중·진행 없음·충전 필요·통신 끊김 포함). 진행 없음 AGV가 있으면 끝에 ` · 진행 없음: AGV-B04(D_Q1, 18:00:00부터)` |
+| `BODY_AGV_SHORTAGE` | 쉬는 차체 AGV가 없거나 멂(작업 중·진행 없음·충전 필요·통신 끊김 포함). 진행 없음 AGV가 있으면 끝에 ` · 진행 없음: AGV-B04(D_Q1, 18:00:00부터)`. **BF 픽업 담당 AGV가 있으면(T3-87)** 그 AGV가 먼저: 유효하면 `BF 픽업 담당 AGV-B01 40초`(받은 `pickup_eta_s` 그대로, 경과 시간을 빼지 않음). 무효(값 없음·30초 넘은 값·통신 끊김·AGV 상태 모름·진행 없음)면 쉬는 AGV 계산으로 대체하고 앞에 `BF 픽업 담당 AGV-B01 ETA 확인 필요(통신 끊김) · `를 붙인다. 30초는 11/20 임시값 |
 | `KIT_SHORTAGE` | 셀 키트 결품. **키트 데이터가 없어 지금은 나오지 않는다** |
 
 | `actions[].code` | 뜻 |

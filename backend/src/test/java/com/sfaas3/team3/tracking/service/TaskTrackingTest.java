@@ -269,6 +269,44 @@ class TaskTrackingTest {
         assertThat(service.task(TASK).orElseThrow().agvId()).isNull();
     }
 
+    // ---- BF 슬롯 해제 ETA pickup_eta_s (T3-87, 11/20 예림님 합의) ----
+
+    @Test
+    void pickup_eta_s가_오면_현재_task에_저장한다() {
+        assertThat(send(msg.fmsTask(TASK, "TO_PICKUP", 3).with("pickup_eta_s", 12))).isEqualTo(Status.ACCEPTED);
+        assertThat(service.task(TASK).orElseThrow().pickupEtaS()).isEqualTo(12);
+    }
+
+    @Test
+    void pickup_eta_s가_없는_예전_메시지와_null은_모름으로_받는다() {
+        assertThat(send(msg.fmsTask(TASK, "TO_PICKUP", 3))).isEqualTo(Status.ACCEPTED);
+        assertThat(service.task(TASK).orElseThrow().pickupEtaS()).isNull();
+
+        assertThat(send(msg.fmsTask(TASK, "LOADING", 4).with("pickup_eta_s", null))).isEqualTo(Status.ACCEPTED);
+        assertThat(service.task(TASK).orElseThrow().pickupEtaS()).isNull();
+    }
+
+    @Test
+    void 새_revision에서_pickup_eta_s가_null로_오면_이전_값을_남기지_않는다() {
+        send(msg.fmsTask(TASK, "LOADING", 3).with("pickup_eta_s", 5));
+        send(msg.fmsTask(TASK, "TO_DROPOFF", 4).with("pickup_eta_s", null));
+        assertThat(service.task(TASK).orElseThrow().pickupEtaS()).isNull();
+    }
+
+    @Test
+    void 같은_revision으로_pickup_eta_s가_달라져_와도_반영하지_않는다() {
+        send(msg.fmsTask(TASK, "TO_PICKUP", 3).with("pickup_eta_s", 30));
+        send(msg.fmsTask(TASK, "TO_PICKUP", 3).with("pickup_eta_s", 10));
+        assertThat(service.task(TASK).orElseThrow().pickupEtaS()).isEqualTo(30);
+    }
+
+    @Test
+    void pickup_eta_s가_음수면_거부하고_0은_받는다() {
+        assertThat(send(msg.fmsTask(TASK, "LOADING", 2).with("pickup_eta_s", -1))).isEqualTo(Status.REJECTED);
+        assertThat(service.rejectedCount(RejectReason.INVALID_VALUE)).isEqualTo(1);
+        assertThat(send(msg.fmsTask(TASK, "LOADING", 3).with("pickup_eta_s", 0))).isEqualTo(Status.ACCEPTED);
+    }
+
     @Test
     void revision이_1보다_작거나_eta_s가_음수면_거부한다() {
         assertThat(send(msg.fmsTask(TASK, "ASSIGNED", 0))).isEqualTo(Status.REJECTED);

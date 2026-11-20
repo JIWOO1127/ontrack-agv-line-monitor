@@ -154,6 +154,7 @@ class MessageValidator {
                 oneOf("status", m.status(), TASK_STATUSES);
                 atLeast("revision", m.revision(), 1);
                 atLeast("eta_s", m.etaS(), 0);
+                atLeast("pickup_eta_s", m.pickupEtaS(), 0);
                 atLeast("plan_seq", m.planSeq(), 1);
                 atLeast("leg", m.leg(), 1);
                 if ("KIT_SUPPLY".equals(m.type())) {
