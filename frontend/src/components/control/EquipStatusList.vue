@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from './displayText'
 // 왼쪽 서랍 "설비" 탭 (목업 FE-EQP-01): 메인 라인 / 셀 / 검사·출고로 나눠 구역별 설비 상태와 지금 있는 차량.
 // 구역 이름을 누르면 구역 카드, 설비를 누르면 설비 카드. 계산은 summary.equipmentGroups.
 // 셀 묶음 맨 위에 셀 키트 재고(KitStockList, 계산은 domain/kitStock.js).
@@ -19,21 +20,21 @@ const emit = defineEmits(['select'])
 const groups = computed(() => equipmentGroups(props.equipments, props.vehicles, props.layout))
 const kits = computed(() => cellKitRows(props.layout, props.kitStocks))
 const unitText = (u) => {
-  if (u.state === 'UNKNOWN' && u.comm === 'LOST') return '통신 끊김'
+  if (u.state === 'UNKNOWN' && u.comm === 'LOST') return uiText('통신 끊김')
   if (u.state === 'UNKNOWN' && u.comm === 'NONE') return '—'
   return label(EQUIP_STATE_LABEL, u.state)
 }
 </script>
 
 <template>
-  <div v-if="!groups.length" class="ov-empty">기준정보에 설비가 없습니다</div>
+  <div v-if="!groups.length" class="ov-empty">{{ uiText('기준정보에 설비가 없습니다') }}</div>
   <template v-for="g in groups" :key="g.key">
     <div class="ov-sec-title">
-      <span>{{ g.label }}</span>
+      <span>{{ uiText(g.label) }}</span>
     </div>
     <template v-if="g.key === 'CELL' && kits.length">
       <div class="ov-sec-title kit-title">
-        <span>셀 키트 재고</span>
+        <span>{{ uiText('셀 키트 재고') }}</span>
       </div>
       <KitStockList :rows="kits" @select="(k, id) => emit('select', k, id)" />
     </template>
@@ -47,7 +48,7 @@ const unitText = (u) => {
     >
       <span class="mono">{{ d.id }}</span>
       <span class="ov-muted uname">{{ d.name }}</span>
-      <span class="mono ov-faint rx" title="마지막 수신">{{
+      <span class="mono ov-faint rx" :title="uiText('마지막 수신')">{{
         d.updatedAt != null && d.comm !== 'NONE' ? hms(d.updatedAt) : ''
       }}</span>
       <b :class="stateClass(d.state)">{{ unitText(d) }}</b>
@@ -57,7 +58,7 @@ const unitText = (u) => {
         <b class="mono">{{ z.zoneId }}</b>
         <span class="ov-muted name">{{ z.name }}</span>
         <span class="cars mono" :class="{ 'ov-faint': !z.vehicles.length }">{{
-          z.vehicles.length ? z.vehicles.map((n) => n.slice(-4)).join(' · ') : '차량 없음'
+          z.vehicles.length ? z.vehicles.map((n) => n.slice(-4)).join(' · ') : uiText('차량 없음')
         }}</span>
       </button>
       <button

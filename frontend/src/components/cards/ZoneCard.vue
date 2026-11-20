@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from '../control/displayText'
 // 구역 카드: 메인 라인·BF 구역 상태와 버퍼 점유, 그 구역 설비 목록(누르면 설비 카드), 셀이면 키트 재고
 import { computed } from 'vue'
 import { EQUIP_STATE_LABEL, ZONE_STATE_LABEL, hms, label, stateClass } from '../control/format'
@@ -21,21 +22,21 @@ const full = computed(() => {
 </script>
 
 <template>
-  <aside class="ov-card ov-panel" :aria-label="`구역 ${zoneId} 상세`">
+  <aside class="ov-card ov-panel" :aria-label="`${uiText('구역')} ${zoneId} ${uiText('상세')}`">
     <div class="ov-card-head">
       <span class="mono ov-card-id">{{ zoneId }}</span>
       <button
         type="button"
         class="ov-btn icon ov-close"
-        aria-label="닫기"
-        title="닫기 (Esc)"
+        :aria-label="uiText('닫기')"
+        :title="uiText('닫기 (Esc)')"
         @click="emit('close')"
       >
         <OvIcon name="close" :size="14" />
       </button>
     </div>
     <dl class="ov-props">
-      <dt>구역 상태</dt>
+      <dt>{{ uiText('구역 상태') }}</dt>
       <dd>
         <template v-if="zone">
           <b :class="stateClass(zone.state)">{{ label(ZONE_STATE_LABEL, zone.state) }}</b>
@@ -43,24 +44,24 @@ const full = computed(() => {
             · <span class="mono">{{ hms(zone.updatedAt) }}</span></span
           >
         </template>
-        <span v-else class="ov-muted">라인 상태 신호 없음</span>
+        <span v-else class="ov-muted">{{ uiText('라인 상태 신호 없음') }}</span>
       </dd>
       <template v-if="zone?.bufferCapacity != null">
-        <dt>버퍼</dt>
+        <dt>{{ uiText('버퍼') }}</dt>
         <dd>
           <span class="mono" :class="{ 'is-warning': full }"
             >{{ zone.bufferUsed ?? '—' }}/{{ zone.bufferCapacity }}</span
-          >칸
-          <span v-if="full" class="is-warning"> · 만차 (M5 막힘 위험)</span>
+          >{{ uiText('칸') }}
+          <span v-if="full" class="is-warning"> {{ uiText('· 만차 (M5 막힘 위험)') }}</span>
         </dd>
       </template>
     </dl>
     <div class="ov-sec-title">
       <span
-        >설비 <span class="mono">{{ equipments.length }}</span></span
+        >{{ uiText('설비') }} <span class="mono">{{ equipments.length }}</span></span
       >
     </div>
-    <div v-if="!equipments.length" class="ov-empty">이 구역 설비 정보 없음</div>
+    <div v-if="!equipments.length" class="ov-empty">{{ uiText('이 구역 설비 정보 없음') }}</div>
     <button
       v-for="e in equipments"
       :key="e.equipId"
@@ -72,7 +73,9 @@ const full = computed(() => {
       <b :class="stateClass(e.state)">{{ label(EQUIP_STATE_LABEL, e.state) }}</b>
     </button>
     <template v-if="kits.length">
-      <div class="ov-sec-title"><span>키트 재고</span></div>
+      <div class="ov-sec-title">
+        <span>{{ uiText('키트 재고') }}</span>
+      </div>
       <KitStockList :rows="kits" compact />
     </template>
     <div class="ov-card-foot">
@@ -82,7 +85,7 @@ const full = computed(() => {
         data-test="act-focus"
         @click="emit('camera', 'focus')"
       >
-        <OvIcon name="focus" :size="13" /> 3D에서 보기
+        <OvIcon name="focus" :size="13" /> {{ uiText('3D에서 보기') }}
       </button>
     </div>
   </aside>

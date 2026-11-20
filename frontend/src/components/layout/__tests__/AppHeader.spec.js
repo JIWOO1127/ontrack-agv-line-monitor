@@ -71,6 +71,30 @@ describe('AppHeader', () => {
     expect(wrapper.find('[data-test="nav-admin"]').text()).toBe('관리')
   })
 
+  it('관제 언어를 선택하면 메뉴가 번역되고 선택을 저장한다', async () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { setItem })
+    const { wrapper } = await setup()
+    expect(wrapper.get('[data-test="control-settings"]').text()).toContain('설정')
+    const locale = wrapper.get('[data-test="control-language"]')
+    expect(locale.findAll('option').map((item) => item.element.value)).toEqual([
+      'ko',
+      'en',
+      'ja',
+      'zh-CN',
+      'vi',
+    ])
+    try {
+      await locale.setValue('en')
+      expect(wrapper.get('[data-test="nav-history"]').text()).toBe('History')
+      expect(setItem).toHaveBeenCalledWith('ontrack.control.language', 'en')
+    } finally {
+      await locale.setValue('ko')
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('공장 이름·역할 배지·시각(HH:MM:SS)', async () => {
     const { wrapper } = await setup()
     expect(wrapper.get('[data-test="site"]').text()).toContain('PV5')

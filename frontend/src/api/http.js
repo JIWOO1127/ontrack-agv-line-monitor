@@ -193,12 +193,13 @@ async function send(m, url, opts, retryCsrf) {
  */
 export async function requestBlob(
   url,
-  { fallbackName = 'download', skipAuthRedirect = false } = {},
+  { fallbackName = 'download', skipAuthRedirect = false, signal } = {},
 ) {
   let res
   try {
-    res = await fetch(url, { method: 'GET', credentials: 'same-origin' })
-  } catch {
+    res = await fetch(url, { method: 'GET', credentials: 'same-origin', signal })
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e
     throw new ApiError({ status: 0, code: 'NETWORK_ERROR', message: '서버에 연결할 수 없습니다.' })
   }
   if (!res.ok) {

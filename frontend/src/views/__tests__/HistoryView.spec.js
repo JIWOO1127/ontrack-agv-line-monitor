@@ -39,6 +39,7 @@ vi.mock('@/components/plans/planTemplate', async (orig) => ({
 }))
 
 import HistoryView from '../HistoryView.vue'
+import { useControlLocale } from '@/domain/controlLocale'
 
 const T = Date.parse('2026-11-16T10:00:00+09:00')
 const alert = (o) => ({
@@ -116,6 +117,27 @@ beforeEach(() => {
 })
 
 describe('HistoryView', () => {
+  it('일본어와 중국어 선택은 이력 탭과 화면 문구에 즉시 반영된다', async () => {
+    const locale = useControlLocale()
+    try {
+      locale.language.value = 'ja'
+      const japanese = await mountAt('/history?tab=vehicles')
+      expect(japanese.w.get('h1').text()).toBe('履歴')
+      expect(japanese.w.get('[data-test="tab-vehicles"]').text()).toBe('車両')
+      expect(japanese.w.get('section.pv-card').attributes('aria-label')).toBe('車両履歴')
+      japanese.w.unmount()
+
+      locale.language.value = 'zh-CN'
+      const chinese = await mountAt('/history?tab=tasks')
+      expect(chinese.w.get('h1').text()).toBe('历史')
+      expect(chinese.w.get('[data-test="tab-tasks"]').text()).toBe('运输任务')
+      expect(chinese.w.get('section.pv-card').attributes('aria-label')).toBe('运输任务历史')
+      chinese.w.unmount()
+    } finally {
+      locale.language.value = 'ko'
+    }
+  })
+
   it('처음은 경보 탭: 최신순, 해제된 것은 해소 시간, 열린 것은 진행 중', async () => {
     const { w } = await mountAt()
     const rows = w.findAll('[data-test="alert-row"]')
@@ -133,6 +155,38 @@ describe('HistoryView', () => {
     expect(w.find('[data-test="alert-detail"]').text()).toContain('M1-EQ1 고장')
     await w.findAll('[data-test="alert-row"]')[1].trigger('click')
     expect(w.find('[data-test="alert-detail"]').exists()).toBe(false)
+  })
+
+  it('경보 상세의 원인과 조치를 고른 언어로 보이고 식별자는 그대로 둔다', async () => {
+    hist.fetchAlertHistory.mockResolvedValue([
+      alert({
+        id: 'c',
+        kind: 'COMM_LOST',
+        level: 'WARNING',
+        target: 'AGV-B01',
+        targetKind: 'AGV',
+        causes: [
+          'AGV-B01 신호 없음 · 서버 마지막 수신 18:00:01',
+          '끊기기 직전 위치: 노드 N-BF-OUT',
+        ],
+        causeNoteCodes: ['COMM_LOST', 'AGV_LAST_NODE'],
+        suggestions: ['현장 확인 필요: AGV-B01을(를) 노드 N-BF-OUT 부근에서 확인'],
+        actionNoteCodes: ['FIELD_CHECK'],
+      }),
+    ])
+    const locale = useControlLocale()
+    try {
+      locale.language.value = 'vi'
+      const { w } = await mountAt()
+      await w.get('[data-test="alert-row"]').trigger('click')
+      const detail = w.get('[data-test="alert-detail"]').text()
+      expect(detail).toContain('Không có tín hiệu từ AGV-B01 · Máy chủ nhận lần cuối 18:00:01')
+      expect(detail).toContain('Vị trí trước khi mất kết nối: nút N-BF-OUT')
+      expect(detail).toContain('Cần kiểm tra tại hiện trường: kiểm tra AGV-B01 gần nút N-BF-OUT')
+      expect(detail).not.toMatch(/[가-힣]/)
+    } finally {
+      locale.language.value = 'ko'
+    }
   })
 
   it('경보 상태 거르기, 조회 실패는 안내', async () => {

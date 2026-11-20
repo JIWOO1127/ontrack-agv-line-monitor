@@ -6,6 +6,7 @@
 // 행 번호 = 엑셀 줄 번호(머리줄 1, 첫 행 2) = 검증 결과의 '행'. 검증에서 틀린 칸은 빨강, 고친 시각은 밑줄.
 import { computed, nextTick, ref, watch } from 'vue'
 import { PLAN_COLUMNS } from './planTemplate'
+import { useControlLocale } from '@/domain/controlLocale'
 import {
   COLUMN_LABELS,
   PRIORITY_OPTIONS,
@@ -26,6 +27,19 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['upload'])
+const { t } = useControlLocale()
+const columnLabel = (column) => {
+  const translated = {
+    plan_id: ['계획 ID', 'Plan ID', '計画ID', '计划ID'],
+    seq: ['순번', 'Sequence', '順番', '序号'],
+    spec: ['사양', 'Specification', '仕様', '规格'],
+    qty: ['수량', 'Quantity', '数量', '数量'],
+    priority: ['우선순위', 'Priority', '優先度', '优先级'],
+    planned_start: ['계획 시작', 'Planned start', '開始予定', '计划开始'],
+    note: ['비고', 'Note', '備考', '备注'],
+  }
+  return translated[column] ? t(...translated[column]) : COLUMN_LABELS[column]
+}
 
 const rows = ref(Array.from({ length: START_ROWS }, blankRow))
 const fixes = ref(new Map()) // `${index}|${col}` → {from, to}
@@ -62,7 +76,15 @@ const badRow = (i) => PLAN_COLUMNS.some((c) => badCell(i, c))
 function cellTitle(i, c) {
   if (badCell(i, c)) return errorAt.value.get(`${i}|${c}`)
   const f = fixes.value.get(`${i}|${c}`)
-  return f ? `엑셀 값 ${f.from} → ${f.to}` : undefined
+  return f
+    ? t(
+        `엑셀 값 ${f.from} → ${f.to}`,
+        `Excel value ${f.from} → ${f.to}`,
+        `Excel値 ${f.from} → ${f.to}`,
+        `Excel值 ${f.from} → ${f.to}`,
+        `Giá trị Excel ${f.from} → ${f.to}`,
+      )
+    : undefined
 }
 
 function say(list, bad = false) {
@@ -101,12 +123,37 @@ function replaceAll(parsed) {
   setFixes(parsed.fixes)
   stale.value = new Set(PLAN_COLUMNS.flatMap((c) => list.map((_, i) => `${i}|${c}`)))
   say([
-    `${parsed.rows.length}행을 붙여 넣었습니다.`,
+    t(
+      `${parsed.rows.length}행을 붙여 넣었습니다.`,
+      `Pasted ${parsed.rows.length} rows.`,
+      `${parsed.rows.length}行を貼り付けました。`,
+      `已粘贴${parsed.rows.length}行。`,
+      `Đã dán ${parsed.rows.length} hàng.`,
+    ),
     !parsed.hasHeader &&
-      `머리줄(열 이름)이 없어 양식 순서(${PLAN_COLUMNS.join(', ')})로 읽었습니다.`,
-    parsed.dropped.length && `양식에 없는 열은 뺐습니다: ${parsed.dropped.join(', ')}`,
+      t(
+        `머리줄(열 이름)이 없어 양식 순서(${PLAN_COLUMNS.join(', ')})로 읽었습니다.`,
+        `No header row was found. Read in template order (${PLAN_COLUMNS.join(', ')}).`,
+        `ヘッダー行がないためテンプレート順（${PLAN_COLUMNS.join(', ')}）で読み込みました。`,
+        `未找到表头，已按模板顺序（${PLAN_COLUMNS.join(', ')}）读取。`,
+        `Không có hàng tiêu đề. Đã đọc theo thứ tự mẫu (${PLAN_COLUMNS.join(', ')}).`,
+      ),
+    parsed.dropped.length &&
+      t(
+        `양식에 없는 열은 뺐습니다: ${parsed.dropped.join(', ')}`,
+        `Ignored columns outside the template: ${parsed.dropped.join(', ')}`,
+        `テンプレート外の列を除外しました：${parsed.dropped.join(', ')}`,
+        `已忽略模板外的列：${parsed.dropped.join(', ')}`,
+        `Đã bỏ các cột ngoài mẫu: ${parsed.dropped.join(', ')}`,
+      ),
     parsed.fixes.length &&
-      `엑셀 시각 ${parsed.fixes.length}칸을 HH:mm:ss로 바꿨습니다 (밑줄 친 칸).`,
+      t(
+        `엑셀 시각 ${parsed.fixes.length}칸을 HH:mm:ss로 바꿨습니다 (밑줄 친 칸).`,
+        `Converted ${parsed.fixes.length} Excel time cells to HH:mm:ss (underlined cells).`,
+        `Excel時刻${parsed.fixes.length}セルをHH:mm:ssに変換しました（下線セル）。`,
+        `已将${parsed.fixes.length}个Excel时间单元格转换为HH:mm:ss（带下划线）。`,
+        `Đã chuyển ${parsed.fixes.length} ô thời gian Excel sang HH:mm:ss (ô gạch chân).`,
+      ),
   ])
 }
 
@@ -141,8 +188,21 @@ function onCellPaste(e, i, ci) {
   const touched = table.flatMap((_, dr) => cols.map((c) => `${i + dr}|${c}`))
   stale.value = new Set([...stale.value, ...touched])
   say([
-    `${table.length}행 × ${cols.length}열을 붙여 넣었습니다.`,
-    fx.length && `엑셀 시각 ${fx.length}칸을 HH:mm:ss로 바꿨습니다 (밑줄 친 칸).`,
+    t(
+      `${table.length}행 × ${cols.length}열을 붙여 넣었습니다.`,
+      `Pasted ${table.length} rows × ${cols.length} columns.`,
+      `${table.length}行 × ${cols.length}列を貼り付けました。`,
+      `已粘贴${table.length}行 × ${cols.length}列。`,
+      `Đã dán ${table.length} hàng × ${cols.length} cột.`,
+    ),
+    fx.length &&
+      t(
+        `엑셀 시각 ${fx.length}칸을 HH:mm:ss로 바꿨습니다 (밑줄 친 칸).`,
+        `Converted ${fx.length} Excel time cells to HH:mm:ss (underlined cells).`,
+        `Excel時刻${fx.length}セルをHH:mm:ssに変換しました（下線セル）。`,
+        `已将${fx.length}个Excel时间单元格转换为HH:mm:ss（带下划线）。`,
+        `Đã chuyển ${fx.length} ô thời gian Excel sang HH:mm:ss (ô gạch chân).`,
+      ),
   ])
 }
 
@@ -185,7 +245,17 @@ function clearAll() {
 function upload() {
   const list = filled.value.map((r) => ({ ...r }))
   if (!list.length) {
-    say(['적은 행이 없습니다. 칸에 적거나 엑셀 표를 붙여 넣으세요.'], true)
+    say(
+      [
+        t(
+          '적은 행이 없습니다. 칸에 적거나 엑셀 표를 붙여 넣으세요.',
+          'No rows were entered. Enter values or paste an Excel table.',
+          '入力された行がありません。セルに入力するかExcel表を貼り付けてください。',
+          '没有输入任何行。请输入内容或粘贴Excel表格。',
+        ),
+      ],
+      true,
+    )
     return
   }
   // 빈 행을 빼고 위로 당긴다 → 행 번호 = 올리는 CSV 줄 번호
@@ -216,18 +286,36 @@ defineExpose({ loadText, rows })
         :disabled="busy"
         @click="upload"
       >
-        {{ busy ? '검증하는 중…' : '검증하기' }}
+        {{
+          busy
+            ? t('검증하는 중…', 'Validating…', '検証中…', '正在验证…')
+            : t('검증하기', 'Validate', '検証', '验证')
+        }}
       </button>
-      <button type="button" class="pv-btn" data-test="sheet-add" @click="addRow">행 추가</button>
+      <button type="button" class="pv-btn" data-test="sheet-add" @click="addRow">
+        {{ t('행 추가', 'Add row', '行を追加', '添加行') }}
+      </button>
       <button type="button" class="pv-btn" data-test="sheet-clear" @click="clearAll">
-        모두 지우기
+        {{ t('모두 지우기', 'Clear all', 'すべて消去', '全部清除') }}
       </button>
       <span class="stat" data-test="sheet-stat">
-        {{ filled.length }}행 · 수량 합계 <b class="mono">{{ totalQty }}</b>
+        {{ filled.length }}{{ t('행', ' rows', '行', '行') }} ·
+        {{ t('수량 합계', 'Total quantity', '数量合計', '数量合计') }}
+        <b class="mono">{{ totalQty }}</b>
         <template v-if="planIds.length">
           · <span class="mono">{{ planIds.join(', ') }}</span></template
         >
-        <span v-if="planIds.length > 1" class="warn"> · 계획 ID는 한 번에 하나만</span>
+        <span v-if="planIds.length > 1" class="warn">
+          ·
+          {{
+            t(
+              '계획 ID는 한 번에 하나만',
+              'Only one plan ID at a time',
+              '計画IDは一度に1つだけ',
+              '每次只能使用一个计划ID',
+            )
+          }}</span
+        >
       </span>
     </div>
     <ul v-if="notes.length" class="notes" :class="{ bad: noteBad }" data-test="sheet-notes">
@@ -248,11 +336,15 @@ defineExpose({ loadText, rows })
               v-for="c in PLAN_COLUMNS"
               :key="c"
               :class="{ req: required.has(c) }"
-              :title="required.has(c) ? '필수' : '비워도 됨'"
+              :title="
+                required.has(c)
+                  ? t('필수', 'Required', '必須', '必填')
+                  : t('비워도 됨', 'Optional', '任意', '可选')
+              "
             >
               <span class="mono">{{ c }}</span
               ><i v-if="required.has(c)" class="star">*</i>
-              <small>{{ COLUMN_LABELS[c] }}</small>
+              <small>{{ columnLabel(c) }}</small>
             </th>
             <th class="del" />
           </tr>
@@ -276,9 +368,9 @@ defineExpose({ loadText, rows })
                 :data-cell="`${i}-${ci}`"
                 :data-col="c"
                 :list="c === 'priority' ? 'pv-priority-options' : undefined"
-                :placeholder="i === 0 ? COLUMN_LABELS[c] : ''"
+                :placeholder="i === 0 ? columnLabel(c) : ''"
                 :class="{ mono: c !== 'note' && c !== 'priority' }"
-                :aria-label="`${i + 2}행 ${COLUMN_LABELS[c]}`"
+                :aria-label="`${i + 2}${t('행', ' row', '行', '行')} ${columnLabel(c)}`"
                 spellcheck="false"
                 autocomplete="off"
                 @input="setCell(i, c, $event.target.value)"
@@ -291,8 +383,16 @@ defineExpose({ loadText, rows })
               <button
                 type="button"
                 class="x"
-                :aria-label="`${i + 2}행 지우기`"
-                title="행 지우기"
+                :aria-label="
+                  t(
+                    `${i + 2}행 지우기`,
+                    `Delete row ${i + 2}`,
+                    `${i + 2}行を削除`,
+                    `删除第${i + 2}行`,
+                    `Xóa hàng ${i + 2}`,
+                  )
+                "
+                :title="t('행 지우기', 'Delete row', '行を削除', '删除行')"
                 @click="removeRow(i)"
               >
                 ×

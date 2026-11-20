@@ -45,6 +45,7 @@ class ApiRoutesTest {
                 "POST /api/plans",
                 "POST /api/plans/{plan_id}/releases",
                 "POST /api/reports/interpretations", // T3-74 보고서 AI 해석
+                "GET /api/ui-translations/{language}", // T3-70 화면 번역 묶음
                 "GET /api/users",
                 "POST /api/users",
                 "PATCH /api/users/{employeeNo}",

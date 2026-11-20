@@ -1,26 +1,35 @@
 <script setup>
 // 로그인 (사번 8자리 + 비밀번호). docs/api/auth.md
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ApiError } from '@/api/http'
 import { EMPLOYEE_NO_RE, FAKE_LOGIN_HINT } from '@/api/auth'
 import { useSessionStore } from '@/stores/session'
 import { safeRedirect } from '@/router/redirect'
+import { useControlLocale } from '@/domain/controlLocale'
+import DisplayLanguageSettings from '@/components/layout/DisplayLanguageSettings.vue'
 
 const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
+const { t } = useControlLocale()
 
 const isFake = apiMode() !== 'server'
 const employeeNo = ref('')
 const password = ref('')
 const busy = ref(false)
-const error = ref('')
+const failure = shallowRef(null)
+const error = computed(() => (failure.value ? messageOf(failure.value) : ''))
 
 const noError = computed(() =>
   employeeNo.value && !EMPLOYEE_NO_RE.test(employeeNo.value.trim())
-    ? '사번은 8자리 숫자입니다.'
+    ? t(
+        '사번은 8자리 숫자입니다.',
+        'Employee numbers have eight digits.',
+        '社員番号は 8 桁の数字です。',
+        '工号为 8 位数字。',
+      )
     : '',
 )
 const canSubmit = computed(
@@ -29,33 +38,69 @@ const canSubmit = computed(
 
 // 서버 오류 코드 → 화면 문구
 function messageOf(e) {
-  if (!(e instanceof ApiError)) return '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'
+  if (!(e instanceof ApiError))
+    return t(
+      '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+      'Sign-in failed. Try again shortly.',
+      'ログインできませんでした。しばらくしてから再試行してください。',
+      '登录失败，请稍后重试。',
+    )
   switch (e.code) {
     case 'INVALID_CREDENTIALS':
-      return '사번 또는 비밀번호가 맞지 않습니다.'
+      return t(
+        '사번 또는 비밀번호가 맞지 않습니다.',
+        'The employee number or password is incorrect.',
+        '社員番号またはパスワードが正しくありません。',
+        '工号或密码不正确。',
+      )
     case 'ACCOUNT_DEACTIVATED':
-      return '비활성화 된 계정입니다.'
+      return t(
+        '비활성화 된 계정입니다.',
+        'This account is disabled.',
+        'このアカウントは無効です。',
+        '此账号已停用。',
+      )
     case 'ADMIN_ALREADY_LOGGED_IN':
-      return e.message || '이미 다른 브라우저에서 로그인 중입니다.'
+      return t(
+        e.message || '이미 다른 브라우저에서 로그인 중입니다.',
+        'This administrator is already signed in on another browser.',
+        '管理者は別のブラウザーですでにログインしています。',
+        '此管理员已在其他浏览器中登录。',
+      )
     case 'VALIDATION_ERROR':
-      return e.errors[0]?.reason || e.message
+      return t(
+        e.errors[0]?.reason || e.message,
+        'Check the employee number and password.',
+        '社員番号とパスワードを確認してください。',
+        '请检查工号和密码。',
+      )
     case 'NETWORK_ERROR':
-      return '서버에 연결할 수 없습니다.'
+      return t(
+        '서버에 연결할 수 없습니다.',
+        'Could not connect to the server.',
+        'サーバーに接続できません。',
+        '无法连接服务器。',
+      )
     default:
-      return e.message || '로그인하지 못했습니다.'
+      return t(
+        e.message || '로그인하지 못했습니다.',
+        'Sign-in failed.',
+        'ログインできませんでした。',
+        '登录失败。',
+      )
   }
 }
 
 async function onSubmit() {
   if (!canSubmit.value) return
   busy.value = true
-  error.value = ''
+  failure.value = null
   try {
     await session.login(employeeNo.value.trim(), password.value)
     password.value = ''
     await router.replace(safeRedirect(route.query.redirect))
   } catch (e) {
-    error.value = messageOf(e)
+    failure.value = e
   } finally {
     busy.value = false
   }
@@ -65,11 +110,16 @@ async function onSubmit() {
 <template>
   <section class="login">
     <form class="card" novalidate @submit.prevent="onSubmit">
-      <h1 class="brand">OnTrack</h1>
-      <p class="sub">의장공장 관제</p>
+      <div class="login-heading">
+        <h1 class="brand">OnTrack</h1>
+        <DisplayLanguageSettings :translate="false" />
+      </div>
+      <p class="sub">
+        {{ t('의장공장 관제', 'Assembly plant monitoring', '組立工場の監視', '总装工厂监控') }}
+      </p>
 
       <label class="field">
-        <span>사번</span>
+        <span>{{ t('사번', 'Employee number', '社員番号', '工号') }}</span>
         <input
           v-model="employeeNo"
           name="employeeNo"
@@ -77,24 +127,37 @@ async function onSubmit() {
           inputmode="numeric"
           autocomplete="username"
           maxlength="8"
-          placeholder="8자리 숫자"
+          :placeholder="t('8자리 숫자', '8 digits', '8 桁の数字', '8 位数字')"
           :aria-invalid="Boolean(noError)"
         />
         <small v-if="noError" class="hint-err">{{ noError }}</small>
       </label>
 
       <label class="field">
-        <span>비밀번호</span>
+        <span>{{ t('비밀번호', 'Password', 'パスワード', '密码') }}</span>
         <input v-model="password" name="password" type="password" autocomplete="current-password" />
       </label>
 
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <button type="submit" class="submit" :disabled="!canSubmit">
-        {{ busy ? '확인 중…' : '로그인' }}
+        {{
+          busy
+            ? t('확인 중…', 'Checking…', '確認中…', '正在验证…')
+            : t('로그인', 'Sign in', 'ログイン', '登录')
+        }}
       </button>
 
-      <p v-if="isFake" class="fake-hint" data-test="fake-hint">{{ FAKE_LOGIN_HINT }}</p>
+      <p v-if="isFake" class="fake-hint" data-test="fake-hint">
+        {{
+          t(
+            FAKE_LOGIN_HINT,
+            'Demo mode: use any eight-digit employee number. Use admin as the password for administrator access.',
+            'デモモードでは任意の 8 桁の社員番号を使います。管理者として入るにはパスワードに admin を入力してください。',
+            '演示模式可使用任意 8 位工号。以管理员身份登录时请输入密码 admin。',
+          )
+        }}
+      </p>
     </form>
   </section>
 </template>
@@ -123,6 +186,12 @@ async function onSubmit() {
 .brand {
   margin: 0;
   font-size: var(--fs-xl);
+}
+.login-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .sub {
   margin: -10px 0 4px;

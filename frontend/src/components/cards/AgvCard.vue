@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from '../control/displayText'
 // AGV 카드 (B17): 운송물 · 목적지(task 도착 스테이션) · 배터리 · 대기 원인(errors) · 현재 task · 운전 모드 · 통신
 import { computed } from 'vue'
 import {
@@ -36,7 +37,7 @@ const busy = computed(() => agvBusy(props.agv))
 const currentTaskId = computed(() => (busy.value ? props.agv.taskId : null))
 const remainText = computed(() => {
   const n = props.agv.remainingNodes
-  return busy.value && n != null ? `남은 노드 ${n}` : ''
+  return busy.value && n != null ? `${uiText('남은 노드')} ${n}` : ''
 })
 // 도착 예상: FMS는 eta_s를 배정 때 한 번만 계산한다(tracking.md) → 배정 시각 + eta_s 를 시각으로 보인다.
 // 배정 시각이 없으면 남은 시간을 그대로(배정 때 값). 끝난 작업(0·null)은 숨긴다
@@ -57,7 +58,7 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
 </script>
 
 <template>
-  <aside class="ov-card ov-panel" :aria-label="`AGV ${agv.agvId} 상세`">
+  <aside class="ov-card ov-panel" :aria-label="`AGV ${agv.agvId} ${uiText('상세')}`">
     <div class="ov-card-head">
       <i
         class="swatch"
@@ -69,8 +70,8 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
       <button
         type="button"
         class="ov-btn icon ov-close"
-        aria-label="닫기"
-        title="닫기 (Esc)"
+        :aria-label="uiText('닫기')"
+        :title="uiText('닫기 (Esc)')"
         @click="emit('close')"
       >
         <OvIcon name="close" :size="14" />
@@ -78,29 +79,31 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
     </div>
 
     <dl class="ov-props scroll">
-      <dt>상태</dt>
+      <dt>{{ uiText('상태') }}</dt>
       <dd>
-        <span data-test="busy">{{ busy ? '작업 중' : lost || none ? '—' : '대기' }}</span>
+        <span data-test="busy">{{
+          busy ? uiText('작업 중') : lost || none ? '—' : uiText('대기')
+        }}</span>
         <span v-if="remainText" class="ov-muted"> ({{ remainText }})</span>
-        <span class="ov-muted"> · {{ agv.driving ? '주행 중' : '정지' }}</span>
+        <span class="ov-muted"> · {{ agv.driving ? uiText('주행 중') : uiText('정지') }}</span>
       </dd>
 
-      <dt>운전 모드</dt>
+      <dt>{{ uiText('운전 모드') }}</dt>
       <dd data-test="mode" :class="{ 'is-warning': agv.mode === 'MANUAL' }">
-        {{ agv.mode === 'MANUAL' ? '수동 (배차 제외)' : '자동' }}
+        {{ agv.mode === 'MANUAL' ? uiText('수동 (배차 제외)') : uiText('자동') }}
       </dd>
 
-      <dt>대기 원인</dt>
+      <dt>{{ uiText('대기 원인') }}</dt>
       <dd data-test="errors">
         <template v-if="agv.errors?.length">
           <div v-for="(e, i) in agv.errors" :key="i" class="is-warning">
-            <span class="mono">{{ e.code }}</span> {{ e.text }}
+            <span class="mono">{{ e.code }}</span> {{ uiText(e.text) }}
           </div>
         </template>
-        <span v-else class="ov-muted">없음</span>
+        <span v-else class="ov-muted">{{ uiText('없음') }}</span>
       </dd>
 
-      <dt>운송물</dt>
+      <dt>{{ uiText('운송물') }}</dt>
       <dd data-test="loads">
         <template v-if="agv.loads?.length">
           <div v-for="l in agv.loads" :key="l.loadId">
@@ -116,24 +119,26 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
             <span v-else class="mono ov-muted">{{ l.loadId }}</span>
           </div>
         </template>
-        <span v-else class="ov-muted">공차</span>
+        <span v-else class="ov-muted">{{ uiText('공차') }}</span>
       </dd>
 
-      <dt>목적지</dt>
+      <dt>{{ uiText('목적지') }}</dt>
       <dd data-test="dest">
         <template v-if="task?.toStation">
           <span class="mono">{{ task.toStation }}</span>
           <span v-if="eta" class="ov-muted" data-test="eta">
-            · 도착 예상 <span class="mono">{{ eta.text }}</span
-            ><template v-if="eta.kind === 'left'"> 남음(배정 때 계산)</template
-            ><b v-if="eta.late" class="is-warning" data-test="eta-late"> 지남</b></span
+            · {{ uiText('도착 예상') }} <span class="mono">{{ eta.text }}</span
+            ><template v-if="eta.kind === 'left'"> {{ uiText('남음(배정 때 계산)') }}</template
+            ><b v-if="eta.late" class="is-warning" data-test="eta-late">
+              {{ uiText('지남') }}</b
+            ></span
           >
         </template>
-        <span v-else-if="currentTaskId" class="ov-muted">작업 정보 준비 중</span>
+        <span v-else-if="currentTaskId" class="ov-muted">{{ uiText('작업 정보 준비 중') }}</span>
         <span v-else class="ov-muted">—</span>
       </dd>
 
-      <dt>배터리</dt>
+      <dt>{{ uiText('배터리') }}</dt>
       <dd>
         <div v-if="battery != null" class="bat">
           <span class="ov-bar" :class="{ 'is-warning': battery <= batteryLow }"
@@ -146,7 +151,7 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         <span v-else class="ov-muted">—</span>
       </dd>
 
-      <dt>현재 task</dt>
+      <dt>{{ uiText('현재 task') }}</dt>
       <dd data-test="task">
         <template v-if="currentTaskId">
           <span class="mono">{{ currentTaskId }}</span>
@@ -156,31 +161,33 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
               <span class="mono">{{ task.fromStation || '—' }}</span> →
               <span class="mono">{{ task.toStation || '—' }}</span>
               <template v-if="task.bodyNo && !bodyLoad">
-                · 차체 <span class="mono">{{ task.bodyNo }}</span></template
+                · {{ uiText('차체') }} <span class="mono">{{ task.bodyNo }}</span></template
               >
             </div>
             <div v-if="task.blockCause" class="ov-hint is-warning" data-test="task-block">
-              막힘 · {{ task.blockCause }}
+              {{ uiText('막힘') }} · {{ task.blockCause }}
             </div>
             <div v-if="task.assignment?.reason" class="ov-hint" data-test="task-assign">
-              배정 · {{ label(ASSIGN_REASON_LABEL, task.assignment.reason) }}
+              {{ uiText('배정') }} · {{ label(ASSIGN_REASON_LABEL, task.assignment.reason) }}
               <template v-if="task.assignment.prevAgvId">
-                (<span class="mono">{{ task.assignment.prevAgvId }}</span> → 이 AGV)</template
+                (<span class="mono">{{ task.assignment.prevAgvId }}</span> →
+                {{ uiText('이 AGV') }})</template
               ><template v-if="task.assignment.detail"> · {{ task.assignment.detail }}</template>
             </div>
           </template>
           <div v-else class="ov-hint" data-test="task-pending">
-            작업 정보 준비 중 · 서버가 작업 정보를 보내면 출발 → 도착이 표시됩니다
+            {{ uiText('작업 정보 준비 중 · 서버가 작업 정보를 보내면 출발 → 도착이 표시됩니다') }}
           </div>
         </template>
         <span v-else class="ov-muted"
-          >없음<template v-if="agv.taskId">
-            · 마지막 작업 <span class="mono">{{ agv.taskId }}</span></template
+          >{{ uiText('없음')
+          }}<template v-if="agv.taskId">
+            · {{ uiText('마지막 작업') }} <span class="mono">{{ agv.taskId }}</span></template
           ></span
         >
       </dd>
 
-      <dt>위치</dt>
+      <dt>{{ uiText('위치') }}</dt>
       <dd>
         <span class="mono">{{ agv.lastNodeId || '—' }}</span>
         <div class="ov-hint">
@@ -189,14 +196,17 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         </div>
       </dd>
 
-      <dt>통신</dt>
+      <dt>{{ uiText('통신') }}</dt>
       <dd data-test="comm">
         <span v-if="lost" class="is-critical"
-          >통신 끊김 · 마지막 수신 <span class="mono">{{ hms(agv.updatedAt) }}</span></span
+          >{{ uiText('통신 끊김 · 마지막 수신') }}
+          <span class="mono">{{ hms(agv.updatedAt) }}</span></span
         >
-        <span v-else-if="none" class="ov-muted">아직 받은 값 없음 (홈 스테이션에 표시)</span>
+        <span v-else-if="none" class="ov-muted">{{
+          uiText('아직 받은 값 없음 (홈 스테이션에 표시)')
+        }}</span>
         <span v-else
-          >정상
+          >{{ uiText('정상') }}
           <span class="ov-muted"
             >· <span class="mono">{{ hms(agv.updatedAt) }}</span></span
           ></span
@@ -210,7 +220,7 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         data-test="act-follow"
         @click="emit('camera', 'follow')"
       >
-        <OvIcon name="follow" :size="13" /> 따라가기
+        <OvIcon name="follow" :size="13" /> {{ uiText('따라가기') }}
       </button>
       <button
         type="button"
@@ -218,7 +228,7 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
         data-test="act-overview"
         @click="emit('camera', 'overview')"
       >
-        <OvIcon name="overview" :size="13" /> 전체 보기
+        <OvIcon name="overview" :size="13" /> {{ uiText('전체 보기') }}
       </button>
     </div>
   </aside>

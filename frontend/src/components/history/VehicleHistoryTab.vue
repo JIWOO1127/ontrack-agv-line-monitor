@@ -15,8 +15,23 @@ import { usePlantStore } from '@/stores/plant'
 import { SPEC_LABEL, VEHICLE_STATUS_LABEL, hms, label, mdhm } from '@/components/control/format'
 import { filterVehicles, sortVehicles, vehicleReworks } from '@/domain/history'
 import VehicleCard from '@/components/cards/VehicleCard.vue'
+import { useControlLocale } from '@/domain/controlLocale'
 
 const plant = usePlantStore()
+const { t } = useControlLocale()
+const vehicleStatus = (status) =>
+  status === 'DONE'
+    ? t('완료', 'Done', '完了', '完成')
+    : t('진행 중', 'In progress', '進行中', '进行中')
+const specLabel = (spec) => {
+  const labels = {
+    CARGO: ['카고', 'Cargo', 'カーゴ', '货运版'],
+    PASSENGER: ['패신저', 'Passenger', '乗用', '乘用版'],
+    WAV: ['WAV', 'WAV', 'WAV', 'WAV'],
+    CHASSIS: ['샤시캡', 'Chassis cab', 'シャシーキャブ', '底盘驾驶室'],
+  }
+  return labels[spec] ? t(...labels[spec]) : label(SPEC_LABEL, spec)
+}
 
 const list = ref([])
 const loading = ref(false)
@@ -49,7 +64,7 @@ async function load() {
     error.value = ''
     loadedAt.value = Date.now()
   } catch (e) {
-    error.value = `차량 이력을 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+    error.value = `${t('차량 이력을 불러오지 못했습니다', 'Could not load vehicle history', '車両履歴を読み込めませんでした', '无法加载车辆历史')}: ${e?.message || t('알 수 없는 오류', 'Unknown error', '不明なエラー', '未知错误')}`
   } finally {
     loading.value = false
   }
@@ -84,8 +99,14 @@ async function select(bodyNo) {
     if (token !== detailToken) return
     detailError.value =
       e?.status === 404
-        ? `차량 ${bodyNo}을(를) 찾을 수 없습니다. 목록을 새로 고쳐 보세요.`
-        : `차량 상세를 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+        ? t(
+            `차량 ${bodyNo}을(를) 찾을 수 없습니다. 목록을 새로 고쳐 보세요.`,
+            `Vehicle ${bodyNo} was not found. Refresh the list.`,
+            `車両${bodyNo}が見つかりません。一覧を更新してください。`,
+            `找不到车辆${bodyNo}。请刷新列表。`,
+            `Không tìm thấy xe ${bodyNo}. Hãy làm mới danh sách.`,
+          )
+        : `${t('차량 상세를 불러오지 못했습니다', 'Could not load vehicle details', '車両詳細を読み込めませんでした', '无法加载车辆详情')}: ${e?.message || t('알 수 없는 오류', 'Unknown error', '不明なエラー', '未知错误')}`
   } finally {
     if (token === detailToken) detailLoading.value = false
   }
@@ -113,19 +134,28 @@ const rows = computed(() => filterVehicles(list.value, filter.value))
 const specs = computed(() => [...new Set(list.value.map((v) => v.spec).filter(Boolean))])
 const card = computed(() => (detail.value ? withRouteSteps(detail.value, layout.value) : null))
 const stepText = (v) =>
-  v.status === 'DONE' ? '출고' : v.currentZone ? `${v.currentZone} ${v.currentPhase ?? ''}` : '—'
+  v.status === 'DONE'
+    ? t('출고', 'Output', '出荷', '下线')
+    : v.currentZone
+      ? `${v.currentZone} ${v.currentPhase ?? ''}`
+      : '—'
 </script>
 
 <template>
   <div class="hs-split">
-    <section class="pv-card" aria-label="차량 이력">
+    <section
+      class="pv-card"
+      :aria-label="t('차량 이력', 'Vehicle history', '車両履歴', '车辆历史')"
+    >
       <header class="pv-card-head">
-        <h2>차량</h2>
+        <h2>{{ t('차량', 'Vehicles', '車両', '车辆') }}</h2>
         <span class="sub"
           ><span class="mono">{{ rows.length }}</span
-          >대</span
+          >{{ t('대', ' vehicles', '台', '辆') }}</span
         >
-        <span v-if="loadedAt" class="sub pv-right mono">{{ hms(loadedAt) }} 기준</span>
+        <span v-if="loadedAt" class="sub pv-right mono"
+          >{{ hms(loadedAt) }} {{ t('기준', 'as of', '時点', '截至') }}</span
+        >
         <button
           type="button"
           class="pv-btn"
@@ -134,73 +164,109 @@ const stepText = (v) =>
           data-test="reload"
           @click="load"
         >
-          {{ loading ? '읽는 중…' : '새로 고침' }}
+          {{
+            loading
+              ? t('읽는 중…', 'Loading…', '読込中…', '正在加载…')
+              : t('새로 고침', 'Refresh', '更新', '刷新')
+          }}
         </button>
         <button
           type="button"
           class="pv-btn"
           :disabled="!rows.length"
           data-test="csv"
-          title="차량 한 대에 한 줄 (요약)"
+          :title="
+            t(
+              '차량 한 대에 한 줄 (요약)',
+              'One row per vehicle (summary)',
+              '車両1台につき1行（概要）',
+              '每辆车一行（摘要）',
+            )
+          "
           @click="exportCsv"
         >
-          요약 CSV
+          {{ t('요약 CSV', 'Summary CSV', '概要CSV', '摘要CSV') }}
         </button>
         <button
           type="button"
           class="pv-btn"
           :disabled="!rows.length"
           data-test="csv-steps"
-          title="거른 차량의 공정 기록을 차체 × 공정 × 회차 한 줄씩"
+          :title="
+            t(
+              '거른 차량의 공정 기록을 차체 × 공정 × 회차 한 줄씩',
+              'One row per body × process × pass for filtered vehicles',
+              '絞り込んだ車両の車体×工程×回次を1行ずつ',
+              '筛选车辆按车身×工序×轮次每项一行',
+            )
+          "
           @click="exportSteps"
         >
-          공정별 CSV
+          {{ t('공정별 CSV', 'Process CSV', '工程別CSV', '工序CSV') }}
         </button>
       </header>
 
       <div class="hs-filters">
         <label
-          >상태
+          >{{ t('상태', 'Status', '状態', '状态') }}
           <select v-model="filter.status" data-test="f-status">
-            <option value="">전체</option>
-            <option v-for="(t, k) in VEHICLE_STATUS_LABEL" :key="k" :value="k">{{ t }}</option>
+            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
+            <option v-for="(_label, k) in VEHICLE_STATUS_LABEL" :key="k" :value="k">
+              {{ vehicleStatus(k) }}
+            </option>
           </select>
         </label>
         <label
-          >사양
+          >{{ t('사양', 'Specification', '仕様', '规格') }}
           <select v-model="filter.spec" data-test="f-spec">
-            <option value="">전체</option>
-            <option v-for="s in specs" :key="s" :value="s">{{ label(SPEC_LABEL, s) }}</option>
+            <option value="">{{ t('전체', 'All', 'すべて', '全部') }}</option>
+            <option v-for="s in specs" :key="s" :value="s">{{ specLabel(s) }}</option>
           </select>
         </label>
         <label
-          >찾기
+          >{{ t('찾기', 'Search', '検索', '搜索') }}
           <input
             v-model="filter.text"
             type="search"
-            placeholder="차체 번호, 계획 ID"
+            :placeholder="
+              t(
+                '차체 번호, 계획 ID',
+                'Body number, plan ID',
+                '車体番号、計画ID',
+                '车身编号、计划ID',
+              )
+            "
             data-test="f-text"
         /></label>
         <label
           ><input v-model="filter.reworkOnly" type="checkbox" data-test="f-rework" />
-          재작업만</label
+          {{ t('재작업만', 'Rework only', '再作業のみ', '仅返工') }}</label
         >
       </div>
-      <p class="hs-scope">서버가 가진 차량 전체 안에서 찾습니다. 기간 조회는 준비 중입니다.</p>
+      <p class="hs-scope">
+        {{
+          t(
+            '서버가 가진 차량 전체 안에서 찾습니다. 기간 조회는 준비 중입니다.',
+            'Searches all vehicles held by the server. Date-range search is being prepared.',
+            'サーバーが保持する全車両を検索します。期間検索は準備中です。',
+            '在服务器保存的全部车辆中搜索。时间范围查询正在准备中。',
+          )
+        }}
+      </p>
       <p v-if="error" class="hs-err" role="alert" data-test="error">{{ error }}</p>
 
       <div class="hs-tbl">
         <table>
           <thead>
             <tr>
-              <th>차체 번호</th>
-              <th>사양</th>
-              <th>계획</th>
-              <th>상태</th>
-              <th>현재 공정</th>
-              <th>재작업</th>
-              <th>투입</th>
-              <th>출고</th>
+              <th>{{ t('차체 번호', 'Body number', '車体番号', '车身编号') }}</th>
+              <th>{{ t('사양', 'Specification', '仕様', '规格') }}</th>
+              <th>{{ t('계획', 'Plan', '計画', '计划') }}</th>
+              <th>{{ t('상태', 'Status', '状態', '状态') }}</th>
+              <th>{{ t('현재 공정', 'Current process', '現在工程', '当前工序') }}</th>
+              <th>{{ t('재작업', 'Rework', '再作業', '返工') }}</th>
+              <th>{{ t('투입', 'Input', '投入', '投入') }}</th>
+              <th>{{ t('출고', 'Output', '出荷', '下线') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -216,19 +282,28 @@ const stepText = (v) =>
             >
               <td class="mono">
                 <b>{{ v.bodyNo }}</b>
-                <span v-if="v.outOfOrder" class="hs-level is-warning" title="공정 순서 이상"
-                  >순서 이상</span
+                <span
+                  v-if="v.outOfOrder"
+                  class="hs-level is-warning"
+                  :title="
+                    t('공정 순서 이상', 'Process sequence issue', '工程順序異常', '工序顺序异常')
+                  "
+                  >{{ t('순서 이상', 'Out of sequence', '順序異常', '顺序异常') }}</span
                 >
               </td>
-              <td>{{ label(SPEC_LABEL, v.spec) }}</td>
+              <td>{{ specLabel(v.spec) }}</td>
               <td class="mono">
                 <template v-if="v.planId">{{ v.planId }} #{{ v.planSeq ?? '—' }}</template>
-                <span v-else class="hs-muted">계획 연결 없음</span>
+                <span v-else class="hs-muted">{{
+                  t('계획 연결 없음', 'No linked plan', '計画リンクなし', '未关联计划')
+                }}</span>
               </td>
-              <td>{{ label(VEHICLE_STATUS_LABEL, v.status) }}</td>
+              <td>{{ vehicleStatus(v.status) }}</td>
               <td class="mono">{{ stepText(v) }}</td>
               <td class="mono" data-test="rework">
-                <template v-if="vehicleReworks(v) > 0">{{ vehicleReworks(v) }}회</template>
+                <template v-if="vehicleReworks(v) > 0"
+                  >{{ vehicleReworks(v) }}{{ t('회', ' times', '回', '次') }}</template
+                >
                 <span v-else class="hs-muted">—</span>
               </td>
               <td class="mono">{{ mdhm(v.createdAt) }}</td>
@@ -238,10 +313,20 @@ const stepText = (v) =>
               <td colspan="8" class="empty">
                 {{
                   loading
-                    ? '불러오는 중'
+                    ? t('불러오는 중', 'Loading', '読込中', '正在加载')
                     : list.length
-                      ? '조건에 맞는 차량이 없습니다.'
-                      : '투입된 차량이 없습니다.'
+                      ? t(
+                          '조건에 맞는 차량이 없습니다.',
+                          'No vehicles match the filters.',
+                          '条件に一致する車両はありません。',
+                          '没有符合条件的车辆。',
+                        )
+                      : t(
+                          '투입된 차량이 없습니다.',
+                          'No vehicles have been input.',
+                          '投入された車両はありません。',
+                          '没有已投入的车辆。',
+                        )
                 }}
               </td>
             </tr>
@@ -256,22 +341,40 @@ const stepText = (v) =>
           type="button"
           class="pv-btn small"
           data-test="card-csv"
-          title="이 차체의 공정 기록 전체 (머리 + 공정 표)"
+          :title="
+            t(
+              '이 차체의 공정 기록 전체 (머리 + 공정 표)',
+              'All process records for this body (header + process table)',
+              'この車体の全工程履歴（ヘッダー＋工程表）',
+              '该车身的全部工序记录（表头＋工序表）',
+            )
+          "
           @click="exportCard"
         >
-          이력카드 내려받기 (CSV)
+          {{
+            t(
+              '이력카드 내려받기 (CSV)',
+              'Download history card (CSV)',
+              '履歴カードをダウンロード（CSV）',
+              '下载历史卡（CSV）',
+            )
+          }}
         </button>
       </div>
       <VehicleCard v-if="card" :vehicle="card" @close="close" />
       <aside v-else class="ov-panel hs-panel">
         <header class="pv-card-head">
           <h2 class="mono">{{ selectedNo }}</h2>
-          <button type="button" class="pv-btn small pv-right" @click="close">닫기</button>
+          <button type="button" class="pv-btn small pv-right" @click="close">
+            {{ t('닫기', 'Close', '閉じる', '关闭') }}
+          </button>
         </header>
         <p v-if="detailError" class="hs-err" role="alert" data-test="detail-error">
           {{ detailError }}
         </p>
-        <p v-else class="hs-ready">{{ detailLoading ? '불러오는 중' : '' }}</p>
+        <p v-else class="hs-ready">
+          {{ detailLoading ? t('불러오는 중', 'Loading', '読込中', '正在加载') : '' }}
+        </p>
       </aside>
     </div>
   </div>

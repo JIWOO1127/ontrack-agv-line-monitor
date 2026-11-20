@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from './displayText'
 // 왼쪽 서랍 "작업 · 설비" (목업 FE-FLT-01): 계획 진행률(B14) · 작업(진행 중/대기/최근 완료) · 재공 차량
 // · AGV 현황(FleetList) · 설비 현황(EquipStatusList)
 // 줄을 누르면 상세 카드(select). 계산은 summary.js.
@@ -69,7 +70,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
 
 <template>
   <div class="ov-head">
-    <span class="ov-title">작업 · 설비</span>
+    <span class="ov-title">{{ uiText('작업 · 설비') }}</span>
     <div class="ov-seg" role="tablist">
       <button
         type="button"
@@ -79,7 +80,8 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         data-test="tab-tasks"
         @click="tab = 'tasks'"
       >
-        작업 <span class="mono">{{ board.active.length + board.waiting.length }}</span>
+        {{ uiText('작업') }}
+        <span class="mono">{{ board.active.length + board.waiting.length }}</span>
       </button>
       <button
         type="button"
@@ -89,7 +91,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         data-test="tab-vehicles"
         @click="tab = 'vehicles'"
       >
-        재공 <span class="mono">{{ wip.length }}</span>
+        {{ uiText('재공') }} <span class="mono">{{ wip.length }}</span>
       </button>
       <button
         type="button"
@@ -109,27 +111,27 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         data-test="tab-equipments"
         @click="tab = 'equipments'"
       >
-        설비
+        {{ uiText('설비') }}
       </button>
     </div>
   </div>
 
   <div class="plan" data-test="plan-progress">
-    <span class="ov-label">투입 계획</span>
+    <span class="ov-label">{{ uiText('투입 계획') }}</span>
     <template v-if="prog.total">
       <span class="ov-bar grow"><i :style="{ width: `${pct(prog.done, prog.total)}%` }" /></span>
       <!-- 서버가 계획 진행률을 보내지 않으면(null) '—' (docs/api/plans.md 1) -->
-      <span class="mono">완료 {{ prog.done ?? '—' }}/{{ prog.total }}</span>
-      <span class="mono ov-muted">투입 {{ prog.released ?? '—' }}</span>
+      <span class="mono">{{ uiText('완료') }} {{ prog.done ?? '—' }}/{{ prog.total }}</span>
+      <span class="mono ov-muted">{{ uiText('투입') }} {{ prog.released ?? '—' }}</span>
     </template>
     <span v-else-if="planError" class="ov-muted grow">{{ planError }}</span>
-    <span v-else-if="plans === null" class="ov-faint grow">불러오는 중</span>
-    <span v-else class="ov-faint grow">발행된 계획 없음</span>
+    <span v-else-if="plans === null" class="ov-faint grow">{{ uiText('불러오는 중') }}</span>
+    <span v-else class="ov-faint grow">{{ uiText('발행된 계획 없음') }}</span>
   </div>
 
   <div class="ov-scroll">
     <template v-if="tab === 'vehicles'">
-      <div v-if="!wip.length" class="ov-empty">라인 위 차량 없음</div>
+      <div v-if="!wip.length" class="ov-empty">{{ uiText('라인 위 차량 없음') }}</div>
       <button
         v-for="r in wip"
         :key="r.v.bodyNo"
@@ -139,7 +141,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         @click="emit('select', 'vehicle', r.v.bodyNo)"
       >
         <span class="mono body">{{ r.v.bodyNo }}</span>
-        <span class="spec">{{ SPEC_LABEL[r.v.spec] || r.v.spec }}</span>
+        <span class="spec">{{ label(SPEC_LABEL, r.v.spec) }}</span>
         <span class="step">
           <template v-if="r.step"
             ><b class="mono">{{ r.step.stepId }}</b> {{ r.step.label }}</template
@@ -151,9 +153,9 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         </span>
         <span class="tail">
           <span v-if="r.rework || r.v.rework" class="ov-tag is-warning">{{
-            r.rework ? `재작업 ${r.rework}회` : '재작업'
+            r.rework ? `${uiText('재작업')} ${r.rework}${uiText('회')}` : uiText('재작업')
           }}</span>
-          <span v-else-if="r.phase" class="ov-muted">{{ r.phase }}</span>
+          <span v-else-if="r.phase" class="ov-muted">{{ uiText(r.phase) }}</span>
         </span>
       </button>
     </template>
@@ -176,17 +178,17 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
     <template v-else>
       <div class="tsum" data-test="task-summary">
         <span
-          >진행 <b class="mono">{{ board.active.length }}</b></span
+          >{{ uiText('진행') }} <b class="mono">{{ board.active.length }}</b></span
         >
         <span
-          >대기 <b class="mono">{{ board.waiting.length }}</b></span
+          >{{ uiText('대기') }} <b class="mono">{{ board.waiting.length }}</b></span
         >
         <span :class="{ 'is-warning': board.blocked }"
-          >막힘 <b class="mono">{{ board.blocked }}</b></span
+          >{{ uiText('막힘') }} <b class="mono">{{ board.blocked }}</b></span
         >
       </div>
       <div class="tfilter">
-        <div class="ov-seg" role="group" aria-label="작업 고르기">
+        <div class="ov-seg" role="group" :aria-label="uiText('작업 고르기')">
           <button
             v-for="f in FILTERS"
             :key="f.id"
@@ -196,12 +198,12 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
             :data-test="'filter-' + f.id"
             @click="filter = f.id"
           >
-            {{ f.label }}
+            {{ uiText(f.label) }}
           </button>
         </div>
-        <span class="ov-faint tfilter-hint">배정·재배정은 FMS가 자동</span>
+        <span class="ov-faint tfilter-hint">{{ uiText('배정·재배정은 FMS가 자동') }}</span>
       </div>
-      <div v-if="!shown.length" class="ov-empty">{{ cur.empty }}</div>
+      <div v-if="!shown.length" class="ov-empty">{{ uiText(cur.empty) }}</div>
       <component
         :is="t.agvId ? 'button' : 'div'"
         v-for="t in shown"
@@ -217,7 +219,7 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
           <span class="ov-tag">{{ label(TASK_TYPE_LABEL, t.type) }}</span>
           <span v-if="t.bodyNo" class="veh"
             ><i class="sw" /><span class="mono">{{ shortBody(t.bodyNo) }}</span>
-            {{ SPEC_LABEL[t.spec] || t.spec || '' }}</span
+            {{ t.spec ? label(SPEC_LABEL, t.spec) : '' }}</span
           >
           <span class="st" :class="{ 'is-warning': t.status === 'BLOCKED' }">{{
             label(TASK_STATUS_LABEL, t.status)
@@ -226,10 +228,10 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
         <span class="l2">
           <span class="dest"
             >→ {{ stationName(t.toStation)
-            }}<span v-if="t.leg" class="ov-faint"> · {{ LEG_LABEL[t.leg] }}</span></span
+            }}<span v-if="t.leg" class="ov-faint"> · {{ uiText(LEG_LABEL[t.leg]) }}</span></span
           >
           <span class="mono ov-muted">{{ t.fromStation || '' }}</span>
-          <span class="mono">{{ t.agvId || 'AGV 배정 전' }}</span>
+          <span class="mono">{{ t.agvId || uiText('AGV 배정 전') }}</span>
           <span class="legbar" data-test="legbar"
             ><i
               v-for="k in legProgress(t.status).total"
@@ -244,9 +246,9 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
       <template v-if="filter === 'active' && zones.length">
         <div class="ov-sec-title">
           <span
-            >설비·라인 작업 <span class="mono">{{ zones.length }}</span></span
+            >{{ uiText('설비·라인 작업') }} <span class="mono">{{ zones.length }}</span></span
           >
-          <span class="ov-faint" style="font-weight: 400">차량이 있는 구역</span>
+          <span class="ov-faint" style="font-weight: 400">{{ uiText('차량이 있는 구역') }}</span>
         </div>
         <div v-for="z in zones" :key="z.zoneId" class="zjob" data-test="zone-job">
           <button
@@ -278,9 +280,9 @@ const fleet = computed(() => fleetSummary(fleetRows(props.agvs, props.layout), p
             @click="emit('select', 'vehicle', c.bodyNo)"
           >
             <span class="mono">{{ shortBody(c.bodyNo) }}</span>
-            <span class="ov-muted">{{ SPEC_LABEL[c.spec] || c.spec }}</span>
+            <span class="ov-muted">{{ label(SPEC_LABEL, c.spec) }}</span>
             <span class="ov-muted zj-step">{{ c.stepLabel }}</span>
-            <span class="zj-phase">{{ c.phase }}</span>
+            <span class="zj-phase">{{ uiText(c.phase) }}</span>
           </button>
         </div>
       </template>

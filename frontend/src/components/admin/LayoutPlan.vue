@@ -2,6 +2,8 @@
 // 기준정보 2D 배치 평면 (목업 FE-MST-04): 구역 상자 · 차체/부품 통로(간선) · 정차·충전·대기 노드.
 // 좌표는 기준정보 그대로(m, y 아래로). 3D와 같은 buildLayout 결과를 읽는다.
 import { computed } from 'vue'
+import { useControlLocale } from '@/domain/controlLocale'
+const { t } = useControlLocale()
 
 const props = defineProps({
   layout: { type: Object, default: null },
@@ -30,7 +32,7 @@ const fontSize = computed(() => Math.max(1.2, Math.min(W.value, D.value) / 40))
       :viewBox="`-1 -1 ${W + 2} ${D + 2}`"
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label="공장 배치 평면"
+      :aria-label="t('공장 배치 평면', 'Factory layout plan', '工場配置図', '工厂布局图')"
     >
       <rect class="floor" x="0" y="0" :width="W" :height="D" />
       <g v-for="z in zones" :key="z.id" data-test="plan-zone">
@@ -68,11 +70,26 @@ const fontSize = computed(() => Math.max(1.2, Math.min(W.value, D.value) / 40))
         <title>{{ n.label || n.id }}</title>
       </circle>
     </svg>
-    <div v-else class="empty">배치를 만들 수 없습니다</div>
+    <div v-else class="empty">
+      {{
+        t(
+          '배치를 만들 수 없습니다',
+          'Layout cannot be rendered',
+          '配置を表示できません',
+          '无法显示布局',
+        )
+      }}
+    </div>
     <figcaption class="legend">
-      <span><i class="ln body" />차체 통로</span>
-      <span><i class="ln part" />부품 통로</span>
-      <span><i class="dot" />정차·충전·대기</span>
+      <span><i class="ln body" />{{ t('차체 통로', 'Body route', '車体通路', '车身通道') }}</span>
+      <span
+        ><i class="ln part" />{{ t('부품 통로', 'Parts route', '部品通路', '零部件通道') }}</span
+      >
+      <span
+        ><i class="dot" />{{
+          t('정차·충전·대기', 'Stop · charge · wait', '停車・充電・待機', '停车·充电·等待')
+        }}</span
+      >
     </figcaption>
   </figure>
 </template>

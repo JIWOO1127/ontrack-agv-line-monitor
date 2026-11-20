@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from '../control/displayText'
 // 차량 카드 (바디번호 = 작업지시서). 일반 사양 12단계, 샤시캡(CHASSIS)은 셀 단계가 없어 11단계.
 // 단계마다 진입·시작·완료 시각과 판정. 같은 단계에 회차가 2개 이상이면 "재작업 N회"를 보이고,
 // 누르면 회차별(1차 NG 사유 → 2차 OK)로 펼친다. (interface.md 3.5: NG 뒤 재작업은 같은 공정 START→END 다시)
@@ -73,12 +74,15 @@ function toggle(seq) {
 </script>
 
 <template>
-  <aside class="ov-card ov-panel" :aria-label="`차량 ${vehicle.bodyNo} 작업지시서`">
+  <aside
+    class="ov-card ov-panel"
+    :aria-label="`${uiText('차량')} ${vehicle.bodyNo} ${uiText('작업지시서')}`"
+  >
     <div class="ov-card-head">
       <div class="title">
         <span class="mono ov-card-id">{{ vehicle.bodyNo }}</span>
         <div class="tags">
-          <span class="ov-tag">{{ SPEC_LABEL[vehicle.spec] || vehicle.spec }}</span>
+          <span class="ov-tag">{{ label(SPEC_LABEL, vehicle.spec) }}</span>
           <span class="ov-tag" :class="{ dark: !isDone }">{{
             label(VEHICLE_STATUS_LABEL, vehicle.status)
           }}</span>
@@ -86,22 +90,23 @@ function toggle(seq) {
             v-if="wait"
             class="ov-tag is-warning"
             data-test="entry-wait"
-            :title="`운반은 끝났는데 ${wait.zoneId} 진입(ARRIVE)이 아직 없음`"
+            :title="`${uiText('운반은 끝났는데')} ${wait.zoneId} ${uiText('진입(ARRIVE)이 아직 없음')}`"
           >
-            {{ wait.zoneId }} 입구 대기<template v-if="wait.since != null">
-              · {{ hms(wait.since) }}부터</template
+            {{ wait.zoneId }} {{ uiText('입구 대기')
+            }}<template v-if="wait.since != null">
+              · {{ hms(wait.since) }}{{ uiText('부터') }}</template
             >
           </span>
           <span v-if="reworks || vehicle.rework" class="ov-tag is-warning" data-test="rework-tag">
-            {{ reworks ? `재작업 ${reworks}회` : '재작업' }}
+            {{ reworks ? `${uiText('재작업')} ${reworks}${uiText('회')}` : uiText('재작업') }}
           </span>
         </div>
       </div>
       <button
         type="button"
         class="ov-btn icon ov-close"
-        aria-label="닫기"
-        title="닫기 (Esc)"
+        :aria-label="uiText('닫기')"
+        :title="uiText('닫기 (Esc)')"
         @click="emit('close')"
       >
         <OvIcon name="close" :size="14" />
@@ -110,10 +115,11 @@ function toggle(seq) {
 
     <div class="scroll">
       <dl class="ov-props">
-        <dt>현재 위치</dt>
+        <dt>{{ uiText('현재 위치') }}</dt>
         <dd>
           <template v-if="isDone"
-            >출고 완료 <span class="mono ov-muted">{{ hms(vehicle.finishedAt) }}</span></template
+            >{{ uiText('출고 완료') }}
+            <span class="mono ov-muted">{{ hms(vehicle.finishedAt) }}</span></template
           >
           <button
             v-else-if="vehicle.currentZone"
@@ -125,7 +131,7 @@ function toggle(seq) {
           </button>
           <span v-else class="ov-muted">—</span>
         </dd>
-        <dt>셀</dt>
+        <dt>{{ uiText('셀') }}</dt>
         <dd data-test="cell">
           <button
             v-if="cell"
@@ -135,9 +141,11 @@ function toggle(seq) {
           >
             <span class="mono">{{ cell.id }}</span> {{ cell.name }}
           </button>
-          <span v-else class="ov-muted">{{ isChassis ? '— (샤시캡은 셀 없음)' : '—' }}</span>
+          <span v-else class="ov-muted">{{
+            isChassis ? uiText('— (샤시캡은 셀 없음)') : '—'
+          }}</span>
         </dd>
-        <dt>진행</dt>
+        <dt>{{ uiText('진행') }}</dt>
         <dd>
           <div class="prog">
             <span class="ov-bar"
@@ -146,29 +154,31 @@ function toggle(seq) {
             <span class="mono" data-test="progress">{{ doneCount }}/{{ total }}</span>
           </div>
         </dd>
-        <dt>투입</dt>
+        <dt>{{ uiText('투입') }}</dt>
         <dd>
           <span class="mono">{{ hms(vehicle.createdAt) }}</span>
         </dd>
-        <dt>투입 계획</dt>
+        <dt>{{ uiText('투입 계획') }}</dt>
         <dd>
           <template v-if="vehicle.planId">
             <span class="mono">{{ vehicle.planId }}</span>
             <span class="ov-muted">
-              · 순번 <span class="mono">{{ vehicle.planSeq ?? '—' }}</span></span
+              · {{ uiText('순번') }} <span class="mono">{{ vehicle.planSeq ?? '—' }}</span></span
             >
           </template>
-          <span v-else class="ov-muted">— (계획 없이 투입)</span>
+          <span v-else class="ov-muted">{{ uiText('— (계획 없이 투입)') }}</span>
         </dd>
       </dl>
 
       <div class="ov-sec-title">
-        <span data-test="step-count">작업지시서 {{ total }}단계</span>
+        <span data-test="step-count"
+          >{{ uiText('작업지시서') }} {{ total }}{{ uiText('단계') }}</span
+        >
         <span class="ov-faint" style="font-weight: 400">{{
-          isChassis ? '샤시캡은 셀 단계 없음' : '진입 → 완료 · 작업 시간'
+          isChassis ? uiText('샤시캡은 셀 단계 없음') : uiText('진입 → 완료 · 작업 시간')
         }}</span>
       </div>
-      <div v-if="!total" class="ov-empty">단계 정보 없음</div>
+      <div v-if="!total" class="ov-empty">{{ uiText('단계 정보 없음') }}</div>
       <ol class="tl">
         <template v-for="r in rows" :key="r.s.seq">
           <li
@@ -181,7 +191,7 @@ function toggle(seq) {
             <span class="mark" aria-hidden="true" />
             <div class="st-main">
               <div class="l1">
-                <span class="lbl">차체 AGV 이송 → {{ r.s.stepId }}</span>
+                <span class="lbl">{{ uiText('차체 AGV 이송 →') }} {{ r.s.stepId }}</span>
                 <button
                   v-if="t.agvId"
                   type="button"
@@ -213,7 +223,7 @@ function toggle(seq) {
                   :aria-expanded="!!open[r.s.seq]"
                   @click="toggle(r.s.seq)"
                 >
-                  재작업 {{ r.rework }}회
+                  {{ uiText('재작업') }} {{ r.rework }}{{ uiText('회') }}
                 </button>
                 <span
                   v-if="r.last?.result"
@@ -222,7 +232,7 @@ function toggle(seq) {
                   >{{ r.last.result }}</span
                 >
                 <span v-else-if="r.state === 'cur'" class="ov-tag dark">{{
-                  r.last?.startedAt != null ? '작업 중' : '대기'
+                  r.last?.startedAt != null ? uiText('작업 중') : uiText('대기')
                 }}</span>
               </div>
               <div v-if="r.state !== 'todo'" class="l2 mono">
@@ -232,18 +242,18 @@ function toggle(seq) {
                     → {{ hms(r.last.endedAt) }}</template
                   ></span
                 >
-                <span v-if="r.work != null">작업 {{ mss(r.work) }}</span>
+                <span v-if="r.work != null">{{ uiText('작업') }} {{ mss(r.work) }}</span>
               </div>
               <ol v-if="r.rework && open[r.s.seq]" class="rounds" data-test="rounds">
                 <li v-for="a in r.attempts" :key="a.round" data-test="round">
-                  <b class="mono">{{ a.round }}차</b>
+                  <b class="mono">{{ a.round }}{{ uiText('차') }}</b>
                   <span
                     v-if="a.result"
                     class="ov-tag"
                     :class="{ 'is-critical': a.result === 'NG' }"
                     >{{ a.result }}</span
                   >
-                  <span v-else class="ov-tag dark">진행</span>
+                  <span v-else class="ov-tag dark">{{ uiText('진행') }}</span>
                   <span v-if="a.ngCode" class="is-critical">{{ ngText(a.ngCode) }}</span>
                   <span class="mono ov-muted rd-time">
                     {{ hms(a.startedAt ?? a.arrivedAt)
@@ -263,7 +273,7 @@ function toggle(seq) {
         data-test="act-focus"
         @click="emit('camera', 'focus')"
       >
-        <OvIcon name="focus" :size="13" /> 3D에서 보기
+        <OvIcon name="focus" :size="13" /> {{ uiText('3D에서 보기') }}
       </button>
       <button
         v-if="canHistory"
@@ -272,7 +282,7 @@ function toggle(seq) {
         data-test="act-history"
         @click="emit('history', vehicle.bodyNo)"
       >
-        <OvIcon name="history" :size="13" /> 이력에서 보기
+        <OvIcon name="history" :size="13" /> {{ uiText('이력에서 보기') }}
       </button>
     </div>
   </aside>

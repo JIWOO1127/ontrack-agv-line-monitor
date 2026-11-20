@@ -1,0 +1,501 @@
+(not in list)
+3D is unavailable. Enable WebGL in this browser.
+8 digits
+A new version is created and FMS, simulators, and screens reload it. Referenced or in-use rows cannot be deleted.
+A stop is not required yet. Review the possible causes.
+A vehicle will arrive soon. Restart Q-CV1 from the operator HMI and allow time to accelerate.
+AGV charging, fault, communication-loss, and assignment records will appear when the server API is available.
+AGV unassigned
+API connection failed
+Acknowledged
+Acknowledgment required
+Actions
+Active
+Active plans
+Add
+Add row
+Additional translations are unavailable. Using built-in labels.
+Admin
+Admin tabs
+After checking, stop Q-CV1 (inspection line) from the operator HMI. No vehicle is expected soon.
+After checking, stop the main line from the operator HMI. OnTrack does not stop the equipment directly.
+After validation, a new version is created and FMS, simulators, and screens reload it. Running tasks finish with the old values.
+Alert and recommendation history
+Alert audio settings
+Alert details
+Alert narration could not be played.
+Alert sound could not be enabled.
+Alerts and recommendations
+All
+All current browser sessions will be disconnected. Reactivation requires a new login.
+All process records for this body (header + process table)
+Appearance defect
+Applied
+Apply
+Applying…
+Approaching
+Arrival → completion · work time
+As of
+Assembly plant monitoring
+Assigned
+Assignment
+Average resolution
+Awaiting data
+BF (no cell for this vehicle)
+BF occupancy
+BF → Cell
+BF → cell
+Blocked
+Body
+Body AGV
+Body AGVs
+Body number
+Body number (e.g. 0003)
+Body number, plan ID
+Body on line (neutral)
+Body route
+Body transfer
+Body transfer by AGV →
+Busy AGVs
+Calculated from received data
+Calculation details
+Cancel
+Cancelled
+Cannot clear
+Cannot clear BF
+Cargo
+Cause of wait
+Cell kit stock
+Cell → Inspection
+Cell → inspection
+Charging
+Charging slots
+Charging thresholds
+Charging: AGV parked at a charger, awaiting the server signal.
+Chassis cab has no cell step
+Check again
+Check master data
+Checking…
+Choose JSON files
+Clear all
+Cleared
+Close
+Close (Esc)
+Close details
+Column
+Column names must be exactly
+Common codes
+Communication lost
+Communication lost or unknown
+Communication lost · last received
+Completed
+Completed / planned
+Confirm
+Connecting
+Connection status
+Control
+Conveyor running (filled, moving)
+Could not acknowledge
+Could not apply
+Could not apply changes
+Could not connect to the server.
+Could not create the account
+Could not export
+Could not load alert history
+Could not load equipment history
+Could not load master data
+Could not load plan progress
+Could not load the list
+Could not load the plan list
+Could not load the version list
+Could not load transport tasks
+Could not load vehicle details
+Could not load vehicle history
+Could not update the account
+Could not upload
+Create
+Create an Excel file from the current screen data
+Create operator
+Created
+Creating…
+Critical
+Current
+Current 3D values
+Current layout
+Current position
+Current process
+Current task
+Current values
+Current vehicle
+Database time
+Delete
+Delete row
+Demo
+Demo feed
+Demo mode: export uses current data; upload only increments the version
+Detail (fault code)
+Details
+Discard upload
+Disconnected
+Display language
+Done
+Download CSV
+Download CSV template
+Download history card (CSV)
+Download or upload all 16 sheets together. The upload is rejected if any validation error is found.
+Download the list as CSV
+Driving
+Drop the production-plan CSV here or select a file
+ETA
+EVO East Assembly · PV5
+Edges
+Edit
+Employee number
+Employee number (8 digits)
+Employee numbers have eight digits.
+Empty
+Enter values or paste an Excel table, then select [Validate]. After validation, select [Release].
+Equipment
+Equipment and alerts
+Equipment and line work
+Equipment fault
+Equipment history
+Equipment reports state changes. The count shows devices offline.
+Equipment running
+Errors
+Estimated time until BF clears
+Estimated time until BF is full
+Event
+Example data without a server (VITE_API_MODE=fake)
+Excel upload
+Export CSV
+Export Excel
+FMS assigns and reassigns automatically
+Factory layout plan
+Failed
+Fastening defect
+Fault
+Faults and communication loss only
+File
+Filled when the server reports progress
+Finished
+Fix the errors and upload again (correct red cells in the plan sheet and select [Validate]). Plans with any invalid row cannot be released.
+Fix validation errors before applying
+From → To
+Functional test failure
+Gap or flushness out of tolerance
+History
+History category
+ID cannot be changed
+Idle
+In demo mode, Apply also updates 3D until refresh.
+In progress
+Inbound
+Include the header row to map columns in any order. Fields marked * are required.
+Incorrect installation position
+Info
+Initial password (letters + numbers)
+Input
+Inspection and shipping
+Inspection idle risk
+Inspection line idle recommendation
+Invalid rows
+Inventory policy
+Inverter trip
+JSON preview
+Judgment
+Key figures
+Kit consumed
+Kit stock
+Kit supply
+Kits
+Last AGV update (delayed at 5 s, lost at 10 s)
+Last login
+Last received
+Last task
+Last updated
+Latest 20
+Layout cannot be rendered
+Level
+Line
+Line blocked
+Line-stop risk
+Live
+Live feed off
+Loading
+Loading data
+Loading master data
+Loading master data…
+Loading translations…
+Loading…
+Log out
+Low battery
+Main line
+Main line stop recommendation
+Manual (excluded from dispatch)
+Manual assignment
+Manually assigned
+Margin
+Master data
+Master data was not changed.
+Maximum
+Method
+Missing part
+Monitoring
+Moving to pickup
+Name
+Narration
+Navigation
+Nearest
+Next
+Next vehicle arrival
+No AGV or cell available to clear BF
+No AGVs
+No active alerts
+No active tasks
+No alert history.
+No alerts match the filters.
+No charging station in master data
+No data received
+No data yet (shown at home station)
+No data yet or retention period expired
+No equipment in master data
+No equipment information in this zone
+No equipment state history.
+No events
+No incoming vehicle
+No invalid rows.
+No line status signal
+No linked plan
+No master data
+No matching rows
+No operators
+No plans have been uploaded.
+No recommendations
+No records match the filters.
+No released plans
+No risk
+No risk. No vehicles on the line to fill BF.
+No rows
+No rows were entered. Enter values or paste an Excel table.
+No server data. Showing only the maximum and reorder point.
+No step information
+No stock thresholds in master data
+No tasks completed in the last 30 minutes
+No tasks match the filters.
+No transport tasks.
+No values changed.
+No vehicles
+No vehicles have been input.
+No vehicles match the filters.
+No vehicles on the line
+No version list is available on the server yet.
+No versions
+No waiting tasks
+Nodes
+Normal (running or idle)
+Normal equipment is white. Color indicates an abnormal state.
+Not applied
+Number
+OK
+One row per body × process × pass for filtered vehicles
+One row per vehicle (summary)
+Only CSV files can be uploaded. Copy the Excel table (Ctrl+C) and paste it into the plan sheet above (Ctrl+V).
+Only one plan ID at a time
+Open
+Opened
+Operating mode
+Operating settings
+Operator list
+Operators
+Optional
+Out of sequence
+Output
+Overview
+Parked
+Parts AGV
+Parts AGVs
+Parts route
+Passed
+Password
+Physical equipment (PLC/inverter)
+Plan
+Plan ID
+Plan list
+Plan sheet
+Planned
+Planned vehicles
+Plans
+Possible causes
+Preview validation and layout by replacing only uploaded sheets in the team master-data format (zones.json …).
+Preview with JSON
+Previous
+Process CSV
+Process sequence issue
+Production overview
+Production plan
+Production plans
+Reactivate
+Read only · Edit AGVs and equipment in their tabs
+Read only. Only operators and administrators can upload and release plans.
+Reading…
+Reason
+Reassigned
+Reassigned after cell failure
+Reassigned after cell fault
+Reassigned after communication loss
+Reassignment, recommendation acknowledgment, plan release, master-data activation, and role-change records will appear when the server API is available.
+Recent events
+Recently completed
+Recommendations and alerts
+Recovered
+Refresh
+Release
+Release failed
+Release plan
+Released
+Releasing sends the plan to the FMS and production simulator and starts input. A released plan cannot be released again.
+Reload
+Remaining nodes
+Requested
+Required
+Resolution time
+Restart recommendation
+Restock required
+Retry
+Rework
+Rework only
+Route matrix
+Routes
+Routing
+Row
+Rows
+Running
+Save
+Screen edit
+Search
+Search by body number
+Searches all open alerts and the 50 most recently cleared alerts. Date-range search is being prepared.
+Searches all vehicles held by the server. Date-range search is being prepared.
+Select
+Select an AGV or vehicle first
+Select sheet
+Select tasks
+Select the plan table in Excel
+Sending…
+Settings
+Sheet
+Sheets
+Shipped
+Shortage, blockage, or stop
+Shows all active tasks and tasks completed within 30 minutes. Older records will appear when the server history API is available.
+Shows the 20 most recent state changes per equipment. Decision, kit-usage, and date-range history are being prepared.
+Sign in
+Sign-in failed. Try again shortly.
+Sound
+Specification
+Specifications
+State changed
+Stations
+Status
+Status unknown
+Stop equipment from the operator HMI
+Stop recommendations
+Stop · charge · wait
+Stopped
+Suggested action
+Suggested check
+Summary CSV
+Suspend
+Suspend operator
+Suspended
+Tags
+Target
+Tasks and equipment
+The 3D layout could not be rendered. Contact an administrator.
+The employee number or password is incorrect.
+The recommendation was cleared.
+The role is always operator. Only one administrator is allowed.
+The spec must exist in master data, qty must be a positive integer, and seq values must be unique. A plan cannot be released if any row is invalid. Uploading the same file twice still creates one plan.
+The time margin has recovered and the recommendation was cleared.
+This AGV
+This account is disabled.
+This feature is not available on the server yet
+This file was already uploaded. Uploading it twice still creates only one plan
+This plan has already been released
+Time
+Time margin
+Time until BF is full − time until BF clears
+To pickup
+Today's alerts
+Today's output
+Total quantity
+Total shipped
+Transport complete,
+Transport task history
+Transport tasks
+Transporting
+Type
+Unacknowledged
+Units shipped in the past hour / hourly production target
+Unknown
+Unknown error
+Unloading
+Updated
+Upload
+Upload CSV — drop or select a file
+Upload Excel
+Upload failed
+Upload is not available on the server yet
+Upload plan
+Uploaded
+Uploaded again with the same plan ID
+Uploaded layout
+Uploaded master-data layout (before apply)
+Validate
+Validated
+Validating…
+Validation result
+Value unknown
+Vehicle
+Vehicle history
+Vehicles
+Version
+Versions
+View history
+View in 3D
+View sheets
+Virtual equipment (simulator)
+Visual inspection defect
+WIP (vehicles on line)
+Waiting at entry
+Waiting for task data
+Waiting for task data. The route will appear when the server sends it.
+Waiting for the first equipment values
+Warning
+Working
+Zone
+Zone labels ①② indicate cell equipment status.
+Zone status
+Zones
+Zones with vehicles
+account will be suspended.
+arrival (ARRIVE) not received
+as of
+or below to start →
+others use current values
+remaining (at assignment)
+select a sheet cell and press
+task, body number, AGV, station
+units (including unplanned)
+until expected arrival at Q1
+uploaded master data
+use Excel upload to apply
+will be released.
+· AGV arrival
+· Cell clears
+· Full (risk of blocking M5)
+· Inspection line conveyor
+· per sec
+— (Chassis cab has no cell)
+— (Released without a plan)

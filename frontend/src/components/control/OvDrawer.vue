@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from './displayText'
 // 서랍 껍데기: 화면 가장자리에서 미끄러져 나오는 패널 + 바깥 모서리에 붙은 손잡이
 // 닫혀 있으면 손잡이만 보인다. 손잡이는 서랍과 한 몸이라 열고 닫을 때 같이 움직인다.
 // 위치(top/bottom/left/right)는 ControlOverlay가 CSS 변수로 정한다.
@@ -28,7 +29,7 @@ const chevron = computed(() => {
       type="button"
       class="handle"
       :aria-expanded="open"
-      :aria-label="`${label} ${open ? '닫기' : '열기'}`"
+      :aria-label="`${label} ${open ? uiText('닫기') : uiText('열기')}`"
       @click="emit('toggle')"
     >
       <OvIcon :name="chevron" :size="14" class="handle-icon" />

@@ -154,12 +154,49 @@ AGV `COMM_LOST`는 응답 모양을 바꾸지 않고 `causes`·`actions` 줄로 
 | GET | `/api/recommendations?status=OPEN` | 200 그 상태만(`OPEN`, `ACKED`, `CLEARED`). `CLEARED`는 최근 100건 | 다른 값이면 400 `VALIDATION_ERROR` |
 | GET | `/api/recommendations/{id}` | 200 한 건 | 없으면 404 `NOT_FOUND` |
 | POST | `/api/recommendations/{id}/acknowledgements` | 200 확인한 뒤의 한 건(`status: ACKED`, `acked_by`, `acked_at`). 본문 없음 | 없으면 404, **이미 확인했거나 해제됐으면 409 `CONFLICT`** |
+| POST | `/api/recommendations/{id}/briefings` | 200 경보 음성 안내 문구 | 잘못된 언어·미지원 경보는 400, 없으면 404 |
+| GET | `/api/recommendations/{id}/briefings/audio?language=ja` | 200 `audio/wav` | 잘못된 언어·미지원 경보는 400, 없으면 404. 합성 엔진을 사용할 수 없으면 204 |
 
 ```json
 {"status":409,"code":"CONFLICT","message":"이미 확인한 경보입니다.","errors":[],"ts":"2026-11-16T18:03:00+09:00"}
 ```
 
 - URL 이름은 계약 그대로 `recommendations`지만, 기본 경보도 같은 목록에 나온다(`type`으로 구분).
+
+## 경보 음성 안내 (T3-70)
+
+로그인 세션이 필요하며 문구 조회 POST에는 CSRF 토큰을 사용한다. 요청 본문 예시는 `{"language":"vi"}`다. 문구와 WAV는 `ko`, `en`, `ja`, `zh-CN`, `vi`를 지원하고, 그 밖의 언어는 400 `VALIDATION_ERROR`다. 이 호출은 경보 상태를 바꾸지 않는다.
+
+| 대상 경보 | 안내 내용 |
+| --- | --- |
+| `LINE_STOP_RISK` | 단계, 메인 라인 정지 권고와 대상, 남은 여유(초) 또는 BF를 비울 수 없음, BF·차체 AGV 확인 후 작업자 HMI에서 판단 |
+| `INSPECTION_IDLE` | 단계, 검사 라인 대기 권고와 대상, 곧 올 차 없음, 검사 컨베이어 정지 여부 확인 |
+| `LINE_BLOCKED` | 단계, 라인 막힘과 대상, 현장 확인 |
+| `EQUIP_FAULT` / `INV_TRIP` | 단계, 설비 고장 / 인버터 트립과 대상, 설비(인버터·컨베이어) 확인 |
+| `COMM_LOST` (`EQUIPMENT` / `ZONE`) | 단계, 설비 통신 끊김 / 라인 신호 끊김과 대상, 연결 확인 |
+| `COMM_LOST` (`AGV`) | 단계, 통신 끊김, 마지막 확인 노드, 서버 마지막 수신 시각, 운반 작업, 현장 확인 |
+
+```json
+{"text":"Warning. Communication with AGV-01 was lost. The last known node was N-01. An on-site check is required. Check the AGV and its load.","source":"template"}
+```
+
+- 단계는 `WARNING` → 주의(Warning, 注意, 警告, Cảnh báo), `CRITICAL` → 위험(Critical, 重大, 严重, Nghiêm trọng)이다.
+- **문구는 언어별 검수한 템플릿으로 만든다.** DB의 원인·조치 원문(`message`)은 읽지 않는다. AGV 통신 끊김만 원인 줄에서 노드·시각·작업 ID를 정해진 형식(영문·숫자·`_.-`)일 때 꺼내 쓴다.
+- 대상 ID가 정해진 형식(영문·숫자·`_.-`, 40자 이하)이 아니면 ID 대신 "대상"(the target, 対象, 对象, đối tượng)이라고 읽는다. 외부 값이 음성 명령처럼 읽히지 않게 하기 위해서다.
+- Ollama는 AGV 통신 끊김의 첫 문장만 바꿀 수 있다. 응답이 언어별 허용 문장과 같을 때만 쓰고 `source`는 `ollama`다. Ollama 접속 실패, 시간 초과, 응답 형식 불일치, 동시 생성 중에는 같은 뜻의 템플릿을 쓰고 `source`는 `template`이다. 다른 경보는 항상 `template`이다.
+- WAV는 내장 eSpeak NG로 만든다(음성: `ko`, `en-us`, `cmn`, `vi`). 문구 1,000자 이하, 실행 3초 이내, 동시 2개까지다. 실행 파일 없음, 비정상 종료, 시간 초과, 소리 없는 WAV, 동시 실행 초과면 **204**(본문 없음)다.
+- **일본어(`ja`) 음성은 만들지 않는다(204).** eSpeak NG 1.52.0 `ja` 음성은 가나만 읽고 한자를 글자마다 영어 "Chinese letter"로 읽는다(11/19 백엔드 이미지에서 `espeak-ng -v ja -q --ipa`와 WAV로 확인). 경보 안내 일본어 문구는 대부분 한자라 알아들을 수 없다. 일본어 화면은 안내 문구(POST)만 보이고 자동 낭독 버튼을 끈다. 일본어 낭독이 필요하면 일본어 전용 음성 엔진을 별도 이슈로 검토한다.
+- 실패는 서버 로그(WARN)에 종류별로 남긴다: Ollama 연결 실패·시간 초과·잘못된 응답(HTTP 상태, 내용 없음, JSON 아님, 허용 형식 불일치), 음성 합성 실행 파일 없음·비정상 종료·시간 초과·WAV 생성 실패·동시 실행 제한. 프롬프트, 안내 문구, 경보 원문은 기록하지 않는다.
+
+로컬 Ollama를 사용할 때 `ollama pull qwen3:4b`로 모델을 준비하고 백엔드에 `ONTRACK_ALERT_OLLAMA_URL=http://127.0.0.1:11434`을 설정한다. 백엔드가 컨테이너 안에서 실행되면 해당 컨테이너에서 접근 가능한 Ollama 주소를 사용한다. 모델을 바꾸려면 `ONTRACK_ALERT_OLLAMA_MODEL`을 지정한다. URL 기본값은 빈 문자열이며 이 경우 템플릿만 사용한다.
+
+### 관제 화면의 경보음·자동 낭독
+
+- 상단 **경보음**을 켜면 새로 열린 `OPEN` WARNING·CRITICAL과 WARNING에서 CRITICAL로 올라간 경보에 소리를 낸다. `ACKED`, `CLEARED`, 같은 단계로 다시 온 실시간 메시지에는 소리를 내지 않는다.
+- **자동 낭독**을 켜면 같은 조건의 위 표 경보를 화면 언어로 읽는다. 안내는 FIFO 큐에 넣고 한 안내가 끝난 뒤 다음을 재생한다. 같은 경보 ID·같은 단계는 한 번만 넣고, CRITICAL 격상은 다시 넣는다. 재생 전에 해제(`CLEARED`)되거나 확인(`ACKED`)된 경보는 건너뛴다. 한 안내가 실패해도 다음 안내를 재생하고, 화면에는 번역된 짧은 오류만 보인다.
+- 자동 낭독을 끄거나 화면 언어를 바꾸면 진행 중 요청·재생과 대기 큐를 모두 취소한다.
+- 두 설정은 앱 세션 동안 유지된다(관제 → 이력·계획·관리 → 관제). AudioContext와 실시간 경보 구독은 앱에 하나다. 브라우저에 저장하지 않으므로 새로고침·새 브라우저 세션은 음소거로 시작하고, 처음 켤 때는 클릭이 필요하다. 로그아웃하면 음소거로 돌아간다.
+- 경보 패널과 경보 이력의 원인·조치는 `code`별로 화면 언어로 바꾸고, 식별자·노드·작업·차체 번호·시각·숫자는 원문 그대로 둔다. 모양을 알 수 없는 문구(운영자 입력, 설비 알람 코드, 라인 정지 사유)는 원문으로 보인다. 화면에 표시하는 언어는 [관제 화면 번역 API](ui-translations.md)를 사용한다.
 
 ## WebSocket `/topic/alerts`
 

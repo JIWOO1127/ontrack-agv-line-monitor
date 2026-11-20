@@ -44,6 +44,8 @@ ontrack:
   alert:
     # false면 M9(경보 판정·저장·/api/recommendations)를 만들지 않는다. M8이 꺼져 있어도 만들지 않는다
     enabled: ${ALERT_ENABLED:true}
+    ollama-url: ${ONTRACK_ALERT_OLLAMA_URL:}
+    ollama-model: ${ONTRACK_ALERT_OLLAMA_MODEL:qwen3:4b}
     # 해제 기준 이상인 상태가 이 시간(초) 이어지면 해제 (계약 §4 "10초"). 시트에 행이 없다 (decision D-057)
     clear-hold-seconds: 10
     # FAULT를 INV_TRIP으로 볼 인버터 설비. 가정: 인버터 trip 수집(T3-13)이 들어오면 바꾼다 (decision D-059)

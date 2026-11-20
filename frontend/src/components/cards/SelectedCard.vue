@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from '../control/displayText'
 // 선택 카드 자리: plant.selected({ kind, id }) 하나만 보인다. AGV | 설비 | 구역 | 차량 | 충전소
 // 찾는 대상이 아직 없으면(수신 전·보관 기간 지남) 빈 카드에 안내를 보인다.
 import { computed } from 'vue'
@@ -134,15 +135,20 @@ const relay = (k, v) => emit('select', k, v)
   <aside v-else-if="missing" class="ov-card ov-panel" data-test="missing">
     <div class="ov-card-head">
       <span class="mono ov-card-id">{{ id }}</span>
-      <button type="button" class="ov-btn icon ov-close" aria-label="닫기" @click="emit('close')">
+      <button
+        type="button"
+        class="ov-btn icon ov-close"
+        :aria-label="uiText('닫기')"
+        @click="emit('close')"
+      >
         <OvIcon name="close" :size="14" />
       </button>
     </div>
     <div class="ov-empty">
       {{
         loading
-          ? `${KIND_LABEL[kind] || ''} 정보를 불러오는 중`
-          : `${KIND_LABEL[kind] || ''} 정보 없음 (아직 수신 전이거나 보관 기간이 지남)`
+          ? `${uiText(KIND_LABEL[kind] || '')} ${uiText('정보를 불러오는 중')}`
+          : `${uiText(KIND_LABEL[kind] || '')} ${uiText('정보 없음 (아직 수신 전이거나 보관 기간이 지남)')}`
       }}
     </div>
   </aside>

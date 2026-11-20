@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { COLORS, agvColor, grayOf } from './colors'
 import { startTrack, nextTrack, poseAt, hold, laneShift, stepLane } from './interpolate'
 import { makeLabel, disposeObject, setText, setClass } from './sceneUtil'
+import { uiText } from '@/components/control/displayText'
 import { specBodyGroup } from './specBodies'
 
 // 길이(L, 진행 방향) × 높이(H) × 폭(W), m.  PART = 부품 AGV, BODY = 차체 AGV
@@ -258,7 +259,7 @@ export function updateAgvView(v, agv, ctx) {
   // 태그
   const { text, cls } = ctx.tag
   if (text !== v.tagText) {
-    setText(v.stateEl, text ? ` · ${text}` : '')
+    setText(v.stateEl, text ? ` · ${uiText(text)}` : '')
     v.tagText = text
   }
   const className = [

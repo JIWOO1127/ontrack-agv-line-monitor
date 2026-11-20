@@ -1108,6 +1108,7 @@ export function createGenerator(sheets, opts = {}) {
       level: 'CRITICAL',
       title: `${a.agvId} 통신 끊김`,
       target: a.agvId,
+      targetKind: 'AGV',
       causes: ['5초 넘게 상태 메시지 없음'],
     })
   }

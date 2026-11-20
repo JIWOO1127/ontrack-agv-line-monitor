@@ -8,6 +8,7 @@ import { usePlantStore } from '@/stores/plant'
 import * as auth from '@/api/auth'
 import { resetFakeMasterAdmin } from '@/api/masterAdmin'
 import { resetFakeUsers } from '@/api/users'
+import { useControlLocale } from '@/domain/controlLocale'
 import AdminView from '../AdminView.vue'
 
 // 가짜 모드 그대로 쓴다 (화면 → api/masterAdmin → validateMaster 전체 흐름)
@@ -23,8 +24,8 @@ async function setup(path = '/admin') {
   const w = mount(AdminView, { global: { plugins: [pinia, router] }, attachTo: document.body })
   // 기준정보 JSON은 동적 import라 한 번 flush로는 안 끝난다
   await vi.waitFor(() => {
-    if (!w.find('[data-test="current-version"]').exists() && !path.includes('tab=users'))
-      throw new Error('아직 읽는 중')
+    const ready = path.includes('tab=users') || w.find('[data-test="current-version"]').exists()
+    if (!ready) throw new Error('아직 읽는 중')
   })
   await flushPromises()
   return { w, router }
@@ -153,5 +154,26 @@ describe('AdminView', () => {
     const after = w.findAll('[data-test="user-row"]').find((r) => r.text().includes('20261101'))
     expect(after.text()).toContain('중지')
     expect(after.find('[data-test="user-toggle"]').text()).toBe('다시 사용')
+  })
+
+  it('일본어와 중국어 선택 시 관리 탭과 주요 동작을 해당 언어로 표시한다', async () => {
+    const locale = useControlLocale()
+    try {
+      await locale.setLanguage('ja', { translate: false })
+      const { w } = await setup('/admin?tab=equipment')
+      expect(w.find('h1').text()).toBe('管理')
+      expect(w.find('[data-test="tab-master"]').text()).toBe('マスターデータ')
+      expect(w.find('[data-test="row-add"]').text()).toContain('追加')
+      w.unmount()
+
+      await locale.setLanguage('zh-CN', { translate: false })
+      const { w: chinese } = await setup('/admin?tab=users')
+      expect(chinese.find('h1').text()).toBe('管理')
+      expect(chinese.find('[data-test="tab-users"]').text()).toBe('用户')
+      expect(chinese.find('[data-test="user-create"]').text()).toBe('创建')
+      chinese.unmount()
+    } finally {
+      await locale.setLanguage('ko', { translate: false })
+    }
   })
 })

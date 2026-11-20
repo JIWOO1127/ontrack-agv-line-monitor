@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from './displayText'
 // 권고·경보 아래 [확인] 줄. 확인 권한(can('ack'))이 있을 때만 버튼을 보인다.
 // 이미 확인했으면 누가·언제 확인했는지 보인다.
 import { hms } from './format'
@@ -14,9 +15,9 @@ const emit = defineEmits(['ack'])
 
 <template>
   <div v-if="need && canAck" class="ack">
-    <span v-if="alert.level === 'CRITICAL' && alert.state === 'OPEN'" class="is-critical need"
-      >확인 필요</span
-    >
+    <span v-if="alert.level === 'CRITICAL' && alert.state === 'OPEN'" class="is-critical need">{{
+      uiText('확인 필요')
+    }}</span>
     <button
       type="button"
       class="ov-btn primary"
@@ -24,7 +25,7 @@ const emit = defineEmits(['ack'])
       :disabled="busy"
       @click.stop="emit('ack')"
     >
-      {{ busy ? '보내는 중…' : '확인' }}
+      {{ busy ? uiText('보내는 중…') : uiText('확인') }}
     </button>
   </div>
   <div
@@ -32,7 +33,7 @@ const emit = defineEmits(['ack'])
     class="ack done ov-muted"
     data-test="acked"
   >
-    확인함<template v-if="alert.ackedBy"> · {{ alert.ackedBy }}</template>
+    {{ uiText('확인함') }}<template v-if="alert.ackedBy"> · {{ alert.ackedBy }}</template>
     <template v-if="alert.ackedAt">
       · <span class="mono">{{ hms(alert.ackedAt) }}</span></template
     >

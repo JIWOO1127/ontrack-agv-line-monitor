@@ -1,0 +1,70 @@
+// 서버가 만드는 원인·조치 문구 모양 (AgvCommLostNotes, BasicAlertRules, InspectionIdleJudge,
+// LineStopMarginCalculator, AgvPositionEtaSource). [code, 원문, 그대로 남아야 하는 값]
+export const NOTES = [
+  ['COMM_LOST', 'M1-EQ1 신호 없음', ['M1-EQ1']],
+  ['COMM_LOST', 'M5 라인 신호 없음', ['M5']],
+  ['COMM_LOST', 'AGV-B02 신호 없음 · 서버 마지막 수신 기록 없음', ['AGV-B02']],
+  ['AGV_LAST_NODE', '끊기기 직전 위치: 노드 모름 (좌표 x=30.0 y=38.8)', ['x=30.0', 'y=38.8']],
+  ['AGV_LAST_NODE', '끊기기 직전 위치: 모름', []],
+  ['AGV_NO_TRANSFER', '끊기기 직전 작업: 운반 중 아님 (AGV가 받은 주문 없음)', []],
+  [
+    'AGV_NO_TRANSFER',
+    '끊기기 직전 작업: 운반 중 아님 (마지막 주문 T-000777 노드를 모두 지남)',
+    ['T-000777'],
+  ],
+  [
+    'AGV_NO_TRANSFER',
+    '끊기기 직전 작업: 운반 중 아님 (마지막 작업 T-000123 COMPLETED)',
+    ['T-000123', 'COMPLETED'],
+  ],
+  [
+    'AGV_TASK_UNKNOWN',
+    '끊기기 직전 작업: 확인 불가 (주문 T-000999의 FMS 작업 정보 없음 · 남은 노드 모름)',
+    ['T-000999'],
+  ],
+  [
+    'AGV_TASK_UNKNOWN',
+    '끊기기 직전 작업: 확인 불가 (작업 T-000123이(가) AGV-B03에 배정됨)',
+    ['T-000123', 'AGV-B03'],
+  ],
+  [
+    'AGV_TASK_UNKNOWN',
+    '끊기기 직전 작업: 진행 여부 확인 불가 (작업 T-000123 · 단계 TO_DROPOFF · 남은 노드 모름 · 작업 차체 모름)',
+    ['T-000123', 'TO_DROPOFF'],
+  ],
+  [
+    'AGV_LOAD',
+    '끊기기 직전 적재(AGV 보고): 차체 PV5-261116-0003 · 키트 KIT-7',
+    ['PV5-261116-0003', 'KIT-7'],
+  ],
+  ['AGV_LOAD', '끊기기 직전 적재(AGV 보고): 없음', []],
+  [
+    'FIELD_CHECK',
+    '현장 확인 필요: AGV-B01 마지막 위치 모름 · 현장에서 AGV를 찾아 확인 · 운반 작업 진행 여부 확인',
+    ['AGV-B01'],
+  ],
+  ['FIELD_CHECK', '현장 확인 필요: AGV-B01을(를) 노드 D_S2 부근에서 확인 · 적재물 확인', ['D_S2']],
+  ['EQUIP_FAULT', 'M1-EQ1 고장 E-102', ['M1-EQ1', 'E-102']],
+  ['INV_TRIP', 'Q-CV1 고장', ['Q-CV1']],
+  ['LINE_BLOCKED', 'M5 막힘 (작업자 정지)', ['M5', '(작업자 정지)']],
+  ['INSPECTION_IDLE', '다음 차 도착까지 약 312초', ['312']],
+  [
+    'BODY_AGV_SHORTAGE',
+    '가장 가까운 쉬는 차체 AGV: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)',
+    ['AGV-B03', '88', '2', '1'],
+  ],
+  ['BODY_AGV_SHORTAGE', '쉬는 차체 AGV 없음', []],
+  [
+    'CELL_FAULT',
+    'BF 맨 앞 PV5-261116-0004의 목적 셀을 쓸 수 없음: S1(S1-EQ1 FAULT)',
+    ['PV5-261116-0004', 'S1(S1-EQ1 FAULT)'],
+  ],
+  [
+    'CELL_FULL',
+    'BF 맨 앞 PV5-261116-0004의 목적 셀 S2 작업 중, 남은 41초 (고장: S4(S4-EQ1 COMM_LOST))',
+    ['PV5-261116-0004', 'S2', '41', 'S4(S4-EQ1 COMM_LOST)'],
+  ],
+  ['KIT_SHORTAGE', 'S2 셀 키트 결품', ['S2']],
+  ['PRIORITIZE_IDLE_AGV', '유휴 차체 AGV를 BF에 우선 배정', []],
+  ['USE_S4', 'S4(유연 셀) 대체 투입', ['S4']],
+]

@@ -7,6 +7,8 @@ import { createAppRouter } from '@/router'
 import { useSessionStore } from '@/stores/session'
 import * as auth from '@/api/auth'
 import { ApiError } from '@/api/http'
+import * as uiTranslations from '@/api/uiTranslations'
+import { useControlLocale } from '@/domain/controlLocale'
 
 vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
 vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
@@ -59,5 +61,21 @@ describe('LoginView', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').text()).toBe('비활성화 된 계정입니다.')
+  })
+
+  it('베트남어를 고르면 번역 API 없이 로그인 화면을 베트남어로 보여 준다', async () => {
+    const fetch = vi.spyOn(uiTranslations, 'fetchUiTranslations')
+    const { wrapper } = await setup()
+    try {
+      await wrapper.get('[data-test="control-language"]').setValue('vi')
+      await flushPromises()
+      expect(fetch).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Mã nhân viên')
+      expect(wrapper.text()).toContain('Mật khẩu')
+      expect(wrapper.get('button[type="submit"]').text()).toBe('Đăng nhập')
+      expect(wrapper.get('input[name="employeeNo"]').attributes('placeholder')).toBe('8 chữ số')
+    } finally {
+      await useControlLocale().setLanguage('ko', { translate: false })
+    }
   })
 })

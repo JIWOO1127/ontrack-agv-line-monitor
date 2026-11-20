@@ -6,6 +6,7 @@ import { addRow, deleteRow, updateRow } from '@/api/masterAdmin'
 import { EDITABLE_SHEETS, fieldsOf, keyOf } from '@/domain/master/adminFields'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
 import RowForm from './RowForm.vue'
+import { useControlLocale } from '@/domain/controlLocale'
 import '@/components/plans/plans.css'
 import './admin.css'
 
@@ -15,8 +16,30 @@ const props = defineProps({
   version: { type: Number, default: null }, // 화면이 읽은 버전 (If-Match). 모르면 null
 })
 const emit = defineEmits(['applied'])
+const { t } = useControlLocale()
+const FIELD_LABELS = {
+  'AGV ID': ['AGV ID', 'AGV ID', 'AGV ID'],
+  종류: ['Type', '種類', '类型'],
+  '하는 일': ['Job', '作業', '任务'],
+  '대기 스테이션': ['Home station', '待機ステーション', '待机站'],
+  '충전 구역': ['Charging zone', '充電区域', '充电区域'],
+  '충전 진입 (%)': ['Charge threshold (%)', '充電開始 (%)', '充电阈值 (%)'],
+  '충전 완료 (%)': ['Charge complete (%)', '充電完了 (%)', '充电完成 (%)'],
+  '설비 ID': ['Equipment ID', '設備 ID', '设备 ID'],
+  '설비 이름': ['Equipment name', '設備名', '设备名称'],
+  구역: ['Zone', '区域', '区域'],
+  수량: ['Quantity', '数量', '数量'],
+  '데이터 출처': ['Data source', 'データソース', '数据来源'],
+  '접속 주소': ['Endpoint', '接続先', '连接地址'],
+}
+const fieldLabel = (ko) => t(ko, ...(FIELD_LABELS[ko] ?? [ko, ko, ko]))
+const errorDetail = (message) =>
+  t(message || '알 수 없는 오류', message || 'Unknown error', 'サーバーエラー', '服务器错误')
 
-const label = computed(() => EDITABLE_SHEETS[props.sheet]?.label ?? props.sheet)
+const label = computed(() => {
+  const ko = EDITABLE_SHEETS[props.sheet]?.label ?? props.sheet
+  return props.sheet === 'equipment' ? t(ko, 'Equipment', '設備', '设备') : ko
+})
 const key = computed(() => keyOf(props.sheet))
 const columns = computed(() => fieldsOf(props.sheet).filter((f) => f.list))
 const rows = computed(() => props.sheets?.[props.sheet]?.rows ?? [])
@@ -59,10 +82,11 @@ function openEdit(row) {
 }
 
 function explain(e) {
-  if (e?.status === 409) return e.message
-  if (e?.status === 404 || e?.status === 405) return `서버에 아직 이 기능이 없습니다: ${e.message}`
-  if (e?.status === 400 && e.errors?.length) return e.message
-  return `적용하지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+  if (e?.status === 409) return errorDetail(e.message)
+  if (e?.status === 404 || e?.status === 405)
+    return `${t('서버에 아직 이 기능이 없습니다', 'This feature is not available on the server yet', 'この機能はまだサーバーにありません', '服务器尚不支持此功能')}: ${errorDetail(e.message)}`
+  if (e?.status === 400 && e.errors?.length) return errorDetail(e.message)
+  return `${t('적용하지 못했습니다', 'Could not apply changes', '変更を適用できませんでした', '无法应用更改')}: ${errorDetail(e?.message)}`
 }
 
 // 수정: 바뀐 필드만 보낸다 (PATCH)
@@ -84,7 +108,12 @@ async function onSubmit(row) {
   if (form.value.mode === 'edit') {
     body = diff(form.value.row, row)
     if (!Object.keys(body).length) {
-      formMessage.value = '바뀐 값이 없습니다.'
+      formMessage.value = t(
+        '바뀐 값이 없습니다.',
+        'No values changed.',
+        '変更された値がありません。',
+        '没有更改任何值。',
+      )
       return
     }
   }
@@ -96,7 +125,16 @@ async function onSubmit(row) {
       form.value.mode === 'new'
         ? await addRow(props.sheet, body, opts)
         : await updateRow(props.sheet, id, body, opts)
-    const what = form.value.mode === 'new' ? `${row[key.value]} 추가` : `${id} 수정`
+    const what =
+      form.value.mode === 'new'
+        ? t(
+            `${row[key.value]} 추가`,
+            `${row[key.value]} added`,
+            `${row[key.value]} を追加`,
+            `已添加 ${row[key.value]}`,
+            `Đã thêm ${row[key.value]}`,
+          )
+        : t(`${id} 수정`, `${id} updated`, `${id} を更新`, `已更新 ${id}`, `Đã cập nhật ${id}`)
     form.value = null
     emit('applied', { ...r, text: `${label.value} ${what}` })
   } catch (e) {
@@ -118,10 +156,21 @@ async function doDelete() {
   try {
     const r = await deleteRow(props.sheet, id, { version: props.version })
     if (form.value?.row?.[key.value] === id) form.value = null
-    emit('applied', { ...r, text: `${label.value} ${id} 삭제` })
+    emit('applied', {
+      ...r,
+      text: t(
+        `${label.value} ${id} 삭제`,
+        `${label.value} ${id} deleted`,
+        `${label.value} ${id} を削除`,
+        `已删除 ${label.value} ${id}`,
+        `Đã xóa ${label.value} ${id}`,
+      ),
+    })
   } catch (e) {
-    const extra = e?.errors?.length ? ` (${e.errors.map((x) => x.reason).join(', ')})` : ''
-    deleteMessage.value = `${id}를 지우지 못했습니다: ${explain(e)}${extra}`
+    const extra = e?.errors?.length
+      ? ` (${e.errors.map((x) => t(x.reason, 'Validation error', '検証エラー', '验证错误')).join(', ')})`
+      : ''
+    deleteMessage.value = `${t(`${id}를 지우지 못했습니다`, `Could not delete ${id}`, `${id} を削除できませんでした`, `无法删除 ${id}`, `Không thể xóa ${id}`)}: ${explain(e)}${extra}`
   } finally {
     busy.value = false
     confirmRow.value = null
@@ -133,21 +182,36 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
 
 <template>
   <div class="rt" :class="{ 'has-form': form }">
-    <section class="pv-card ad-card" :aria-label="`${label} 목록`">
+    <section
+      class="pv-card ad-card"
+      :aria-label="
+        t(`${label} 목록`, `${label} list`, `${label} 一覧`, `${label} 列表`, `Danh sách ${label}`)
+      "
+    >
       <header class="pv-card-head">
         <h2>{{ label }}</h2>
-        <span class="sub">{{ rows.length }}개</span>
+        <span class="sub">{{
+          t(
+            `${rows.length}개`,
+            `${rows.length} items`,
+            `${rows.length} 件`,
+            `${rows.length} 项`,
+            `${rows.length} mục`,
+          )
+        }}</span>
         <div class="ad-tools pv-right">
           <input
             v-model="query"
             class="ad-input"
             type="search"
-            placeholder="찾기"
-            aria-label="찾기"
+            :placeholder="t('찾기', 'Search', '検索', '搜索')"
+            :aria-label="t('찾기', 'Search', '検索', '搜索')"
             data-test="row-search"
           />
           <button type="button" class="pv-btn primary" data-test="row-add" @click="openNew">
-            {{ label }} 추가
+            {{
+              t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
+            }}
           </button>
         </div>
       </header>
@@ -158,8 +222,10 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
         <table>
           <thead>
             <tr>
-              <th v-for="c in columns" :key="c.key" scope="col">{{ c.label }}</th>
-              <th scope="col"><span class="sr">동작</span></th>
+              <th v-for="c in columns" :key="c.key" scope="col">{{ fieldLabel(c.label) }}</th>
+              <th scope="col">
+                <span class="sr">{{ t('동작', 'Actions', '操作', '操作') }}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -179,17 +245,26 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
               <td>
                 <div class="ad-row-actions">
                   <button type="button" class="pv-btn" data-test="row-edit" @click="openEdit(r)">
-                    수정
+                    {{ t('수정', 'Edit', '編集', '编辑') }}
                   </button>
                   <button type="button" class="pv-btn" data-test="row-delete" @click="askDelete(r)">
-                    삭제
+                    {{ t('삭제', 'Delete', '削除', '删除') }}
                   </button>
                 </div>
               </td>
             </tr>
             <tr v-if="!shown.length">
               <td :colspan="columns.length + 1" class="dim">
-                {{ rows.length ? '찾는 행이 없습니다' : '행이 없습니다' }}
+                {{
+                  rows.length
+                    ? t(
+                        '찾는 행이 없습니다',
+                        'No matching rows',
+                        '一致する行がありません',
+                        '没有匹配的行',
+                      )
+                    : t('행이 없습니다', 'No rows', '行がありません', '没有数据行')
+                }}
               </td>
             </tr>
           </tbody>
@@ -206,26 +281,51 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : v)
       :busy="busy"
       :errors="formErrors"
       :message="formMessage"
-      :title="form.mode === 'new' ? `${label} 추가` : `${form.row[key]} 수정`"
+      :title="
+        form.mode === 'new'
+          ? t(`${label} 추가`, `Add ${label}`, `${label} を追加`, `添加${label}`, `Thêm ${label}`)
+          : t(
+              `${form.row[key]} 수정`,
+              `Edit ${form.row[key]}`,
+              `${form.row[key]} を編集`,
+              `编辑 ${form.row[key]}`,
+              `Sửa ${form.row[key]}`,
+            )
+      "
       @submit="onSubmit"
       @cancel="form = null"
     />
 
     <ConfirmDialog
       :open="!!confirmRow"
-      :title="`${label} 삭제`"
-      confirm-text="삭제"
+      :title="
+        t(`${label} 삭제`, `Delete ${label}`, `${label} を削除`, `删除${label}`, `Xóa ${label}`)
+      "
+      :confirm-text="t('삭제', 'Delete', '削除', '删除')"
       :busy="busy"
       @confirm="doDelete"
       @cancel="confirmRow = null"
     >
       <p class="dlg-text">
         <b class="mono">{{ confirmRow?.[key] }}</b
-        >를 기준정보에서 지웁니다.
+        >{{
+          t(
+            '를 기준정보에서 지웁니다.',
+            ' will be removed from master data.',
+            ' をマスターデータから削除します。',
+            ' 将从主数据中删除。',
+          )
+        }}
       </p>
       <p class="dlg-text sub">
-        새 버전이 만들어지고 FMS·시뮬레이터·화면이 새 기준정보를 다시 읽습니다. 다른 곳이 참조하거나
-        작업 중이면 지워지지 않습니다.
+        {{
+          t(
+            '새 버전이 만들어지고 FMS·시뮬레이터·화면이 새 기준정보를 다시 읽습니다. 다른 곳이 참조하거나 작업 중이면 지워지지 않습니다.',
+            'A new version is created and FMS, simulators, and screens reload it. Referenced or in-use rows cannot be deleted.',
+            '新しいバージョンが作成され、FMS・シミュレーター・画面が再読み込みします。参照中または作業中の行は削除できません。',
+            '系统会创建新版本，FMS、模拟器和界面将重新加载。被引用或正在使用的行无法删除。',
+          )
+        }}
       </p>
     </ConfirmDialog>
   </div>

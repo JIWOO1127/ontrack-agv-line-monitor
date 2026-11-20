@@ -1,4 +1,6 @@
 <script setup>
+import { uiText } from '@/components/control/displayText'
+import { useControlLocale } from '@/domain/controlLocale'
 // 3D 관제 화면: 렌더러·카메라·조명·그리기 루프를 만들고 관제 스토어(usePlantStore)와 연결한다.
 // 배치는 store.layout(기준정보)에서, AGV·설비·차량·경보는 store의 실시간 값에서 그린다.
 // 정적 공장 = buildFactory.js, AGV = agvMesh.js(+ interpolate.js 보간), 라인 위 차체 = bodies.js,
@@ -620,6 +622,12 @@ watch(
     if (scene) buildStatic(layout)
   },
 )
+const { language } = useControlLocale()
+watch(language, () => {
+  statesDirty = true
+  kitDirty = true
+  marksDirty = true
+})
 // 설비·구역·경보 값은 200ms마다 반영되므로, 바뀐 때만 다시 계산
 watch(
   () => [store.equipments, store.zones],
@@ -679,7 +687,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="host" class="factory-scene">
-    <p v-if="webglError" class="fs-webgl-error">{{ webglError }}</p>
+    <p v-if="webglError" class="fs-webgl-error">{{ uiText(webglError) }}</p>
   </div>
 </template>
 

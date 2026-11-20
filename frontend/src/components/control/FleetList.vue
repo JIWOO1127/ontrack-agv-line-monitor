@@ -1,8 +1,9 @@
 <script setup>
+import { uiText } from './displayText'
 // 왼쪽 서랍 "AGV" 탭 (목업 FE-FLT-01): 기준정보 AGV 전부, 상태·배터리·마지막 노드·현재 작업.
 // 줄을 누르면 AGV 카드(select). 계산은 summary.fleetRows.
 import { computed } from 'vue'
-import { AGV_KIND_LABEL, label } from './format'
+import { AGV_KIND_LABEL } from './format'
 import { AGV_STATE_TEXT, fleetRows, fleetSummary } from './summary'
 
 const props = defineProps({
@@ -20,14 +21,14 @@ const stateCls = (s) =>
 <template>
   <div class="ov-sec-title" data-test="fleet-summary">
     <span
-      >가용 <span class="mono">{{ sum.available }}/{{ sum.total }}</span></span
+      >{{ uiText('가용') }} <span class="mono">{{ sum.available }}/{{ sum.total }}</span></span
     >
     <span v-if="sum.master != null" class="ov-faint" style="font-weight: 400"
-      >기준정보 <span class="mono">{{ sum.master }}</span
-      >대</span
+      >{{ uiText('기준정보') }} <span class="mono">{{ sum.master }}</span
+      >{{ uiText('대') }}</span
     >
   </div>
-  <div v-if="!rows.length" class="ov-empty">AGV 없음</div>
+  <div v-if="!rows.length" class="ov-empty">{{ uiText('AGV 없음') }}</div>
   <button
     v-for="r in rows"
     :key="r.agvId"
@@ -37,10 +38,12 @@ const stateCls = (s) =>
     @click="emit('select', 'agv', r.agvId)"
   >
     <span class="mono body">{{ r.agvId }}</span>
-    <span class="spec">{{ label(AGV_KIND_LABEL, r.kind).replace(' AGV', '') }}</span>
+    <span class="spec">{{
+      uiText((AGV_KIND_LABEL[r.kind] || r.kind || '—').replace(' AGV', ''))
+    }}</span>
     <span class="step">
-      <b :class="stateCls(r.state)">{{ AGV_STATE_TEXT[r.state] }}</b>
-      <span v-if="r.reason" class="ov-muted"> · {{ r.reason }}</span>
+      <b :class="stateCls(r.state)">{{ uiText(AGV_STATE_TEXT[r.state]) }}</b>
+      <span v-if="r.reason" class="ov-muted"> · {{ uiText(r.reason) }}</span>
       <span v-else-if="r.taskId" class="ov-muted mono"> · {{ r.taskId }}</span>
       <span v-else-if="r.node" class="ov-faint mono"> · {{ r.node }}</span>
     </span>

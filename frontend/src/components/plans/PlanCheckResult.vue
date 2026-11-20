@@ -2,6 +2,7 @@
 // 투입 계획 검증 결과: 요약(계획 ID·행 수) · 틀린 행 표(행·열·이유 전부) · 같은 파일 안내 · [발행]
 // 발행 버튼은 부모가 권한(can('planUpload'))을 보고 canRelease로 내려 준다.
 import { computed } from 'vue'
+import { useControlLocale } from '@/domain/controlLocale'
 import './plans.css'
 
 const props = defineProps({
@@ -11,6 +12,7 @@ const props = defineProps({
   releasedAlready: { type: Boolean, default: false }, // 같은 계획이 이미 발행됨
 })
 const emit = defineEmits(['release', 'clear'])
+const { t } = useControlLocale()
 
 const errors = computed(() =>
   (props.check.errors || []).slice().sort((a, b) => (a.row ?? 0) - (b.row ?? 0)),
@@ -19,35 +21,47 @@ const releasable = computed(() => props.check.ok && !!props.check.planId && !pro
 </script>
 
 <template>
-  <section class="pv-card" aria-label="검증 결과">
+  <section
+    class="pv-card"
+    :aria-label="t('검증 결과', 'Validation result', '検証結果', '验证结果')"
+  >
     <header class="pv-card-head">
-      <h2>검증 결과</h2>
+      <h2>{{ t('검증 결과', 'Validation result', '検証結果', '验证结果') }}</h2>
       <span v-if="fileName" class="sub">{{ fileName }}</span>
       <span class="pv-badge" :class="check.ok ? 'ok' : 'bad'" data-test="check-state">{{
-        check.ok ? '통과' : '틀린 행 있음'
+        check.ok
+          ? t('통과', 'Passed', '合格', '通过')
+          : t('틀린 행 있음', 'Invalid rows', '不正な行あり', '存在错误行')
       }}</span>
-      <button type="button" class="pv-btn pv-right" @click="emit('clear')">닫기</button>
+      <button type="button" class="pv-btn pv-right" @click="emit('clear')">
+        {{ t('닫기', 'Close', '閉じる', '关闭') }}
+      </button>
     </header>
     <div class="pv-card-body">
       <dl class="sum">
         <div>
-          <dt>계획 ID</dt>
+          <dt>{{ t('계획 ID', 'Plan ID', '計画ID', '计划ID') }}</dt>
           <dd class="mono" data-test="plan-id">{{ check.planId || '—' }}</dd>
         </div>
         <div>
-          <dt>행</dt>
+          <dt>{{ t('행', 'Rows', '行', '行') }}</dt>
           <dd class="mono">{{ check.rowCount ?? '—' }}</dd>
         </div>
         <div>
-          <dt>틀린 곳</dt>
+          <dt>{{ t('틀린 곳', 'Errors', 'エラー', '错误') }}</dt>
           <dd class="mono" :class="{ bad: errors.length }">{{ errors.length }}</dd>
         </div>
       </dl>
 
       <p v-if="check.duplicate" class="note warn" data-test="duplicate">
-        이미 올린 파일입니다. 같은 파일을 두 번 올려도 계획은 하나만 있습니다<template
-          v-if="check.planId"
-        >
+        {{
+          t(
+            '이미 올린 파일입니다. 같은 파일을 두 번 올려도 계획은 하나만 있습니다',
+            'This file was already uploaded. Uploading it twice still creates only one plan',
+            'このファイルはアップロード済みです。同じファイルを再度アップロードしても計画は1件です',
+            '该文件已上传。重复上传仍只会有一个计划',
+          )
+        }}<template v-if="check.planId">
           (<span class="mono">{{ check.planId }}</span
           >)</template
         >.
@@ -58,9 +72,9 @@ const releasable = computed(() => props.check.ok && !!props.check.planId && !pro
         <table>
           <thead>
             <tr>
-              <th class="r">행</th>
-              <th>열</th>
-              <th>이유</th>
+              <th class="r">{{ t('행', 'Row', '行', '行') }}</th>
+              <th>{{ t('열', 'Column', '列', '列') }}</th>
+              <th>{{ t('이유', 'Reason', '理由', '原因') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -72,7 +86,9 @@ const releasable = computed(() => props.check.ok && !!props.check.planId && !pro
           </tbody>
         </table>
       </div>
-      <p v-else-if="check.ok" class="ok-text">틀린 행이 없습니다.</p>
+      <p v-else-if="check.ok" class="ok-text">
+        {{ t('틀린 행이 없습니다.', 'No invalid rows.', '不正な行はありません。', '没有错误行。') }}
+      </p>
 
       <div v-if="canRelease" class="actions">
         <button
@@ -82,13 +98,24 @@ const releasable = computed(() => props.check.ok && !!props.check.planId && !pro
           :disabled="!releasable"
           @click="emit('release', check.planId)"
         >
-          발행
+          {{ t('발행', 'Release', '発行', '发布') }}
         </button>
-        <span v-if="releasedAlready" class="why">이미 발행된 계획입니다</span>
-        <span v-else-if="!check.ok" class="why bad"
-          >틀린 곳을 고쳐 다시 올리세요(계획 시트는 빨간 칸을 고치고 [검증하기]). 틀린 행이 하나라도
-          있으면 발행하지 않습니다.</span
-        >
+        <span v-if="releasedAlready" class="why">{{
+          t(
+            '이미 발행된 계획입니다',
+            'This plan has already been released',
+            'この計画は発行済みです',
+            '该计划已发布',
+          )
+        }}</span>
+        <span v-else-if="!check.ok" class="why bad">{{
+          t(
+            '틀린 곳을 고쳐 다시 올리세요(계획 시트는 빨간 칸을 고치고 [검증하기]). 틀린 행이 하나라도 있으면 발행하지 않습니다.',
+            'Fix the errors and upload again (correct red cells in the plan sheet and select [Validate]). Plans with any invalid row cannot be released.',
+            'エラーを修正して再アップロードしてください（計画シートの赤いセルを修正して［検証］）。不正な行がある計画は発行できません。',
+            '请修正错误后重新上传（修正计划表中的红色单元格并点击“验证”）。存在任何错误行时都无法发布。',
+          )
+        }}</span>
       </div>
     </div>
   </section>

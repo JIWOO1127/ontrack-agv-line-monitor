@@ -12,14 +12,19 @@ import { usePlantStore } from '@/stores/plant'
 import MasterSheetsTab from '@/components/admin/MasterSheetsTab.vue'
 import RowsTab from '@/components/admin/RowsTab.vue'
 import UsersTab from '@/components/admin/UsersTab.vue'
+import { useControlLocale } from '@/domain/controlLocale'
 import '@/components/admin/admin.css'
 
 const TABS = [
-  { id: 'master', label: '기준정보' },
-  { id: 'agvs', label: 'AGV' },
-  { id: 'equipment', label: '설비' },
-  { id: 'users', label: '사용자' },
+  { id: 'master', labels: ['기준정보', 'Master data', 'マスターデータ', '主数据'] },
+  { id: 'agvs', labels: ['AGV', 'AGV', 'AGV', 'AGV'] },
+  { id: 'equipment', labels: ['설비', 'Equipment', '設備', '设备'] },
+  { id: 'users', labels: ['사용자', 'Users', 'ユーザー', '用户'] },
 ]
+const { t } = useControlLocale()
+const tabLabel = (item) => t(...item.labels)
+const errorDetail = (message) =>
+  t(message || '알 수 없는 오류', message || 'Unknown error', 'サーバーエラー', '服务器错误')
 
 const route = useRoute()
 const router = useRouter()
@@ -46,8 +51,13 @@ async function loadVersions() {
     versions.value = []
     versionsError.value =
       e?.status === 404 || e?.status === 405
-        ? '서버에 버전 목록이 아직 없습니다.'
-        : `버전 목록을 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+        ? t(
+            '서버에 버전 목록이 아직 없습니다.',
+            'No version list is available on the server yet.',
+            'サーバーにはまだバージョン一覧がありません。',
+            '服务器上还没有版本列表。',
+          )
+        : `${t('버전 목록을 불러오지 못했습니다', 'Could not load the version list', 'バージョン一覧を読み込めませんでした', '无法加载版本列表')}: ${errorDetail(e?.message)}`
   }
 }
 
@@ -56,13 +66,22 @@ async function load() {
     sheets.value = await fetchMasterSheets()
     loadError.value = ''
   } catch (e) {
-    loadError.value = `기준정보를 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+    loadError.value = `${t('기준정보를 불러오지 못했습니다', 'Could not load master data', 'マスターデータを読み込めませんでした', '无法加载主数据')}: ${errorDetail(e?.message)}`
   }
   await loadVersions()
 }
 
 async function onApplied(r) {
-  const v = r?.version != null ? `v${r.version} 적용됨` : '적용됨'
+  const v =
+    r?.version != null
+      ? t(
+          `v${r.version} 적용됨`,
+          `v${r.version} applied`,
+          `v${r.version} を適用しました`,
+          `已应用 v${r.version}`,
+          `Đã áp dụng v${r.version}`,
+        )
+      : t('적용됨', 'Applied', '適用しました', '已应用')
   applied.value = r?.text ? `${r.text} · ${v}` : v
   if (isFakeMode()) plant.reloadMaster() // 서버 모드는 WebSocket 알림으로 다시 받는다
   await load()
@@ -74,8 +93,12 @@ onMounted(load)
 <template>
   <div class="ad-page">
     <header class="page-head">
-      <h1>관리</h1>
-      <nav class="ad-tabs" role="tablist" aria-label="관리 탭">
+      <h1>{{ t('관리', 'Admin', '管理', '管理') }}</h1>
+      <nav
+        class="ad-tabs"
+        role="tablist"
+        :aria-label="t('관리 탭', 'Admin tabs', '管理タブ', '管理选项卡')"
+      >
         <button
           v-for="t in TABS"
           :key="t.id"
@@ -87,11 +110,11 @@ onMounted(load)
           :data-test="`tab-${t.id}`"
           @click="pick(t.id)"
         >
-          {{ t.label }}
+          {{ tabLabel(t) }}
         </button>
       </nav>
       <span v-if="version != null && tab !== 'users'" class="ver mono" data-test="current-version">
-        기준정보 v{{ version }}
+        {{ t('기준정보', 'Master data', 'マスターデータ', '主数据') }} v{{ version }}
       </span>
     </header>
 
@@ -100,7 +123,9 @@ onMounted(load)
     </p>
     <p v-if="loadError && tab !== 'users'" class="ad-msg bad" role="alert" data-test="load-error">
       {{ loadError }}
-      <button type="button" class="pv-btn" @click="load">다시 읽기</button>
+      <button type="button" class="pv-btn" @click="load">
+        {{ t('다시 읽기', 'Reload', '再読み込み', '重新加载') }}
+      </button>
     </p>
 
     <UsersTab v-if="tab === 'users'" />
@@ -114,7 +139,16 @@ onMounted(load)
       />
       <RowsTab v-else :sheet="tab" :sheets="sheets" :version="version" @applied="onApplied" />
     </template>
-    <p v-else-if="!loadError" class="ad-dim">기준정보를 읽는 중…</p>
+    <p v-else-if="!loadError" class="ad-dim">
+      {{
+        t(
+          '기준정보를 읽는 중…',
+          'Loading master data…',
+          'マスターデータを読み込み中…',
+          '正在加载主数据…',
+        )
+      }}
+    </p>
   </div>
 </template>
 

@@ -1,0 +1,36 @@
+# Use with the root compose.yml. Images are prepared on the connected build PC.
+services:
+  backend:
+    image: ontrack/backend:offline
+    environment:
+      MQTT_URL: tcp://mqtt:1883
+      BOOTSTRAP_ADMIN_EMPLOYEE_NO: ${BOOTSTRAP_ADMIN_EMPLOYEE_NO:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      ONTRACK_ALERT_OLLAMA_URL: http://ollama:11434
+      ONTRACK_ALERT_OLLAMA_MODEL: qwen3:4b
+    networks: [default, ai]
+    depends_on:
+      ollama:
+        condition: service_started
+  frontend:
+    image: ontrack/frontend:offline
+  fms:
+    image: ontrack/fms:offline
+    build: ./fms
+    environment:
+      FMS_MQTT_URL: tcp://mqtt:1883
+      FMS_MASTER_DATA_DIR: /app/master-data
+    volumes:
+      - ./docs/design/master-data:/app/master-data:ro
+    depends_on:
+      - mqtt
+  ollama:
+    image: ontrack/ollama:qwen3-4b-offline
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_KEEP_ALIVE: "30m"
+    networks: [ai]
+networks:
+  ai:
+    internal: true

@@ -1,6 +1,7 @@
 <script setup>
 // 화면 안 확인 대화상자 (브라우저 confirm 대신). Esc = 취소, 열리면 [취소]에 초점.
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useControlLocale } from '@/domain/controlLocale'
 import './plans.css'
 
 const props = defineProps({
@@ -10,6 +11,10 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['confirm', 'cancel'])
+const { t } = useControlLocale()
+const displayConfirmText = computed(() =>
+  props.confirmText === '확인' ? t('확인', 'Confirm', '確認', '确认') : props.confirmText,
+)
 
 const cancelBtn = ref(null)
 function onKey(e) {
@@ -53,7 +58,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           :disabled="busy"
           @click="emit('cancel')"
         >
-          취소
+          {{ t('취소', 'Cancel', 'キャンセル', '取消') }}
         </button>
         <button
           type="button"
@@ -62,7 +67,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           :disabled="busy"
           @click="emit('confirm')"
         >
-          {{ busy ? '보내는 중…' : confirmText }}
+          {{ busy ? t('보내는 중…', 'Sending…', '送信中…', '正在发送…') : displayConfirmText }}
         </button>
       </footer>
     </div>

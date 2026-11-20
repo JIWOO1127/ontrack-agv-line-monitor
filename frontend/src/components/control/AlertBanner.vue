@@ -1,4 +1,5 @@
 <script setup>
+import { localizeAlertTitle, uiText } from './displayText'
 // 경보 배너: 미확인 CRITICAL 경보가 있을 때만 헤더 아래 가운데에 크게 뜬다.
 // 가장 최근 1건 + "외 N건". [자세히]를 누르면 오른쪽 서랍(권고·경보)을 연다.
 import { hms } from './format'
@@ -25,20 +26,22 @@ const emit = defineEmits(['view'])
         <path d="M8 2 14.5 13.5h-13z" stroke-linejoin="round" />
         <path d="M8 6.5v3.5M8 11.6v.4" stroke-linecap="round" />
       </svg>
-      <span class="kind">{{ items[0].kindLabel }}</span>
+      <span class="kind">{{ uiText(items[0].kindLabel) }}</span>
     </div>
     <div class="body">
-      <div class="title">{{ items[0].title }}</div>
+      <div class="title">{{ localizeAlertTitle(items[0].title, items[0].kindLabel) }}</div>
       <div class="meta">
         <span v-if="items[0].target">{{ items[0].target }}</span>
         <span v-if="items[0].ts" class="mono">{{ hms(items[0].ts) }}</span>
         <span v-if="items.length > 1" class="more"
-          >외 <span class="mono">{{ items.length - 1 }}</span
-          >건</span
+          >{{ uiText('외') }} <span class="mono">{{ items.length - 1 }}</span
+          >{{ uiText('건') }}</span
         >
       </div>
     </div>
-    <button type="button" class="ov-btn view" @click="emit('view', items[0])">자세히</button>
+    <button type="button" class="ov-btn view" @click="emit('view', items[0])">
+      {{ uiText('자세히') }}
+    </button>
   </div>
 </template>
 

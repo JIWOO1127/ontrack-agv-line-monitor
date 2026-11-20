@@ -1,5 +1,6 @@
 // 관제 서랍·카드·투입 계획 화면 공용 도우미: 시각·시간 글자, 코드 → 한국어 이름, localStorage 안전 래퍼
 // 코드 이름은 기준정보 공통 코드 시트(docs/design/master-data/codes.json)와 같은 말을 쓴다.
+import { uiText } from './displayText'
 
 const KST = 9 * 3600 * 1000 // 화면 시각은 한국 시간 고정 (브라우저 시간대와 무관)
 const pad = (n) => String(n).padStart(2, '0')
@@ -120,12 +121,12 @@ export const LEG_LABEL = { 1: 'BF → 셀', 2: '셀 → 검사' }
 export const AGV_KIND_LABEL = { BODY: '차체 AGV', PART: '부품 AGV' }
 export const LOAD_TYPE_LABEL = { BODY: '차체', KIT: '키트' }
 
-export const label = (map, code) => (code == null ? '—' : map[code] || code)
+export const label = (map, code) => (code == null ? '—' : uiText(map[code] || code))
 
 // 'NG03' → 'NG03 동작 시험 실패'
 export function ngText(code) {
   if (!code) return ''
-  return NG_LABEL[code] ? `${code} ${NG_LABEL[code]}` : code
+  return NG_LABEL[code] ? `${code} ${uiText(NG_LABEL[code])}` : code
 }
 
 // 설비·구역 상태 → 색 클래스. 정상(가동·대기)은 무채색, 고장 빨강, 정지·결품·막힘 주황, 모름 회색

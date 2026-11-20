@@ -1,11 +1,13 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import { syncDocumentLocale } from '@/router'
 
 const route = useRoute()
 // 로그인 화면에는 헤더가 없다. 처음 경로를 고르는 동안(matched 비어 있음)에도 숨긴다.
 const showHeader = computed(() => route.matched.length > 0 && !route.meta.public)
+watchEffect(() => syncDocumentLocale(route))
 </script>
 
 <template>

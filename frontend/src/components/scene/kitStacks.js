@@ -4,6 +4,9 @@
 // createKitStacks(root, S, onSelect) → { update(rows), dispose() }   rows = domain/kitStock.cellKitRows 결과
 import * as THREE from 'three'
 import { makeLabel, setText, setClass, disposeObject } from './sceneUtil'
+import { useControlLocale } from '@/domain/controlLocale'
+
+const { t } = useControlLocale()
 
 // 키트 도킹 자리 사각형: 도킹 노드 기준 오프셋 (레이아웃 좌표, m). buildFactory의 바닥 선과 같은 값
 export const KIT_PAD = { dx0: 1.4, dx1: 4.0, dy0: -1.3, dy1: 0.7 }
@@ -83,7 +86,17 @@ export function createKitStacks(root, S, onSelect) {
     const boxes = new THREE.Group()
     group.add(boxes)
     const label = makeLabel('fs-kit', 0.5, 1)
-    label.el.title = `${zoneId} 키트 재고 (누르면 구역 카드)`
+    const updateTitle = () => {
+      label.el.title = t(
+        `${zoneId} 키트 재고 (누르면 구역 카드)`,
+        `${zoneId} kit stock (open zone details)`,
+        `${zoneId} キット在庫（区画詳細を開く）`,
+        `${zoneId} 套件库存（打开区域详情）`,
+        `Tồn kho kit ${zoneId} (mở thẻ khu vực)`,
+      )
+    }
+    updateTitle()
+    label.el.addEventListener('pointerenter', updateTitle)
     label.el.addEventListener('click', (ev) => {
       ev.stopPropagation()
       onSelect?.(zoneId)

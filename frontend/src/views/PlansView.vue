@@ -21,9 +21,11 @@ import PlanList from '@/components/plans/PlanList.vue'
 import ConfirmDialog from '@/components/plans/ConfirmDialog.vue'
 import { planSummary } from '@/components/plans/planSummary'
 import { hms } from '@/components/control/format'
+import { useControlLocale } from '@/domain/controlLocale'
 import '@/components/plans/plans.css'
 
 const session = useSessionStore()
+const { t } = useControlLocale()
 const canUpload = computed(() => session.can('planUpload'))
 
 const plans = ref([])
@@ -54,7 +56,7 @@ async function loadPlans() {
     plansError.value = ''
     loadedAt.value = Date.now()
   } catch (e) {
-    plansError.value = `계획 목록을 불러오지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+    plansError.value = `${t('계획 목록을 불러오지 못했습니다', 'Could not load the plan list', '計画一覧を読み込めませんでした', '无法加载计划列表')}: ${e?.message || t('알 수 없는 오류', 'Unknown error', '不明なエラー', '未知错误')}`
   } finally {
     plansLoading.value = false
   }
@@ -66,7 +68,12 @@ async function onFile(file, label = '') {
   checkFromSheet.value = false
   if (!isCsvFile(file)) {
     say(
-      'CSV 파일만 올릴 수 있습니다. 엑셀 표는 복사(Ctrl+C)해 위 계획 시트에 붙여 넣으세요(Ctrl+V).',
+      t(
+        'CSV 파일만 올릴 수 있습니다. 엑셀 표는 복사(Ctrl+C)해 위 계획 시트에 붙여 넣으세요(Ctrl+V).',
+        'Only CSV files can be uploaded. Copy the Excel table (Ctrl+C) and paste it into the plan sheet above (Ctrl+V).',
+        'アップロードできるのはCSVファイルのみです。Excel表をコピー（Ctrl+C）して上の計画シートに貼り付けてください（Ctrl+V）。',
+        '只能上传CSV文件。请复制Excel表格（Ctrl+C）并粘贴到上方计划表中（Ctrl+V）。',
+      ),
       true,
     )
     return
@@ -78,7 +85,11 @@ async function onFile(file, label = '') {
   } catch (e) {
     const c = toCheck(e) // 400 PLAN_INVALID + errors 도 표로
     check.value = c
-    if (!c) say(`올리지 못했습니다: ${e?.message || '알 수 없는 오류'}`, true)
+    if (!c)
+      say(
+        `${t('올리지 못했습니다', 'Upload failed', 'アップロードできませんでした', '上传失败')}: ${e?.message || t('알 수 없는 오류', 'Unknown error', '不明なエラー', '未知错误')}`,
+        true,
+      )
   } finally {
     uploading.value = false
   }
@@ -95,7 +106,10 @@ function onPaste(e) {
   sheet.value.loadText(text)
 }
 async function uploadSheet(rows) {
-  await onFile(sheetFile(rows), `계획 시트 · ${rows.length}행`)
+  await onFile(
+    sheetFile(rows),
+    `${t('계획 시트', 'Plan sheet', '計画シート', '计划表')} · ${rows.length}${t('행', ' rows', '行', '行')}`,
+  )
   checkFromSheet.value = !!check.value
 }
 const sheetErrors = computed(() => (checkFromSheet.value && check.value?.errors) || [])
@@ -119,15 +133,29 @@ async function doRelease() {
   releasing.value = true
   try {
     await releasePlan(id)
-    say(`${id} 계획을 발행했습니다.`)
+    say(
+      t(
+        `${id} 계획을 발행했습니다.`,
+        `Plan ${id} was released.`,
+        `計画${id}を発行しました。`,
+        `计划${id}已发布。`,
+        `Đã phát hành kế hoạch ${id}.`,
+      ),
+    )
     if (check.value?.planId === id) check.value = null
     confirmId.value = null
     await loadPlans()
   } catch (e) {
     say(
       e?.status === 409
-        ? `${id}는 이미 발행된 계획입니다.`
-        : `발행하지 못했습니다: ${e?.message || '알 수 없는 오류'}`,
+        ? t(
+            `${id}는 이미 발행된 계획입니다.`,
+            `Plan ${id} has already been released.`,
+            `計画${id}はすでに発行されています。`,
+            `计划${id}已发布。`,
+            `Kế hoạch ${id} đã được phát hành trước đó.`,
+          )
+        : `${t('발행하지 못했습니다', 'Release failed', '発行できませんでした', '发布失败')}: ${e?.message || t('알 수 없는 오류', 'Unknown error', '不明なエラー', '未知错误')}`,
       true,
     )
     confirmId.value = null
@@ -150,69 +178,153 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 <template>
   <div class="pv-page">
     <header class="page-head">
-      <h1>투입 계획</h1>
-      <span v-if="loadedAt" class="asof mono">기준 시각 {{ hms(loadedAt) }}</span>
+      <h1>{{ t('투입 계획', 'Production plans', '投入計画', '投产计划') }}</h1>
+      <span v-if="loadedAt" class="asof mono"
+        >{{ t('기준 시각', 'As of', '基準時刻', '截至') }} {{ hms(loadedAt) }}</span
+      >
       <dl class="sum" data-test="summary">
         <div>
-          <dt>진행 중 계획</dt>
+          <dt>{{ t('진행 중 계획', 'Active plans', '進行中の計画', '进行中的计划') }}</dt>
           <dd class="mono">{{ summary.inProgress }}</dd>
         </div>
         <div>
-          <dt>발행</dt>
+          <dt>{{ t('발행', 'Released', '発行済み', '已发布') }}</dt>
           <dd class="mono">{{ summary.released }}</dd>
         </div>
         <div>
-          <dt>계획 대수</dt>
-          <dd class="mono">{{ summary.total }}대</dd>
+          <dt>{{ t('계획 대수', 'Planned vehicles', '計画台数', '计划车辆数') }}</dt>
+          <dd class="mono">{{ summary.total }}{{ t('대', ' vehicles', '台', '辆') }}</dd>
         </div>
-        <div title="서버가 진행률을 보내면 채워집니다">
-          <dt>계획 투입</dt>
+        <div
+          :title="
+            t(
+              '서버가 진행률을 보내면 채워집니다',
+              'Filled when the server reports progress',
+              'サーバーが進捗を送信すると表示されます',
+              '服务器发送进度后显示',
+            )
+          "
+        >
+          <dt>{{ t('계획 투입', 'Input', '投入', '投入') }}</dt>
           <dd class="mono">{{ dash(summary.input) }}</dd>
         </div>
-        <div title="서버가 진행률을 보내면 채워집니다">
-          <dt>계획 완료</dt>
+        <div
+          :title="
+            t(
+              '서버가 진행률을 보내면 채워집니다',
+              'Filled when the server reports progress',
+              'サーバーが進捗を送信すると表示されます',
+              '服务器发送进度后显示',
+            )
+          "
+        >
+          <dt>{{ t('계획 완료', 'Completed', '完了', '完成') }}</dt>
           <dd class="mono">{{ dash(summary.done) }}</dd>
         </div>
         <div>
-          <dt>검증 대기</dt>
+          <dt>{{ t('검증 대기', 'Validated', '検証待ち', '待验证') }}</dt>
           <dd class="mono">{{ summary.validated }}</dd>
         </div>
       </dl>
       <button type="button" class="pv-btn" data-test="template" @click="downloadTemplate">
-        CSV 양식 내려받기
+        {{
+          t(
+            'CSV 양식 내려받기',
+            'Download CSV template',
+            'CSVテンプレートをダウンロード',
+            '下载CSV模板',
+          )
+        }}
       </button>
     </header>
 
     <p class="info">
-      열 이름은 정확히 <span class="mono">{{ PLAN_COLUMNS.join(', ') }}</span> 입니다. 사양(spec)은
-      기준정보 사양 시트에 있어야 하고, 수량(qty)은 1 이상 정수, 순번(seq)은 겹치면 안 됩니다. 틀린
-      행이 하나라도 있으면 발행할 수 없습니다. 같은 파일을 두 번 올려도 계획은 하나입니다.
+      {{ t('열 이름은 정확히', 'Column names must be exactly', '列名は正確に', '列名必须为') }}
+      <span class="mono">{{ PLAN_COLUMNS.join(', ') }}</span
+      >.
+      {{
+        t(
+          '사양(spec)은 기준정보 사양 시트에 있어야 하고, 수량(qty)은 1 이상 정수, 순번(seq)은 겹치면 안 됩니다. 틀린 행이 하나라도 있으면 발행할 수 없습니다. 같은 파일을 두 번 올려도 계획은 하나입니다.',
+          'The spec must exist in master data, qty must be a positive integer, and seq values must be unique. A plan cannot be released if any row is invalid. Uploading the same file twice still creates one plan.',
+          'specは基準情報に存在し、qtyは1以上の整数、seqは重複できません。不正な行がある計画は発行できません。同じファイルを再度アップロードしても計画は1件です。',
+          'spec必须存在于基础数据中，qty必须为大于等于1的整数，seq不得重复。存在错误行时无法发布。同一文件重复上传仍只有一个计划。',
+        )
+      }}
     </p>
     <p v-if="!canUpload" class="info ro" data-test="read-only">
-      조회 전용입니다. 올리기·발행은 관제 요원과 관리자만 할 수 있습니다.
+      {{
+        t(
+          '조회 전용입니다. 올리기·발행은 관제 요원과 관리자만 할 수 있습니다.',
+          'Read only. Only operators and administrators can upload and release plans.',
+          '参照専用です。アップロードと発行はオペレーターと管理者のみ行えます。',
+          '当前为只读。仅操作员和管理员可以上传及发布计划。',
+        )
+      }}
     </p>
     <p v-if="message" class="msg" :class="{ bad: messageBad }" role="status" data-test="message">
       {{ message }}
     </p>
 
-    <section v-if="canUpload" class="pv-card" aria-label="계획 올리기" data-test="upload">
+    <section
+      v-if="canUpload"
+      class="pv-card"
+      :aria-label="t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划')"
+      data-test="upload"
+    >
       <header class="pv-card-head">
-        <h2>계획 올리기</h2>
-        <span class="sub"
-          >칸에 바로 적거나 엑셀 표를 붙여 넣고 [검증하기] · 발행은 검증 뒤 [발행]</span
-        >
+        <h2>{{ t('계획 올리기', 'Upload plan', '計画をアップロード', '上传计划') }}</h2>
+        <span class="sub">{{
+          t(
+            '칸에 바로 적거나 엑셀 표를 붙여 넣고 [검증하기] · 발행은 검증 뒤 [발행]',
+            'Enter values or paste an Excel table, then select [Validate]. After validation, select [Release].',
+            'セルに入力またはExcel表を貼り付けて［検証］を選択し、検証後に［発行］します。',
+            '直接输入或粘贴Excel表格后点击“验证”，验证后点击“发布”。',
+          )
+        }}</span>
       </header>
       <div class="pv-card-body">
         <p class="paste-hint" data-test="paste-hint">
-          엑셀에서 계획 표를 골라 <kbd>Ctrl</kbd>+<kbd>C</kbd> → 시트 칸을 누르고
-          <kbd>Ctrl</kbd>+<kbd>V</kbd>. 머리줄(열 이름)까지 복사하면 열 순서가 달라도 맞춰 넣습니다.
-          <b class="star">*</b> 표시 열은 꼭 적어야 합니다.
+          {{
+            t(
+              '엑셀에서 계획 표를 골라',
+              'Select the plan table in Excel',
+              'Excelで計画表を選択し',
+              '在Excel中选择计划表',
+            )
+          }}
+          <kbd>Ctrl</kbd>+<kbd>C</kbd> →
+          {{
+            t(
+              '시트 칸을 누르고',
+              'select a sheet cell and press',
+              'シートのセルを選択して',
+              '点击表格单元格后按',
+            )
+          }}
+          <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+          {{
+            t(
+              '머리줄(열 이름)까지 복사하면 열 순서가 달라도 맞춰 넣습니다. * 표시 열은 꼭 적어야 합니다.',
+              'Include the header row to map columns in any order. Fields marked * are required.',
+              'ヘッダー行を含めると列順が異なっても対応します。*印の列は必須です。',
+              '包含表头时可自动匹配不同列顺序。标有*的列为必填项。',
+            )
+          }}
         </p>
         <PlanSheet ref="sheet" :errors="sheetErrors" :busy="uploading" @upload="uploadSheet" />
         <PlanFileDrop
           compact
           :disabled="uploading"
-          :label="uploading ? '검증하는 중…' : 'CSV 파일로 올리기 — 끌어다 놓거나 눌러서 고르세요'"
+          :label="
+            uploading
+              ? t('검증하는 중…', 'Validating…', '検証中…', '正在验证…')
+              : t(
+                  'CSV 파일로 올리기 — 끌어다 놓거나 눌러서 고르세요',
+                  'Upload CSV — drop or select a file',
+                  'CSVをアップロード — ドロップまたは選択',
+                  '上传CSV — 拖放或选择文件',
+                )
+          "
           @file="onFile"
         />
       </div>
@@ -239,18 +351,25 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 
     <ConfirmDialog
       :open="!!confirmId"
-      title="계획 발행"
-      confirm-text="발행"
+      :title="t('계획 발행', 'Release plan', '計画を発行', '发布计划')"
+      :confirm-text="t('발행', 'Release', '発行', '发布')"
       :busy="releasing"
       @confirm="doRelease"
       @cancel="confirmId = null"
     >
       <p class="dlg-text">
-        <b class="mono">{{ confirmId }}</b> 계획을 발행합니다.
+        <b class="mono">{{ confirmId }}</b>
+        {{ t('계획을 발행합니다.', 'will be released.', 'を発行します。', '将被发布。') }}
       </p>
       <p class="dlg-text sub">
-        발행하면 FMS와 생산 시뮬레이터로 보내져 투입이 시작됩니다. 발행한 계획은 다시 발행할 수
-        없습니다.
+        {{
+          t(
+            '발행하면 FMS와 생산 시뮬레이터로 보내져 투입이 시작됩니다. 발행한 계획은 다시 발행할 수 없습니다.',
+            'Releasing sends the plan to the FMS and production simulator and starts input. A released plan cannot be released again.',
+            '発行するとFMSと生産シミュレーターに送信され、投入が開始されます。発行済みの計画は再発行できません。',
+            '发布后计划将发送至FMS和生产模拟器并开始投入。已发布的计划无法再次发布。',
+          )
+        }}
       </p>
     </ConfirmDialog>
   </div>

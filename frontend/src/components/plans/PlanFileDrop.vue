@@ -1,14 +1,26 @@
 <script setup>
 // CSV 파일 고르기 / 끌어다 놓기. 파일 1개만. 고른 파일은 'file' 이벤트로 올린다.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useControlLocale } from '@/domain/controlLocale'
 import './plans.css'
 
 const props = defineProps({
   disabled: { type: Boolean, default: false },
   compact: { type: Boolean, default: false }, // 한 줄 높이 (계획 시트 아래)
-  label: { type: String, default: '투입 계획 CSV를 끌어다 놓거나 눌러서 고르세요' },
+  label: { type: String, default: '' },
 })
 const emit = defineEmits(['file'])
+const { t } = useControlLocale()
+const displayLabel = computed(
+  () =>
+    props.label ||
+    t(
+      '투입 계획 CSV를 끌어다 놓거나 눌러서 고르세요',
+      'Drop the production-plan CSV here or select a file',
+      '投入計画CSVをドロップするか選択してください',
+      '将投产计划CSV拖放到此处或选择文件',
+    ),
+)
 
 const over = ref(false)
 const input = ref(null)
@@ -59,7 +71,7 @@ function onDrop(e) {
         stroke-linejoin="round"
       />
     </svg>
-    <span>{{ label }}</span>
+    <span>{{ displayLabel }}</span>
     <input
       ref="input"
       type="file"

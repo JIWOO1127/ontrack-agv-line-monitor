@@ -1,4 +1,5 @@
 <script setup>
+import { localizeAlertNote, localizeAlertTitle, uiText } from './displayText'
 // 검사 라인 대기 정지·재가동 권고 카드 (INSPECTION_IDLE, 화면 설계서 §3.4 · interface.md "검사 라인 대기 정지 권고")
 // 다음 차가 Q1에 오기까지 오래 걸리면 Q-CV1 정지 권고(STOP), 곧 오면 재가동 권고(RESTART).
 // Q-CV1을 멈추고 켜는 것은 사람이 작업자 HMI에서 한다. 이 카드는 권고와 [확인]만.
@@ -23,25 +24,27 @@ const stage = computed(() => recommendationStage(props.alert))
     class="rc"
     :class="[`st-${stage.stage}`]"
     :data-stage="stage.stage"
-    aria-label="검사 라인 대기 권고"
+    :aria-label="uiText('검사 라인 대기 권고')"
   >
     <header class="rc-head">
-      <span class="ov-tag stage" :class="stage.cls">{{ stage.text }}</span>
-      <span class="rc-title">{{ alert.title || '검사 라인 대기 권고' }}</span>
+      <span class="ov-tag stage" :class="stage.cls">{{ uiText(stage.text) }}</span>
+      <span class="rc-title">{{ localizeAlertTitle(alert.title, '검사 라인 대기 권고') }}</span>
       <span class="mono ov-muted rc-ts">{{ hms(alert.updatedAt ?? alert.openedAt) }}</span>
     </header>
     <div v-if="alert.target" class="rc-target ov-muted">{{ alert.target }}</div>
 
     <dl class="rc-list facts">
-      <dt>다음 차 도착</dt>
+      <dt>{{ uiText('다음 차 도착') }}</dt>
       <dd>
         <b class="mono big" data-test="next-arrival">{{ mss(alert.nextArrivalSec) }}</b>
-        <span class="ov-muted"> 뒤 Q1 도착 예상</span>
+        <span class="ov-muted"> {{ uiText('뒤 Q1 도착 예상') }}</span>
       </dd>
-      <dt>어느 차</dt>
+      <dt>{{ uiText('어느 차') }}</dt>
       <dd data-test="next-body">
         <template v-if="alert.nextBodyNo">
-          <span>{{ alert.fromCell ? `${alert.fromCell} 셀` : 'BF (셀 없는 차)' }}</span>
+          <span>{{
+            alert.fromCell ? `${alert.fromCell} ${uiText('셀')}` : uiText('BF (셀 없는 차)')
+          }}</span>
           ·
           <button
             type="button"
@@ -51,41 +54,45 @@ const stage = computed(() => recommendationStage(props.alert))
             {{ alert.nextBodyNo }}
           </button>
         </template>
-        <span v-else class="ov-muted">들어올 차 없음</span>
+        <span v-else class="ov-muted">{{ uiText('들어올 차 없음') }}</span>
       </dd>
       <dt>Q-CV1</dt>
       <dd>
         <b :class="stateClass(alert.qcvState)" data-test="qcv">{{
           label(EQUIP_STATE_LABEL, alert.qcvState)
         }}</b>
-        <span class="ov-muted"> · 검사 라인 컨베이어</span>
+        <span class="ov-muted"> {{ uiText('· 검사 라인 컨베이어') }}</span>
       </dd>
       <template v-if="alert.causes?.length">
-        <dt>원인 후보</dt>
+        <dt>{{ uiText('원인 후보') }}</dt>
         <dd>
           <ul>
-            <li v-for="(c, i) in alert.causes" :key="i">{{ c }}</li>
+            <li v-for="(c, i) in alert.causes" :key="i">
+              {{ localizeAlertNote(c, alert.causeNoteCodes?.[i], alert.causeNoteParams?.[i]) }}
+            </li>
           </ul>
         </dd>
       </template>
       <template v-if="alert.suggestions?.length">
-        <dt>조치 제안</dt>
+        <dt>{{ uiText('조치 제안') }}</dt>
         <dd>
           <ul>
-            <li v-for="(s, i) in alert.suggestions" :key="i">{{ s }}</li>
+            <li v-for="(s, i) in alert.suggestions" :key="i">
+              {{ localizeAlertNote(s, alert.actionNoteCodes?.[i], alert.actionNoteParams?.[i]) }}
+            </li>
           </ul>
         </dd>
       </template>
     </dl>
 
     <p v-if="stage.stage === 'stop'" class="guide is-crit" data-test="guide">
-      확인 후 <b>작업자 HMI</b>에서 Q-CV1(검사 라인)을 정지하세요. 차가 오래 오지 않습니다.
+      {{ uiText('확인 후 작업자 HMI에서 Q-CV1(검사 라인)을 정지하세요. 차가 오래 오지 않습니다.') }}
     </p>
     <p v-else-if="stage.stage === 'restart'" class="guide is-warn" data-test="guide">
-      곧 차가 도착합니다. <b>작업자 HMI</b>에서 Q-CV1을 다시 가동하세요 (가속 시간 포함).
+      {{ uiText('곧 차가 도착합니다. 작업자 HMI에서 Q-CV1을 다시 가동하세요 (가속 시간 포함).') }}
     </p>
     <p v-else-if="stage.stage === 'cleared'" class="guide" data-test="guide">
-      권고가 해제되었습니다.
+      {{ uiText('권고가 해제되었습니다.') }}
     </p>
 
     <AckRow

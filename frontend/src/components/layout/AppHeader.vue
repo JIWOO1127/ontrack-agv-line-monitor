@@ -8,20 +8,45 @@ import { usePlantStore } from '@/stores/plant'
 import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
 import { hms } from '@/components/control/format'
 import { agvFeed, ageText, equipFeed } from '@/domain/feedStatus'
+import { useControlLocale } from '@/domain/controlLocale'
+import AlertAudioControls from '@/components/control/AlertAudioControls.vue'
+import DisplayLanguageSettings from './DisplayLanguageSettings.vue'
 import { FAKE_START_OPTIONS, getFakeStart, setFakeStart } from '@/api/fake/runtime'
 
 const session = useSessionStore()
 const plant = usePlantStore()
 const route = useRoute()
 const router = useRouter()
+const { language, restoreLanguage, t } = useControlLocale()
 
 const isFake = apiMode() !== 'server'
 // 가짜 모드 시작 시각 (T3-67): 고르면 새로 고쳐서 그 시각부터 미리 돌린 상태로 다시 시작한다
 const fakeStart = getFakeStart()
 const fakeMenu = ref(false)
-const fakeStartLabel = computed(
-  () => FAKE_START_OPTIONS.find((o) => o.id === fakeStart)?.label ?? '',
-)
+// 시작 시각 이름 (runtime.js의 label은 한국어 원문)
+const FAKE_START_TEXT = {
+  '5m': [
+    '5분 전부터 (기본)',
+    'From 5 min ago (default)',
+    '5 分前から（既定）',
+    '从 5 分钟前开始（默认）',
+    'Từ 5 phút trước (mặc định)',
+  ],
+  '1h': ['1시간 전부터', 'From 1 hour ago', '1 時間前から', '从 1 小时前开始', 'Từ 1 giờ trước'],
+  '2h': ['2시간 전부터', 'From 2 hours ago', '2 時間前から', '从 2 小时前开始', 'Từ 2 giờ trước'],
+  shift: [
+    '오늘 근무 시작부터',
+    'From start of today’s shift',
+    '本日の勤務開始から',
+    '从今天班次开始',
+    'Từ đầu ca hôm nay',
+  ],
+}
+const fakeOptionLabel = (o) => (FAKE_START_TEXT[o.id] ? t(...FAKE_START_TEXT[o.id]) : o.label)
+const fakeStartLabel = computed(() => {
+  const o = FAKE_START_OPTIONS.find((x) => x.id === fakeStart)
+  return o ? fakeOptionLabel(o) : ''
+})
 function chooseFakeStart(id) {
   fakeMenu.value = false
   if (id === fakeStart) return
@@ -29,20 +54,44 @@ function chooseFakeStart(id) {
   window.location.reload()
 }
 // 기준정보에 공장 이름 칸이 없어 목업 문구를 둔다 (빌드 때 VITE_SITE_NAME으로 바꿀 수 있음)
-const SITE_NAME = import.meta.env.VITE_SITE_NAME || 'EVO East 의장 · PV5'
+const siteName = computed(
+  () =>
+    import.meta.env.VITE_SITE_NAME ||
+    t(
+      'EVO East 의장 · PV5',
+      'EVO East Assembly · PV5',
+      'EVO East 組立 · PV5',
+      'EVO East 总装 · PV5',
+    ),
+)
 
 // 실시간 연결 상태. 관제 화면을 떠나면 연결을 닫으므로 그때의 closed는 '꺼짐'(경보 아님)
 const conn = computed(() => {
   const s = plant.realtimeStatus
-  if (s === 'open') return { cls: '', text: '실시간 연결됨' }
-  if (s === 'fake') return { cls: '', text: '가짜 데이터 수신 중' }
-  if (s === 'connecting') return { cls: 'is-warning', text: '연결 중' }
-  if (route.name !== 'control') return { cls: 'is-off', text: '실시간 꺼짐' }
-  return { cls: 'is-critical', text: '연결 끊김' }
+  if (s === 'open')
+    return { cls: '', text: t('실시간 연결됨', 'Live', 'リアルタイム接続中', '实时已连接') }
+  if (s === 'fake')
+    return {
+      cls: '',
+      text: t('가짜 데이터 수신 중', 'Demo feed', 'デモデータ受信中', '正在接收演示数据'),
+    }
+  if (s === 'connecting')
+    return { cls: 'is-warning', text: t('연결 중', 'Connecting', '接続中', '正在连接') }
+  if (route.name !== 'control')
+    return {
+      cls: 'is-off',
+      text: t('실시간 꺼짐', 'Live feed off', 'リアルタイム停止中', '实时数据已关闭'),
+    }
+  return { cls: 'is-critical', text: t('연결 끊김', 'Disconnected', '接続切断', '连接已断开') }
 })
 
 // 라인 상태 요약: 실시간 값이 들어오는 관제 화면에서만 (다른 화면에서는 연결을 닫아 값이 멈춤)
-const LINE_TEXT = { RUN: '가동', STOP: '정지', BLOCKED: '막힘', UNKNOWN: '알 수 없음' }
+const LINE_TEXT = {
+  RUN: ['가동', 'Running', '稼働中', '运行中'],
+  STOP: ['정지', 'Stopped', '停止', '已停止'],
+  BLOCKED: ['막힘', 'Blocked', '滞留', '堵塞'],
+  UNKNOWN: ['알 수 없음', 'Unknown', '不明', '未知'],
+}
 const live = computed(
   () =>
     route.name === 'control' &&
@@ -56,7 +105,26 @@ const lineCls = computed(() =>
 // 바디번호 검색: 찾으면 관제 화면으로 가서 그 차량 카드를 연다.
 // 관제 화면을 아직 안 열어 차량 목록이 비었으면, 관제 화면이 목록을 받은 뒤 찾는다(pending).
 const query = ref('')
-const searchMsg = ref('')
+const searchResult = ref(null)
+const searchMsg = computed(() => {
+  const result = searchResult.value
+  if (!result) return ''
+  if (result.count)
+    return t(
+      `${result.count}대가 맞습니다. 번호를 더 적어 주세요.`,
+      `${result.count} matches. Enter more digits.`,
+      `${result.count} 台が一致しました。番号をさらに入力してください。`,
+      `找到 ${result.count} 辆匹配车辆，请输入更多数字。`,
+      `Có ${result.count} xe phù hợp. Hãy nhập thêm chữ số.`,
+    )
+  return t(
+    `${result.query}을(를) 찾을 수 없습니다.`,
+    `No vehicle found for ${result.query}.`,
+    `${result.query} の車両が見つかりません。`,
+    `找不到编号为 ${result.query} 的车辆。`,
+    `Không tìm thấy xe ${result.query}.`,
+  )
+})
 const pending = ref('')
 function openVehicle(bodyNo) {
   if (route.name !== 'control') router.push({ name: 'control' })
@@ -65,13 +133,13 @@ function openVehicle(bodyNo) {
 function resolve(text) {
   const r = findVehicle(plant.vehicles, text)
   if (r.bodyNo) {
-    searchMsg.value = ''
+    searchResult.value = null
     openVehicle(r.bodyNo)
     query.value = ''
   } else if (r.candidates) {
-    searchMsg.value = `${r.candidates.length}대가 맞습니다. 번호를 더 적어 주세요.`
+    searchResult.value = { count: r.candidates.length }
   } else {
-    searchMsg.value = `${text}을(를) 찾을 수 없습니다.`
+    searchResult.value = { query: text }
   }
 }
 function onSearch() {
@@ -79,7 +147,7 @@ function onSearch() {
   if (!text) return
   if (!Object.keys(plant.vehicles || {}).length) {
     pending.value = text
-    searchMsg.value = ''
+    searchResult.value = null
     if (route.name !== 'control') router.push({ name: 'control' })
     return
   }
@@ -103,6 +171,7 @@ const uph = computed(() =>
 )
 let timer = null
 onMounted(() => {
+  void restoreLanguage()
   timer = setInterval(() => (now.value = new Date()), 1000)
 })
 onUnmounted(() => clearInterval(timer))
@@ -110,6 +179,35 @@ const clock = computed(() => hms(now.value.getTime()))
 
 const agv = computed(() => agvFeed(plant.agvs, now.value.getTime()))
 const eq = computed(() => equipFeed(plant.equipments))
+const agvAge = computed(() => {
+  const seconds = agv.value.ageS
+  if (seconds == null || seconds < 60) return ageText(seconds)
+  const minutes = Math.floor(seconds / 60)
+  return t(
+    `${minutes}분+`,
+    `${minutes} min+`,
+    `${minutes} 分以上`,
+    `${minutes} 分钟以上`,
+    `${minutes} phút+`,
+  )
+})
+const equipmentFeed = computed(() => {
+  const { lost, total } = eq.value
+  if (lost)
+    return t(
+      `끊김 ${lost}`,
+      `${lost} offline`,
+      `切断 ${lost} 台`,
+      `断开 ${lost} 台`,
+      `${lost} mất kết nối`,
+    )
+  return total ? t('정상', 'OK', '正常', '正常') : '—'
+})
+const roleText = computed(() => {
+  if (session.role === 'ADMIN') return t(ROLE_LABEL.ADMIN, 'Administrator', '管理者', '管理员')
+  if (session.role === 'OPERATOR') return t(ROLE_LABEL.OPERATOR, 'Operator', '監視担当者', '监控员')
+  return session.role
+})
 const TONE_CLS = { warning: 'is-warning', critical: 'is-critical', unknown: 'is-off' }
 
 const busy = ref(false)
@@ -131,23 +229,27 @@ async function onLogout() {
   <header class="hdr">
     <div class="hdr-left">
       <RouterLink to="/" class="brand">OnTrack</RouterLink>
-      <span class="site" data-test="site">{{ SITE_NAME }}</span>
-      <nav class="tabs" aria-label="메뉴">
-        <RouterLink to="/" class="tab" exact-active-class="is-active">관제</RouterLink>
-        <RouterLink to="/plans" class="tab" active-class="is-active">투입 계획</RouterLink>
-        <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history"
-          >이력</RouterLink
-        >
-        <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report"
-          >보고서</RouterLink
-        >
+      <span class="site" data-test="site">{{ siteName }}</span>
+      <nav class="tabs" :aria-label="t('메뉴', 'Navigation', 'メニュー', '导航')">
+        <RouterLink to="/" class="tab" exact-active-class="is-active">{{
+          t('관제', 'Control', '監視', '监控')
+        }}</RouterLink>
+        <RouterLink to="/plans" class="tab" active-class="is-active">{{
+          t('투입 계획', 'Plans', '投入計画', '投产计划')
+        }}</RouterLink>
+        <RouterLink to="/history" class="tab" active-class="is-active" data-test="nav-history">{{
+          t('이력', 'History', '履歴', '历史记录')
+        }}</RouterLink>
+        <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report">{{
+          t('보고서', 'Report', 'レポート', '报告', 'Báo cáo')
+        }}</RouterLink>
         <RouterLink
           v-if="session.can('admin')"
           to="/admin"
           class="tab"
           active-class="is-active"
           data-test="nav-admin"
-          >관리</RouterLink
+          >{{ t('관리', 'Admin', '管理', '管理') }}</RouterLink
         >
       </nav>
       <form class="search" role="search" @submit.prevent="onSearch">
@@ -155,10 +257,19 @@ async function onLogout() {
           v-model="query"
           type="search"
           class="search-input"
-          placeholder="바디번호 (예: 0003)"
-          aria-label="바디번호 검색"
+          :placeholder="
+            t(
+              '바디번호 (예: 0003)',
+              'Body number (e.g. 0003)',
+              '車体番号（例：0003）',
+              '车身编号（如 0003）',
+            )
+          "
+          :aria-label="
+            t('바디번호 검색', 'Search by body number', '車体番号で検索', '按车身编号搜索')
+          "
           data-test="search"
-          @input="searchMsg = ''"
+          @input="searchResult = null"
         />
         <span v-if="searchMsg" class="search-msg" role="status" data-test="search-msg">{{
           searchMsg
@@ -172,14 +283,30 @@ async function onLogout() {
           type="button"
           class="badge"
           :aria-expanded="fakeMenu"
-          :title="`서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake) · ${fakeStartLabel}`"
+          :title="`${t(
+            '서버 없이 예시 데이터로 움직입니다 (VITE_API_MODE=fake)',
+            'Example data without a server (VITE_API_MODE=fake)',
+            'サーバーを使わずにサンプルデータを表示します（VITE_API_MODE=fake）',
+            '无需服务器，使用示例数据（VITE_API_MODE=fake）',
+          )} · ${fakeStartLabel}`"
           data-test="fake-badge"
           @click="fakeMenu = !fakeMenu"
         >
-          가짜 데이터<template v-if="fakeStart !== '5m'"> · {{ fakeStartLabel }}</template> ▾
+          {{ t('가짜 데이터', 'Demo', 'デモデータ', '演示数据')
+          }}<template v-if="fakeStart !== '5m'"> · {{ fakeStartLabel }}</template> ▾
         </button>
         <div v-if="fakeMenu" class="fake-menu" role="menu" data-test="fake-menu">
-          <p class="fake-hint">시작 시각을 고르면 그때부터 지금까지 미리 돌려 다시 시작합니다</p>
+          <p class="fake-hint">
+            {{
+              t(
+                '시작 시각을 고르면 그때부터 지금까지 미리 돌려 다시 시작합니다',
+                'Pick a start time to replay from then until now and restart.',
+                '開始時刻を選ぶと、その時刻から現在まで先に進めて再開します。',
+                '选择开始时间后，将从该时间预演到现在并重新开始。',
+                'Chọn thời điểm bắt đầu để chạy lại từ lúc đó đến hiện tại rồi khởi động lại.',
+              )
+            }}
+          </p>
           <button
             v-for="o in FAKE_START_OPTIONS"
             :key="o.id"
@@ -190,18 +317,25 @@ async function onLogout() {
             :data-test="`fake-start-${o.id}`"
             @click="chooseFakeStart(o.id)"
           >
-            {{ o.label }}
+            {{ fakeOptionLabel(o) }}
           </button>
         </div>
       </div>
       <span v-if="live && line.state" class="item line" :class="lineCls" data-test="line">
-        라인 <b>{{ LINE_TEXT[line.state] }}</b>
+        {{ t('라인', 'Line', 'ライン', '生产线') }} <b>{{ t(...LINE_TEXT[line.state]) }}</b>
         <template v-if="line.bfCapacity != null">
           · BF <span class="num">{{ line.bfUsed ?? '—' }}/{{ line.bfCapacity }}</span></template
         >
         <span
           data-test="uph"
-          title="최근 1시간 출고 대수 / 정격 시간당 생산 (화면을 연 뒤 받은 값 기준)"
+          :title="
+            t(
+              '최근 1시간 출고 대수 / 정격 시간당 생산 (화면을 연 뒤 받은 값 기준)',
+              'Units shipped in the past hour / hourly production target',
+              '直近 1 時間の出荷台数 / 時間当たりの生産目標',
+              '最近 1 小时出库数量 / 每小时产量目标',
+            )
+          "
         >
           · UPH
           <span class="num"
@@ -214,20 +348,28 @@ async function onLogout() {
           class="item conn"
           :class="TONE_CLS[agv.tone]"
           data-test="feed-agv"
-          :title="`${conn.text} · AGV 마지막 수신 (5초 이상 지연, 10초 이상 끊김)`"
+          :title="`${conn.text} · ${t('AGV 마지막 수신 (5초 이상 지연, 10초 이상 끊김)', 'Last AGV update (delayed at 5 s, lost at 10 s)', 'AGV 最終受信（5 秒で遅延、10 秒で切断）', 'AGV 最后接收（5 秒为延迟，10 秒为断开）')}`"
         >
           <span class="dot" aria-hidden="true" />
-          AGV <span class="mono">{{ ageText(agv.ageS) }}</span>
+          AGV
+          <span class="mono">{{ agvAge }}</span>
         </span>
         <span
           class="item conn"
           :class="TONE_CLS[eq.tone]"
           data-test="feed-eq"
-          title="설비는 상태가 바뀔 때만 보내므로 통신 끊김 대수로 봅니다"
+          :title="
+            t(
+              '설비는 상태가 바뀔 때만 보내므로 통신 끊김 대수로 봅니다',
+              'Equipment reports state changes. The count shows devices offline.',
+              '設備は状態が変わったときに送信します。切断した設備数を示します。',
+              '设备在状态变化时上报，此处显示离线设备数量。',
+            )
+          "
         >
           <span class="dot" aria-hidden="true" />
-          설비
-          <span class="mono">{{ eq.lost ? `끊김 ${eq.lost}` : eq.total ? '정상' : '—' }}</span>
+          {{ t('설비', 'Equipment', '設備', '设备') }}
+          <span class="mono">{{ equipmentFeed }}</span>
         </span>
       </template>
       <span v-else class="item conn" :class="conn.cls" data-test="conn">
@@ -236,12 +378,16 @@ async function onLogout() {
       </span>
       <span class="item mono clock" data-test="clock">{{ clock }}</span>
       <span v-if="session.user" class="item user">
-        <span class="role" :title="ROLE_LABEL[session.role] ?? session.role">{{
-          session.role
+        <span class="role" :title="roleText">{{
+          language === 'ko' ? session.role : roleText
         }}</span>
         <span class="name">{{ session.user.name }}</span>
       </span>
-      <button type="button" class="logout" :disabled="busy" @click="onLogout">로그아웃</button>
+      <AlertAudioControls v-if="route.name === 'control'" />
+      <DisplayLanguageSettings />
+      <button type="button" class="logout" :disabled="busy" @click="onLogout">
+        {{ t('로그아웃', 'Log out', 'ログアウト', '退出登录') }}
+      </button>
     </div>
   </header>
 </template>
@@ -450,7 +596,17 @@ button.badge {
 .logout:hover {
   color: var(--text-2);
 }
-@media (max-width: 1100px) {
+@media (max-width: 1360px) {
+  .hdr-left,
+  .hdr-right {
+    gap: 9px;
+  }
+  .tab {
+    padding: 0 8px;
+  }
+  .search-input {
+    width: 140px;
+  }
   .clock,
   .site {
     display: none;

@@ -2,7 +2,7 @@
 // 목록 응답은 {items, total}. 모든 함수는 정규화 모양(mappers.js) 배열을 돌려준다.
 // fake: 가짜 발생기(fake/generator.js)의 지금 상태.
 import { apiMode } from './mode'
-import { ApiError, itemsOf, request } from './http'
+import { ApiError, itemsOf, request, requestBlob } from './http'
 import {
   mapAgv,
   mapAlert,
@@ -78,6 +78,16 @@ export async function fetchRecommendations() {
   return (await fakeList('alerts')).filter(
     (a) => (a.kind === 'LINE_STOP_RISK' || a.kind === 'INSPECTION_IDLE') && a.state !== 'CLEARED',
   )
+}
+
+export async function requestAlertAudio(id, language, { signal } = {}) {
+  if (!isServer()) return null
+  const query = new URLSearchParams({ language })
+  const { blob } = await requestBlob(
+    `/api/recommendations/${encodeURIComponent(id)}/briefings/audio?${query}`,
+    { signal },
+  )
+  return blob.size ? blob : null
 }
 
 /**

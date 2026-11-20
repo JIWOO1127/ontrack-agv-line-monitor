@@ -350,6 +350,9 @@ const MARGIN_STATES = ['NUMBER', 'CANNOT_CLEAR', 'NO_RISK']
 // 원인·조치 한 줄: 서버 {code, message} 또는 문자열 → 화면 글자
 const textOf = (c) => (c && typeof c === 'object' ? String(c.message ?? c.code ?? '') : String(c))
 const codeOf = (c) => (c && typeof c === 'object' ? (c.code ?? null) : null)
+// 원인·조치 자리표시자 값(fake 데이터·향후 서버). 없으면 null → 화면이 문구에서 ID·숫자를 꺼낸다
+const paramsOf = (c) =>
+  c && typeof c === 'object' && c.params && typeof c.params === 'object' ? c.params : null
 
 function mapCalc(c) {
   if (!c || typeof c !== 'object') return null
@@ -392,8 +395,13 @@ export function mapAlert(s) {
     calc,
     causes: causes.map(textOf),
     causeCodes: causes.map(codeOf).filter(Boolean),
+    // 줄마다 같은 순서의 code (없으면 null). 화면이 code별로 문구를 번역한다 (displayText.localizeAlertNotes)
+    causeNoteCodes: causes.map(codeOf),
+    causeNoteParams: causes.map(paramsOf),
     suggestions: actions.map(textOf),
     actionCodes: actions.map(codeOf).filter(Boolean),
+    actionNoteCodes: actions.map(codeOf),
+    actionNoteParams: actions.map(paramsOf),
     advice: s.advice === 'STOP' || s.advice === 'RESTART' ? s.advice : null,
     nextArrivalSec: num(pick(s, 'next_arrival_sec', 'nextArrivalSec') ?? calc?.tNextS),
     nextBodyNo: pick(s, 'next_body_no', 'nextBodyNo') ?? null,

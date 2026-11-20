@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from '../control/displayText'
 // 설비 카드 (B16): 상태 · 알람 · 지금 처리 중인 차량 · 실물/가상 · 최근 이벤트 20개
 import { computed } from 'vue'
 import { EQUIP_STATE_LABEL, hms, label, stateClass } from '../control/format'
@@ -28,15 +29,15 @@ const FAULT_EVENTS = new Set(['FAULT', 'DOWN'])
 // 상태 글자: 모르는 상태는 통신 끊김(comm LOST)·받은 적 없음(comm NONE)으로 나눠 보인다
 const stateText = computed(() => {
   const e = props.equipment
-  if (e.state === 'UNKNOWN' && e.comm === 'LOST') return '통신 끊김'
-  if (e.state === 'UNKNOWN' && e.comm === 'NONE') return '받은 적 없음'
+  if (e.state === 'UNKNOWN' && e.comm === 'LOST') return uiText('통신 끊김')
+  if (e.state === 'UNKNOWN' && e.comm === 'NONE') return uiText('받은 적 없음')
   return label(EQUIP_STATE_LABEL, e.state)
 })
 // 현재 값(T3-47): 항목 이름 그대로. null은 그 태그를 못 읽은 것("값 모름")
 const valueRows = computed(() =>
   Object.entries(props.equipment.values || {}).map(([k, v]) => [
     k,
-    v == null ? '값 모름' : String(v),
+    v == null ? uiText('값 모름') : String(v),
     v == null,
   ]),
 )
@@ -50,22 +51,23 @@ const events = computed(() =>
 </script>
 
 <template>
-  <aside class="ov-card ov-panel" :aria-label="`설비 ${equipment.equipId} 상세`">
+  <aside
+    class="ov-card ov-panel"
+    :aria-label="`${uiText('설비')} ${equipment.equipId} ${uiText('상세')}`"
+  >
     <div class="ov-card-head">
       <div class="title">
         <span class="mono ov-card-id">{{ equipment.equipId }}</span>
         <span class="ov-label"
-          >구역 <span class="mono">{{ equipment.zoneId || '—' }}</span></span
+          >{{ uiText('구역') }} <span class="mono">{{ equipment.zoneId || '—' }}</span></span
         >
       </div>
-      <span class="ov-tag" data-test="source">{{
-        SOURCE_LABEL[equipment.source] || equipment.source || '—'
-      }}</span>
+      <span class="ov-tag" data-test="source">{{ label(SOURCE_LABEL, equipment.source) }}</span>
       <button
         type="button"
         class="ov-btn icon ov-close"
-        aria-label="닫기"
-        title="닫기 (Esc)"
+        :aria-label="uiText('닫기')"
+        :title="uiText('닫기 (Esc)')"
         @click="emit('close')"
       >
         <OvIcon name="close" :size="14" />
@@ -74,20 +76,20 @@ const events = computed(() =>
 
     <div class="scroll">
       <dl class="ov-props">
-        <dt>상태</dt>
+        <dt>{{ uiText('상태') }}</dt>
         <dd>
           <b :class="stateClass(equipment.state)" data-test="state">{{ stateText }}</b>
           <span class="ov-muted">
-            · <span class="mono">{{ hms(equipment.updatedAt) }}</span> 갱신</span
+            · <span class="mono">{{ hms(equipment.updatedAt) }}</span> {{ uiText('갱신') }}</span
           >
         </dd>
         <template v-if="equipment.alarm">
-          <dt>알람</dt>
+          <dt>{{ uiText('알람') }}</dt>
           <dd class="is-critical">
             <span class="mono">{{ equipment.alarm.code }}</span> {{ equipment.alarm.text }}
           </dd>
         </template>
-        <dt>현재 차량</dt>
+        <dt>{{ uiText('현재 차량') }}</dt>
         <dd>
           <button
             v-if="equipment.bodyNo"
@@ -97,28 +99,28 @@ const events = computed(() =>
           >
             {{ equipment.bodyNo }}
           </button>
-          <span v-else class="ov-muted">없음</span>
+          <span v-else class="ov-muted">{{ uiText('없음') }}</span>
         </dd>
-        <dt>신호</dt>
+        <dt>{{ uiText('신호') }}</dt>
         <dd>
           {{
             equipment.source === 'REAL'
-              ? '실물 설비 (PLC·인버터)'
+              ? uiText('실물 설비 (PLC·인버터)')
               : equipment.source === 'VIRTUAL'
-                ? '가상 설비 (시뮬레이터)'
+                ? uiText('가상 설비 (시뮬레이터)')
                 : '—'
           }}
         </dd>
       </dl>
 
       <div class="ov-sec-title">
-        <span>현재 값</span>
+        <span>{{ uiText('현재 값') }}</span>
         <span v-if="equipment.valuesTs" class="ov-faint mono" style="font-weight: 400">{{
           hms(equipment.valuesTs)
         }}</span>
       </div>
       <div v-if="!valueRows.length" class="ov-empty" data-test="values-empty">
-        수신 대기 (설비 값을 받은 적 없음)
+        {{ uiText('수신 대기 (설비 값을 받은 적 없음)') }}
       </div>
       <div v-else class="vals">
         <div v-for="[k, v, unknown] in valueRows" :key="k" class="val" data-test="value">
@@ -129,16 +131,16 @@ const events = computed(() =>
 
       <div class="ov-sec-title">
         <span
-          >최근 이벤트 <span class="mono">{{ events.length }}</span></span
+          >{{ uiText('최근 이벤트') }} <span class="mono">{{ events.length }}</span></span
         >
-        <span class="ov-faint" style="font-weight: 400">최근 20개</span>
+        <span class="ov-faint" style="font-weight: 400">{{ uiText('최근 20개') }}</span>
       </div>
-      <div v-if="!events.length" class="ov-empty">이벤트 없음</div>
+      <div v-if="!events.length" class="ov-empty">{{ uiText('이벤트 없음') }}</div>
       <ol v-else class="ev">
         <li v-for="(e, i) in events" :key="`${e.ts}-${i}`" data-test="event">
           <span class="mono ov-muted">{{ hms(e.ts) }}</span>
           <span class="ev-type" :class="{ 'is-critical': FAULT_EVENTS.has(e.type) }">{{
-            EVENT_LABEL[e.type] || e.type
+            label(EVENT_LABEL, e.type)
           }}</span>
           <span class="ev-detail">{{ e.detail }}</span>
         </li>
@@ -151,7 +153,7 @@ const events = computed(() =>
         data-test="act-focus"
         @click="emit('camera', 'focus')"
       >
-        <OvIcon name="focus" :size="13" /> 3D에서 보기
+        <OvIcon name="focus" :size="13" /> {{ uiText('3D에서 보기') }}
       </button>
     </div>
   </aside>

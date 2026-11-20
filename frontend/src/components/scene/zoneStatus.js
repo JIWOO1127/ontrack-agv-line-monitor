@@ -8,6 +8,7 @@
 import * as THREE from 'three'
 import { COLORS, STATE_LABEL, toneColor } from './colors'
 import { makeLabel, setText, setClass } from './sceneUtil'
+import { uiText } from '@/components/control/displayText'
 import { unitLocalX } from './sceneLayout'
 
 const CIRCLED = ['①', '②', '③', '④']
@@ -109,14 +110,17 @@ export function createZoneStatus(root, S, zoneMats, onSelect) {
     for (const t of tags) {
       const z = states.get(t.zoneId)
       const state = z?.state || null
-      setText(t.stateEl, state && state !== 'RUN' ? STATE_LABEL[state] || state : '')
+      setText(t.stateEl, state && state !== 'RUN' ? uiText(STATE_LABEL[state] || state) : '')
       t.dotEls.forEach((d, i) => {
         const s = z?.units?.[t.units[i].id]
         setClass(d, `fs-st-unit ${s ? 'is-' + s.toLowerCase() : 'is-none'}`)
       })
       if (t.infoEl) {
         const cap = z?.bufferCapacity
-        setText(t.infoEl, t.isBuffer && cap != null ? `${z.bufferUsed ?? 0}/${cap}칸` : '')
+        setText(
+          t.infoEl,
+          t.isBuffer && cap != null ? `${z.bufferUsed ?? 0}/${cap}${uiText('칸')}` : '',
+        )
       }
       const tone = z?.tone
       setClass(

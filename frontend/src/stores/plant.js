@@ -105,6 +105,12 @@ export const usePlantStore = defineStore('plant', () => {
   let runToken = 0 // start/stop이 겹칠 때 늦게 끝난 start를 버리기 위한 번호
   let reloadTimer = null // 기준정보 다시 받기 대기
   let reloadSeq = 0 // 다시 받기가 겹칠 때 늦게 끝난 옛 결과를 버리기 위한 번호
+  const alertListeners = new Set()
+
+  function onRealtimeAlert(listener) {
+    alertListeners.add(listener)
+    return () => alertListeners.delete(listener)
+  }
 
   // 서버 값을 기준정보로 채운다: 차량은 라우팅 12단계 틀, 위치 없는 AGV는 앞의 값·홈 스테이션, 설비 구역
   function complete(kind, item, prev) {
@@ -143,7 +149,13 @@ export const usePlantStore = defineStore('plant', () => {
     if (!pending.size) return
     const batch = pending
     pending = new Map()
-    for (const { kind, id, item } of batch.values()) put(kind, id, item)
+    for (const { kind, id, item } of batch.values()) {
+      const previous = kind === 'alert' ? alerts.value[id] : null
+      put(kind, id, item)
+      if (kind === 'alert') {
+        for (const listener of alertListeners) listener(item, previous)
+      }
+    }
   }
 
   function fillList(kind, list) {
@@ -363,6 +375,7 @@ export const usePlantStore = defineStore('plant', () => {
     select,
     clearSelection,
     applyMessage,
+    onRealtimeAlert,
     flush,
     ackAlert,
     camera,

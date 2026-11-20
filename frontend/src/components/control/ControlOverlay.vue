@@ -1,4 +1,5 @@
 <script setup>
+import { uiText } from './displayText'
 // 관제 화면 오버레이: 3D 위에 떠 있는 서랍·배너·선택 카드의 배치와 열림 상태.
 // - 루트는 화면 전체를 덮지만 pointer-events:none → 3D 조작(회전·클릭)을 막지 않는다. 실제 패널·손잡이만 클릭을 받는다.
 // - 서랍은 기본 닫힘(손잡이에 핵심 숫자). 열림 상태는 localStorage에 저장(실패해도 동작).
@@ -59,7 +60,7 @@ async function onAck(id) {
   try {
     await plant.ackAlert(id)
   } catch (e) {
-    ackError.value = `확인을 보내지 못했습니다: ${e?.message || '알 수 없는 오류'}`
+    ackError.value = `${uiText('확인을 보내지 못했습니다')}: ${e?.message || uiText('알 수 없는 오류')}`
   } finally {
     busyIds.value = busyIds.value.filter((x) => x !== id)
   }
@@ -217,12 +218,17 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 왼쪽 서랍: 작업 · 설비 (목업 FE-FLT-01) -->
-    <OvDrawer side="left" :open="ui.left" label="작업 · 설비" @toggle="ui.left = !ui.left">
+    <OvDrawer
+      side="left"
+      :open="ui.left"
+      :label="uiText('작업 · 설비')"
+      @toggle="ui.left = !ui.left"
+    >
       <WorkPanel
         :vehicles="plant.vehicles"
         :tasks="plant.tasks"
         :plans="plans"
-        :plan-error="planError"
+        :plan-error="uiText(planError)"
         :agvs="plant.agvs"
         :equipments="plant.equipments"
         :kit-stocks="plant.kitStocks"
@@ -230,21 +236,26 @@ onBeforeUnmount(() => {
         @select="onSelect"
       />
       <template #handle>
-        <b>작업 · 설비</b>
+        <b>{{ uiText('작업 · 설비') }}</b>
         <span class="h-num"
-          >진행 <span class="mono">{{ taskGroups.active.length }}</span></span
+          >{{ uiText('진행') }} <span class="mono">{{ taskGroups.active.length }}</span></span
         >
         <span class="h-num"
-          >대기 <span class="mono">{{ taskGroups.waiting.length }}</span></span
+          >{{ uiText('대기') }} <span class="mono">{{ taskGroups.waiting.length }}</span></span
         >
         <span v-if="taskGroups.blocked" class="h-num is-warning" data-test="handle-blocked"
-          >막힘 <span class="mono">{{ taskGroups.blocked }}</span></span
+          >{{ uiText('막힘') }} <span class="mono">{{ taskGroups.blocked }}</span></span
         >
       </template>
     </OvDrawer>
 
     <!-- 오른쪽 서랍: 권고 · 경보 -->
-    <OvDrawer side="right" :open="ui.right" label="권고 · 경보" @toggle="ui.right = !ui.right">
+    <OvDrawer
+      side="right"
+      :open="ui.right"
+      :label="uiText('권고 · 경보')"
+      @toggle="ui.right = !ui.right"
+    >
       <p v-if="ackError" class="ack-err is-critical" role="status">{{ ackError }}</p>
       <AlertPanel
         :alerts="panelAlerts"
@@ -254,30 +265,37 @@ onBeforeUnmount(() => {
         @select-vehicle="onSelect('vehicle', $event)"
       />
       <template #handle>
-        <b>권고 · 경보</b>
+        <b>{{ uiText('권고 · 경보') }}</b>
         <span class="h-num" :class="{ 'is-warning': activeRecs }"
-          >권고 <span class="mono">{{ activeRecs }}</span></span
+          >{{ uiText('권고') }} <span class="mono">{{ activeRecs }}</span></span
         >
         <span v-if="unackCount" class="h-num is-critical"
-          >미확인 <span class="mono">{{ unackCount }}</span></span
+          >{{ uiText('미확인') }} <span class="mono">{{ unackCount }}</span></span
         >
       </template>
     </OvDrawer>
 
     <!-- 아래 서랍: 생산 현황 -->
-    <OvDrawer side="bottom" :open="ui.bottom" label="생산 현황" @toggle="ui.bottom = !ui.bottom">
+    <OvDrawer
+      side="bottom"
+      :open="ui.bottom"
+      :label="uiText('생산 현황')"
+      @toggle="ui.bottom = !ui.bottom"
+    >
       <KpiPanel :kpi="kpi" :settings="plant.layout?.SETTINGS" />
       <template #handle>
-        <b>생산 현황</b>
+        <b>{{ uiText('생산 현황') }}</b>
         <span class="h-num"
-          >완료 <span class="mono" data-test="handle-done">{{ doneText(kpi) }}</span></span
+          >{{ uiText('완료') }}
+          <span class="mono" data-test="handle-done">{{ doneText(kpi) }}</span></span
         >
         <span class="h-num" :class="{ 'is-warning': kpiT.uph.tone === 'warning' }"
-          >시간당 <span class="mono" data-test="handle-uph">{{ kpi.uph ?? '—' }}</span
-          >대</span
+          >{{ uiText('시간당') }}
+          <span class="mono" data-test="handle-uph">{{ kpi.uph ?? '—' }}</span
+          >{{ uiText('대') }}</span
         >
         <span class="h-num" :class="{ 'is-warning': kpiT.fpy.tone === 'warning' }"
-          >직행률
+          >{{ uiText('직행률') }}
           <span class="mono" data-test="handle-fpy">{{
             kpi.fpyPct == null ? '—' : `${kpi.fpyPct}%`
           }}</span></span
@@ -286,19 +304,28 @@ onBeforeUnmount(() => {
     </OvDrawer>
 
     <!-- 카메라 버튼 (오른쪽 아래) -->
-    <div v-if="hasCamera" class="slot slot-camera ov-panel" role="group" aria-label="카메라">
+    <div
+      v-if="hasCamera"
+      class="slot slot-camera ov-panel"
+      role="group"
+      :aria-label="uiText('카메라')"
+    >
       <button
         v-for="c in cameraBtns"
         :key="c.name"
         type="button"
         class="cam"
         :disabled="c.name === 'follow' && !agvSelected"
-        :title="c.name === 'follow' && !agvSelected ? 'AGV나 차량을 먼저 선택하세요' : c.label"
-        :aria-label="c.label"
+        :title="
+          c.name === 'follow' && !agvSelected
+            ? uiText('AGV나 차량을 먼저 선택하세요')
+            : uiText(c.label)
+        "
+        :aria-label="uiText(c.label)"
         @click="plant.camera(c.name)"
       >
         <OvIcon :name="c.name" :size="16" />
-        <span class="ov-sr">{{ c.label }}</span>
+        <span class="ov-sr">{{ uiText(c.label) }}</span>
       </button>
     </div>
   </div>

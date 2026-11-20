@@ -5,6 +5,9 @@
 import * as THREE from 'three'
 import { COLORS, agvColor } from './colors'
 import { makeLabel, fmtMmss, setText, setClass, disposeObject } from './sceneUtil'
+import { useControlLocale } from '@/domain/controlLocale'
+
+const { t } = useControlLocale()
 import { AGV_SIZE } from './agvMesh'
 
 const MAX_DASHES = 1200 // 경로 점선 조각 최대 수 (미리 버퍼를 잡아 둠)
@@ -129,7 +132,7 @@ export function createOverlays(root, S) {
   }
 
   // ctx = { agv(store 값), view(agvMesh 객체), route(sceneLayout.agvRoute 결과|null), marks(alertMarks 결과) }
-  function update(ctx, t) {
+  function update(ctx, time) {
     // 1) 선택 AGV
     const { agv, view: v } = ctx
     if (!agv || !v) {
@@ -158,14 +161,24 @@ export function createOverlays(root, S) {
       if (end) {
         const w = tw(end.x, end.y)
         dest.position.set(w.x, 0.03, w.z)
-        setText(destLabel.el, `목적지: ${r.destLabel} · 도착 ${fmtMmss(r.etaS)}`)
+        const eta = fmtMmss(r.etaS)
+        setText(
+          destLabel.el,
+          t(
+            `목적지: ${r.destLabel} · 도착 ${eta}`,
+            `Destination: ${r.destLabel} · ETA ${eta}`,
+            `目的地：${r.destLabel} · 到着 ${eta}`,
+            `目的地：${r.destLabel} · 预计到达 ${eta}`,
+            `Đích đến: ${r.destLabel} · dự kiến đến ${eta}`,
+          ),
+        )
       }
     }
 
     // 2) 경보 위치
     const byKey = new Map((ctx.marks || []).map((m) => [m.key, m]))
     for (const m of byKey.values()) alarmMark(m)
-    const pulse = 1 + 0.2 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / PULSE_SEC))
+    const pulse = 1 + 0.2 * (0.5 - 0.5 * Math.cos((2 * Math.PI * time) / PULSE_SEC))
     for (const [key, a] of alarmMarks) {
       const m = byKey.get(key)
       a.ring.visible = a.label.obj.visible = !!m
