@@ -460,15 +460,16 @@ class ReassignStalledAgvTest {
         assertEquals(STALLED, second.agvId(), "풀린 뒤에는 다시 후보");
     }
 
-    // ---- 기준정보 ----
-    @Test
-    void stallTimeIsTwentySecondsWithoutTheRowAndReadFromTheRow() throws Exception {
-        java.nio.file.Path src = java.nio.file.Path.of("..", "docs", "design", "master-data");
-        assertEquals(Duration.ofSeconds(20), com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader.load(src)
-                .settings().agvStallAfter(), "행이 없으면 20초(가정)");
+    // ---- 기준정보 (T3-104: 저장소 값 / 행 없음 기본값 / 값 바꿈 반영을 따로 확인) ----
+    private static final java.nio.file.Path MASTER = java.nio.file.Path.of("..", "docs", "design", "master-data");
+    private static final String STALL_ROW = "AGV 진행 없음 판정 시간";
+    private static final java.util.regex.Pattern STALL_VALUE = java.util.regex.Pattern.compile(
+            "(?<head>\"item\": \"" + STALL_ROW + "\",\\s*\"value\": )(?<v>\\d+)");
 
+    /** 저장소 기준정보를 임시 폴더에 복사하고 settings.json 글을 고쳐 쓴다. 원본은 건드리지 않는다. */
+    private static java.nio.file.Path masterWithSettings(java.util.function.UnaryOperator<String> edit) throws Exception {
         java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("md-stall");
-        try (var files = java.nio.file.Files.list(src)) {
+        try (var files = java.nio.file.Files.list(MASTER)) {
             for (java.nio.file.Path f : files.toList()) {
                 if (java.nio.file.Files.isRegularFile(f)) {
                     java.nio.file.Files.copy(f, dir.resolve(f.getFileName()));
@@ -477,13 +478,35 @@ class ReassignStalledAgvTest {
         }
         java.nio.file.Path settings = dir.resolve("settings.json");
         String text = java.nio.file.Files.readString(settings, java.nio.charset.StandardCharsets.UTF_8);
-        String marker = "\"item\": \"통신 끊김 판정 시간\"";
-        assertTrue(text.contains(marker));
-        assertFalse(text.contains("AGV 진행 없음 판정 시간"), "행이 생기면 이 시험의 끼워 넣기를 값 바꾸기로 고친다");
-        String changed = text.replace(marker,
-                "\"item\": \"AGV 진행 없음 판정 시간\", \"value\": 7, \"unit\": \"초\"},\n    {" + marker);
+        String changed = edit.apply(text);
+        assertTrue(!changed.equals(text), "settings.json을 실제로 고쳤다");
         java.nio.file.Files.writeString(settings, changed, java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(Duration.ofSeconds(7),
-                com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader.load(dir).settings().agvStallAfter());
+        return dir;
+    }
+
+    private static Duration stallAfter(java.nio.file.Path dir) throws Exception {
+        return com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader.load(dir).settings().agvStallAfter();
+    }
+
+    @Test
+    void repositoryMasterDataReadsTheStallTimeFromItsRow() throws Exception {
+        String text = java.nio.file.Files.readString(MASTER.resolve("settings.json"),
+                java.nio.charset.StandardCharsets.UTF_8);
+        java.util.regex.Matcher m = STALL_VALUE.matcher(text);
+        assertTrue(m.find(), "저장소 기준정보에 \"" + STALL_ROW + "\" 행이 있다(T3-75)");
+        assertEquals(Duration.ofSeconds(Long.parseLong(m.group("v"))), stallAfter(MASTER), "행의 값을 그대로 쓴다");
+    }
+
+    @Test
+    void stallTimeIsTwentySecondsWithoutTheRow() throws Exception {
+        java.nio.file.Path dir = masterWithSettings(
+                t -> t.replace("\"item\": \"" + STALL_ROW + "\"", "\"item\": \"지운 행\""));
+        assertEquals(Duration.ofSeconds(20), stallAfter(dir), "행이 없으면 20초(가정)");
+    }
+
+    @Test
+    void changingTheRowValueChangesTheStallTime() throws Exception {
+        java.nio.file.Path dir = masterWithSettings(t -> STALL_VALUE.matcher(t).replaceFirst("${head}7"));
+        assertEquals(Duration.ofSeconds(7), stallAfter(dir), "값을 바꾸면 그 값으로 판정한다");
     }
 }
