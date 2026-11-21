@@ -9,6 +9,9 @@ const props = defineProps({
   unit: { type: String, default: '' },
   height: { type: Number, default: 180 },
   highlight: { type: Number, default: null },
+  // 기준선 {value, label}: 시간당 계획처럼 막대와 비교할 값 (눈금 끝도 이 값까지 늘린다)
+  refLine: { type: Object, default: null },
+  intY: { type: Boolean, default: false }, // 건수처럼 정수 눈금만
   ariaLabel: { type: String, default: '막대 차트' },
 })
 
@@ -20,7 +23,9 @@ const totals = computed(() =>
   props.buckets.map((b) => (b.values || []).reduce((s, v) => s + (Number(v) || 0), 0)),
 )
 const empty = computed(() => !props.buckets.length || totals.value.every((t) => t <= 0))
-const ticks = computed(() => niceTicks(Math.max(0, ...totals.value)))
+const ticks = computed(() =>
+  niceTicks(Math.max(0, props.refLine?.value || 0, ...totals.value), 4, props.intY ? 1 : 0),
+)
 const top = computed(() => ticks.value.at(-1) || 1)
 const plotH = computed(() => props.height - PAD.t - PAD.b)
 const plotW = W - PAD.l - PAD.r
@@ -87,6 +92,13 @@ const bars = computed(() =>
           <line :x1="PAD.l" :x2="W - PAD.r" :y1="yOf(t)" :y2="yOf(t)" />
           <text :x="PAD.l - 6" :y="yOf(t) + 3" text-anchor="end">{{ fmt(t) }}</text>
         </g>
+      </g>
+      <g v-if="refLine && refLine.value > 0" class="ref" data-test="ref-line">
+        <title>{{ refLine.label }} {{ fmt(refLine.value) }}{{ unit }}</title>
+        <line :x1="PAD.l" :x2="W - PAD.r" :y1="yOf(refLine.value)" :y2="yOf(refLine.value)" />
+        <text :x="PAD.l + 4" :y="yOf(refLine.value) - 5">
+          {{ refLine.label }} {{ fmt(refLine.value) }}
+        </text>
       </g>
       <g
         v-for="b in bars"
@@ -169,5 +181,15 @@ svg {
 }
 .muted {
   color: var(--text-3);
+}
+.ref line {
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.ref text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  fill: var(--text);
 }
 </style>

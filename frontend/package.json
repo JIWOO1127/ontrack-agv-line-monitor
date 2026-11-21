@@ -15,6 +15,9 @@
   },
   "dependencies": {
     "@stomp/stompjs": "^7.5.0",
+    "docx": "^9.16.0",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^4.2.1",
     "pinia": "^4.0.3",
     "three": "^0.170.0",
     "vue": "^3.5.42",

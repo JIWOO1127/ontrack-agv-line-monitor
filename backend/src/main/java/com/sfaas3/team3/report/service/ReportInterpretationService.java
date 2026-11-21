@@ -18,6 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 운영 보고서 AI 해석 (T3-74, docs/api/report-frontend.md 요청 B).
  * 화면이 결정론적으로 집계한 요약(summary)만 받아 프롬프트를 만들고, 모델이 실제로 만든 문장을 그대로 돌려준다.
+ * 보고서 종류(summary.report: ops·bottleneck·daily·shift·quality)마다 그 보고서의 목적에 맞는 지시와 응답 제목을 쓴다
+ * ({@link ReportInterpretationProfile}). 값이 없으면 관제 근무 정리, 모르는 값이면 400.
  * 실패하면 503(AI_UNAVAILABLE) — 고정 문장으로 대신하지 않는다.
  */
 @Service
@@ -25,23 +27,11 @@ public class ReportInterpretationService {
 
     /** 요약 JSON 최대 길이(글자). 원시 기록을 통째로 보내지 못하게 막는다 */
     static final int MAX_SUMMARY_CHARS = 12_000;
+    /** 모델 호출 최대 횟수(처음 + 일시적 불량이면 두 번 더). 11/21 화면에서 교대 인수인계는 두 번 시도로도 10번 중 2번이 실패했다 */
+    private static final int MAX_ATTEMPTS = 3;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     // 식별자를 모델에 보내지 않는다: 차체 번호(PV5-…), 사번(8자리 숫자)
     private static final Pattern IDENTIFIER = Pattern.compile("PV5-\\d{6}-\\d+|(?<!\\d)\\d{8}(?!\\d)");
-
-    static final String RULES = """
-            너는 자동차 의장 공장 관제 시스템의 운영 보고서에 붙일 '검토용 해석 초안'을 쓴다.
-            아래 JSON은 화면이 실제 조회 데이터로 결정론적으로 집계한 값이다. status 뜻: ok=집계함, insufficient=표본 부족, none=집계 없음, error=조회 실패.
-            규칙:
-            1. JSON에 있는 수치만 인용한다. 새 수치·사건·설비 이름을 만들지 않는다.
-            2. 원인이나 인과관계를 단정하지 않는다. '원인으로 확인되었다'·'때문이다'라고 쓰지 않고 '가능성'·'확인이 필요하다'로만 쓴다.
-            3. status가 insufficient·none·error인 영역은 판단하지 말고 데이터가 부족하다고만 쓴다.
-            4. now_snapshot에 든 값(현재 미확인 경보, 진행 중 작업)은 조회 시점 한 번의 값이다. 기간 추세로 말하지 않는다.
-            5. limits(데이터 한계)를 고려해, 잘렸을 수 있는 영역은 그렇다고 밝힌다.
-            6. 서로 다른 영역의 수치를 이어 붙여 새 관계를 만들지 않는다(예: 경보 건수와 작업 건수를 묶어 말하지 않는다).
-            7. JSON 키 이름(영어)을 쓰지 말고 '생산', '운송 작업', '경보', '설비 이벤트'처럼 한국어로 부른다.
-            8. 한국어로만 쓴다. JSON으로만 답한다: {"meaning": 운영상 의미 2~3문장, "checks": 다음에 확인할 항목 2~4개(어떤 기록을 서로 대조할지 구체적으로)}
-            """;
 
     private final ReportInterpreter interpreter;
     private final JsonMapper json = JsonMapper.builder().build();
@@ -54,6 +44,7 @@ public class ReportInterpretationService {
         if (summary == null || summary.isEmpty()) {
             throw new RequestValidationException("summary", "보고서 요약이 비어 있습니다.");
         }
+        ReportInterpretationProfile profile = profileOf(summary.get("report"));
         String summaryJson = json.writeValueAsString(summary);
         if (summaryJson.length() > MAX_SUMMARY_CHARS) {
             throw new RequestValidationException("summary",
@@ -63,12 +54,54 @@ public class ReportInterpretationService {
             throw new RequestValidationException("summary",
                     "요약에 차체 번호·사번 같은 식별자를 넣지 않습니다.");
         }
-        ReportInterpreter.Interpretation out = interpreter.interpret(RULES + "\n데이터(JSON):\n" + summaryJson);
+        ReportInterpreter.Interpretation out = interpretWithRetry(profile, summaryJson);
         return new Result(out.model(), out.text(), OffsetDateTime.now(KST).truncatedTo(ChronoUnit.MILLIS),
                 unverifiedNumbers(out.text(), summaryJson));
     }
 
-    private static final Pattern NUMBER = Pattern.compile("(?<![\\d.])\\d+(?:\\.\\d+)?");
+    /** 작은 모델이 가끔 내는 일시적 불량(빈 문장·형식 오류·지시문을 베껴 쓴 응답)은 MAX_ATTEMPTS번까지 다시 부른다. 그 밖의 실패는 바로 알린다. */
+    private ReportInterpreter.Interpretation interpretWithRetry(ReportInterpretationProfile profile, String summaryJson) {
+        ReportInterpreterException last = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            try {
+                ReportInterpreter.Interpretation out = interpretOnce(profile, summaryJson);
+                if (!profile.echoesFormatHint(out.text())) {
+                    return out;
+                }
+                // 해석 대신 형식 설명이 나왔다. 그대로 내보내면 안내문이 AI 문장처럼 보이므로 쓰지 않는다
+                last = new ReportInterpreterException(
+                        "AI 해석 서버가 해석 대신 형식 설명을 그대로 돌려주었습니다. 다시 시도해 주세요.", true);
+            } catch (ReportInterpreterException e) {
+                if (!e.retryable()) {
+                    throw e;
+                }
+                last = e;
+            }
+        }
+        throw last;
+    }
+
+    private ReportInterpreter.Interpretation interpretOnce(ReportInterpretationProfile profile, String summaryJson) {
+        return interpreter.interpret(profile.prompt(summaryJson), profile.labels());
+    }
+
+    /** 요약의 report 값으로 그 보고서의 지시를 고른다. 없으면 관제 근무 정리, 모르는 값이면 모델에 보내지 않고 400 */
+    private static ReportInterpretationProfile profileOf(Object report) {
+        if (report == null) {
+            return ReportInterpretationProfile.OPS;
+        }
+        if (report instanceof String key) {
+            try {
+                return ReportInterpretationProfile.of(key);
+            } catch (IllegalArgumentException e) {
+                // 문자열이 아닌 값과 같은 오류로 알린다
+            }
+        }
+        throw new RequestValidationException("summary.report",
+                "알 수 없는 보고서 종류입니다. 쓸 수 있는 값: " + String.join(", ", ReportInterpretationProfile.keys()));
+    }
+
+    private static final Pattern NUMBER =Pattern.compile("(?<![\\d.])\\d+(?:\\.\\d+)?");
 
     /**
      * 모델 문장에 나온 숫자 중 보낸 요약(JSON)에 없는 것 (나온 순서, 중복 없음). 결정론적 검사라 지어낸 수치를 사람이 바로 본다.

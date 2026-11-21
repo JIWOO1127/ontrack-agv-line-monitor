@@ -23,8 +23,8 @@ export const REPORT_LABELS = {
 }
 export const labelOf = (map, key) => (map && map[key]) || key
 
-const val = (v, unit = '') => (v == null ? '-' : `${v}${unit}`)
-const esc = (s) => String(s ?? '-').replace(/\|/g, '\\|')
+export const val = (v, unit = '') => (v == null ? '-' : `${v}${unit}`)
+export const esc = (s) => String(s ?? '-').replace(/\|/g, '\\|')
 const hhmm = (ms) => formatKst(ms).slice(11)
 const dist = (d, unit) =>
   `중앙값 ${val(d.median, unit)} · p90 ${val(d.p90, unit)} · 최소 ${val(d.min, unit)} · 최대 ${val(d.max, unit)} (${d.n}건)`
@@ -35,7 +35,7 @@ function sectionHead(title, section) {
   return head
 }
 
-function table(header, rows) {
+export function table(header, rows) {
   if (!rows.length) return ['- 없음']
   return [
     `| ${header.map((h) => h.title).join(' | ')} |`,
@@ -163,7 +163,7 @@ function flowPart(fl) {
   return out
 }
 
-function aiPart(ai) {
+export function aiPart(ai) {
   const out = ['## AI 해석 (검토용 초안)', '']
   if (ai?.status === 'ok')
     out.push(
@@ -215,8 +215,8 @@ export function reportToMarkdown(report, opts = {}) {
   return out.join('\n')
 }
 
-/** 파일 이름: ontrack-report-YYYYMMDD-HHmm.md (생성 시각, KST) */
-export function reportFileName(report) {
+/** 파일 이름: ontrack-report-YYYYMMDD-HHmm.<ext> (생성 시각, KST). ext 기본은 md */
+export function reportFileName(report, ext = 'md') {
   const t = formatKst(report.generatedAt).replace(/[-: ]/g, '')
-  return `ontrack-report-${t.slice(0, 8)}-${t.slice(8, 12)}.md`
+  return `ontrack-report-${t.slice(0, 8)}-${t.slice(8, 12)}.${ext}`
 }

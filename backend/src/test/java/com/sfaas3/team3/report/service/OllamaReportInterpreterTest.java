@@ -67,6 +67,55 @@ class OllamaReportInterpreterTest {
     }
 
     @Test
+    void 종류별_제목으로_엮는다_모델이_제목을_따라_써도_한_번만() throws Exception {
+        String url = start(200, chat("{\"meaning\": \"병목 해석: 대기는 M1 앞에 몰렸다\", \"checks\": [\"- M1 시간대별 대기 확인\", \"작업 시간과 대조\"]}"), 0);
+        var out = new OllamaReportInterpreter(url, "llama3.2:latest", 5)
+                .interpret("프롬프트", new ReportInterpreter.Labels("병목 해석", "추가로 확인할 항목"));
+        assertThat(out.text()).isEqualTo("병목 해석:\n대기는 M1 앞에 몰렸다\n\n추가로 확인할 항목:\n- M1 시간대별 대기 확인\n- 작업 시간과 대조");
+    }
+
+    @Test
+    void 제목을_안_정하면_기존_제목을_쓴다() throws Exception {
+        String url = start(200, chat("{\"meaning\": \"설명\", \"checks\": [\"확인\"]}"), 0);
+        var out = new OllamaReportInterpreter(url, "llama3.2:latest", 5).interpret("프롬프트");
+        assertThat(out.text()).isEqualTo("운영상 의미:\n설명\n\n다음 확인 항목:\n- 확인");
+    }
+
+    @Test
+    void 확인_항목이_없으면_확인_항목_제목은_빼고_종류_제목만_쓴다() throws Exception {
+        String url = start(200, chat("{\"meaning\": \"설명\", \"checks\": []}"), 0);
+        var out = new OllamaReportInterpreter(url, "llama3.2:latest", 5)
+                .interpret("프롬프트", new ReportInterpreter.Labels("인계 요점", "다음 조가 먼저 확인할 항목"));
+        assertThat(out.text()).isEqualTo("인계 요점:\n설명");
+    }
+
+    @Test
+    void 모델이_낸_불량_응답은_다시_시도할_수_있는_실패이고_연결_문제는_아니다() throws Exception {
+        // 빈 문장·JSON이 아닌 응답: 모델이 가끔 내는 일시적 불량 → 한 번 더 부르면 된다
+        String empty = start(200, chat("{\"meaning\": \"  \", \"checks\": []}"), 0);
+        assertThat(retryable(() -> new OllamaReportInterpreter(empty, "qwen3:4b", 5).interpret("p"))).isTrue();
+        server.stop(0);
+        String notJson = start(200, chat("Okay, let me think about this."), 0);
+        assertThat(retryable(() -> new OllamaReportInterpreter(notJson, "qwen3:4b", 5).interpret("p"))).isTrue();
+        server.stop(0);
+        // 오류 상태·연결 실패·주소 없음·클라우드 모델: 다시 불러도 같다 → 재시도하지 않는다
+        String err = start(500, "{\"error\":\"boom\"}", 0);
+        assertThat(retryable(() -> new OllamaReportInterpreter(err, "qwen3:4b", 5).interpret("p"))).isFalse();
+        assertThat(retryable(() -> new OllamaReportInterpreter("http://127.0.0.1:1", "qwen3:4b", 2).interpret("p"))).isFalse();
+        assertThat(retryable(() -> new OllamaReportInterpreter("", "qwen3:4b", 5).interpret("p"))).isFalse();
+        assertThat(retryable(() -> new OllamaReportInterpreter(err, "x:cloud", 5).interpret("p"))).isFalse();
+    }
+
+    private static boolean retryable(Runnable call) {
+        try {
+            call.run();
+            throw new AssertionError("실패해야 한다");
+        } catch (ReportInterpreterException e) {
+            return e.retryable();
+        }
+    }
+
+    @Test
     void 주소가_없으면_부르지_않고_실패() {
         assertThatThrownBy(() -> new OllamaReportInterpreter("", "qwen3:4b", 5).interpret("p"))
                 .isInstanceOf(ReportInterpreterException.class).hasMessageContaining("설정되지 않았습니다");

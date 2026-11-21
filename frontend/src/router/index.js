@@ -50,6 +50,8 @@ export const routes = [
     path: '/report',
     name: 'report',
     component: () => import('@/views/ReportView.vue'),
+    // 보고서 종류는 ?type= (없거나 모르는 값이면 기본 종류)
+    props: (route) => ({ type: typeof route.query.type === 'string' ? route.query.type : '' }),
     meta: { title: '관제 근무 정리' },
   },
   {

@@ -1,0 +1,338 @@
+/* 보고서 공통 스타일 (ReportShell·각 보고서 본문이 같이 쓴다). 전역으로 새지 않게 .rp-page 아래에만 건다 */
+/* 목업 틀: 헤더 아래 전체 폭, 흰 띠(머리·조건 바)와 12px 간격 본문, 카드 머리는 선으로 나눔 */
+/* 보고서 색 규칙: 파랑 = 보는 지표, 회색 = 목표·맥락, 주황 = 두 번째 계열, 빨강·노랑 = 상태 전용(글자 병기) */
+.rp-page {
+  --rp-blue: #2a78d6;
+  --rp-blue-dark: #104281;
+  --rp-gray: #c9c9c3;
+  --rp-orange: #d9822b;
+  height: calc(100vh - var(--header-h, 48px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+}
+.rp-page > * {
+  flex: none;
+}
+.rp-page .page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.rp-page .page-head h1 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.rp-page .rp-bar {
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.rp-page .strip {
+  margin: 0;
+  padding: 6px 16px;
+  background: var(--critical-bg);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.rp-page .rp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 24px;
+}
+.rp-page .badge {
+  font-size: var(--fs-sm);
+  color: var(--warning);
+  background: var(--warning-bg);
+  padding: 2px 8px;
+  border-radius: var(--radius);
+}
+.rp-page .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.rp-page .presets {
+  display: flex;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 2px 10px 4px;
+  margin: 0;
+}
+.rp-page .presets legend {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.rp-page .meta {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+.rp-page .card {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0 12px 12px;
+}
+.rp-page .card h2 {
+  margin: 0 -12px 12px;
+  padding: 9px 12px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.rp-page .card h3 {
+  margin: 10px 0 6px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.rp-page .card h3 small {
+  font-weight: 400;
+  color: var(--text-3);
+  margin-left: 6px;
+}
+.rp-page .card p {
+  margin: 4px 0;
+}
+.rp-page .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+.rp-page .tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+.rp-page .tile.warn {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+.rp-page .tl {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.rp-page .tv {
+  font-size: var(--fs-num);
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+.rp-page .ts {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.rp-page .findings {
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+.rp-page .grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 24px;
+}
+@media (max-width: 900px) {
+  .rp-page .grid2 {
+    grid-template-columns: 1fr;
+  }
+}
+.rp-page .span2 {
+  grid-column: 1 / -1;
+}
+.rp-page .st {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  margin-left: 8px;
+  color: var(--text-2);
+}
+.rp-page .st.insufficient,
+.rp-page .st.none {
+  color: var(--text-3);
+}
+.rp-page .st.error {
+  color: var(--critical);
+}
+.rp-page .tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+.rp-page .tbl th,
+.rp-page .tbl td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.rp-page .tbl th {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.rp-page .tbl .num {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+.rp-page .tbl tr.bad td {
+  color: var(--critical);
+}
+.rp-page .barcell {
+  display: grid;
+  grid-template-columns: 1fr 64px;
+  align-items: center;
+  gap: 6px;
+}
+.rp-page .bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.rp-page .bars li {
+  display: grid;
+  grid-template-columns: 64px 1fr 32px;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.rp-page .bars .t,
+.rp-page .barcell .n,
+.rp-page .bars .n {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.rp-page .bars .n,
+.rp-page .barcell .n {
+  text-align: right;
+}
+.rp-page .bar {
+  height: 10px;
+  background: var(--surface-2);
+}
+.rp-page .bar i {
+  display: block;
+  height: 100%;
+  background: var(--text-2);
+  border-radius: 0 4px 4px 0;
+}
+.rp-page .bars li.peak .bar i {
+  background: var(--text);
+}
+.rp-page .muted {
+  color: var(--text-3);
+}
+.rp-page .err {
+  color: var(--critical);
+}
+.rp-page .ai-meta {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.rp-page .ai-warn {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  color: var(--warning);
+}
+.rp-page .ai-text {
+  white-space: pre-wrap;
+  background: var(--surface-2);
+  border-left: 3px solid var(--line-strong);
+  padding: 8px 12px;
+  margin-top: 6px;
+}
+.rp-page details.card summary {
+  margin: 0 -12px;
+  padding: 9px 12px;
+  min-height: 38px;
+  cursor: pointer;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.rp-page details.card[open] summary {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.rp-page details.card ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.rp-page .rp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.rp-page .rp-tabs a {
+  padding: 8px 12px;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.rp-page .rp-tabs a.active {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+/* ───────── 인쇄 / PDF로 저장 (T3-99) ─────────
+   앱 틀이 height:100% + overflow:hidden이라 그대로 두면 첫 장만 나온다. 보고서 화면이 있을 때만 풀어 준다.
+   조회 조건 바·탭·헤더·버튼은 종이에 필요 없어 숨기고, 카드는 쪽 사이에서 잘리지 않게 한다. */
+@page {
+  margin: 12mm;
+}
+@media print {
+  html:has(.rp-page),
+  body:has(.rp-page),
+  #app:has(.rp-page),
+  .app:has(.rp-page),
+  .app:has(.rp-page) .app-main {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .app:has(.rp-page) .hdr {
+    display: none !important;
+  }
+  .rp-page {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .rp-page .rp-tabs,
+  .rp-page .rp-bar,
+  .rp-page .pv-btn,
+  .rp-page .rp-noprint {
+    display: none !important;
+  }
+  .rp-page .card {
+    break-inside: avoid;
+  }
+  .rp-page .card h2,
+  .rp-page .card h3 {
+    break-after: avoid;
+  }
+}

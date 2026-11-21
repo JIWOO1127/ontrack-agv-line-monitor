@@ -1,0 +1,339 @@
+<script setup>
+// 관제 근무 정리 본문: 요약 → 경보·정지 권고 → 설비 → 차량 흐름 (T3-72). 틀(기간·AI·출처)은 ReportShell.
+import { computed } from 'vue'
+import { formatKst } from '@/domain/report'
+import { REPORT_LABELS as L, STATUS_TEXT, labelOf } from '@/domain/reportMarkdown'
+import ColumnChart from '@/components/report/ColumnChart.vue'
+import HBarChart from '@/components/report/HBarChart.vue'
+import HistogramChart from '@/components/report/HistogramChart.vue'
+import TimelineChart from '@/components/report/TimelineChart.vue'
+import BoxPlotChart from '@/components/report/BoxPlotChart.vue'
+import MiniChart from '@/components/report/MiniChart.vue'
+
+const props = defineProps({ report: { type: Object, required: true } })
+
+const s = computed(() => props.report.sections)
+const hhmm = (ms) => formatKst(ms).slice(11)
+const num = (v, unit = '') => (v == null ? '-' : `${v}${unit}`)
+
+// 차트 입력 (집계 결과 → 차트 props). 경보 등급은 상태 색 + 범례 글자로 구분
+const ALERT_SERIES = [
+  { name: '위험', color: 'var(--critical)' },
+  { name: '주의·알림', color: 'var(--warning)' },
+]
+const alertBuckets = computed(() =>
+  (s.value?.alerts.hourlyByLevel || []).map((h) => ({
+    label: hhmm(h.hour),
+    values: [h.critical, h.other],
+  })),
+)
+const peakIndex = computed(() => {
+  const al = s.value?.alerts
+  return al?.peak ? al.hourly.findIndex((h) => h.hour === al.peak.hour) : null
+})
+const repeatRows = computed(() =>
+  (s.value?.alerts.repeat || []).map((r) => ({
+    label: `${labelOf(L.alertKind, r.kind)} · ${r.target}`,
+    value: r.count,
+    valueText: `${r.count}건`,
+    note: `${r.pct}% · 누적 ${r.cumPct}%`,
+  })),
+)
+const downRows = computed(() =>
+  (s.value?.equipment.downTop || []).map((d) => ({
+    label: d.zoneId ? `${d.equipId} (${d.zoneId})` : d.equipId,
+    value: d.minutes,
+    valueText: `${d.minutes}분`,
+    note: `${d.count}회 · 누적 ${d.cumPct}%`,
+  })),
+)
+const timelineRows = computed(() =>
+  (s.value?.equipment.timeline || []).map((t) => ({
+    label: t.equipId,
+    sub: t.zoneId ?? '',
+    intervals: t.intervals,
+  })),
+)
+const leadMarkers = computed(() => {
+  const fl = s.value?.flow
+  if (!fl) return []
+  return [
+    { value: fl.lead.median, label: '중앙값' },
+    { value: fl.lead.p90, label: 'p90' },
+    { value: fl.fenceMin, label: '이상치 기준' },
+  ].filter((m) => m.value != null)
+})
+const stepRows = computed(() =>
+  (s.value?.flow.steps || []).map((st) => ({
+    label: st.rework ? `${st.stepId} (재작업 ${st.rework})` : st.stepId,
+    box: st.box,
+    n: st.n,
+  })),
+)
+
+// 요약 지표 칸: 값이 없으면 '-'
+const tiles = computed(() => {
+  if (!s.value) return []
+  const { alerts: al, equipment: eq, flow: fl } = s.value
+  const bad = (sec) => (sec.status === 'error' ? '조회 실패' : null)
+  return [
+    {
+      key: 'alerts',
+      label: '경보 발생',
+      value: bad(al) ?? `${al.count}건`,
+      sub: al.status === 'error' ? '' : `위험 ${al.critical}건 · 시간당 ${num(al.perHour)}건`,
+      mini:
+        al.status === 'error'
+          ? null
+          : {
+              kind: 'bars',
+              items: al.hourly.map((h) => ({ label: hhmm(h.hour), value: h.count })),
+              unit: '건',
+              highlight: peakIndex.value,
+            },
+    },
+    {
+      key: 'ack',
+      label: '확인까지 (중앙값)',
+      value: bad(al) ?? (al.ackSec.median == null ? '-' : `${al.ackSec.median}초`),
+      sub: al.status === 'error' ? '' : `표본 ${al.ackSec.n}건`,
+      mini: al.status === 'error' ? null : { kind: 'box', box: al.ackBox, unit: '초' },
+    },
+    {
+      key: 'open',
+      label: '지금 미확인',
+      value: bad(al) ?? `${al.unackedNow}건`,
+      sub: al.status === 'error' ? '' : `30분 넘게 열림 ${al.standing.length}건`,
+      warn: al.status !== 'error' && al.unackedNow > 0,
+      mini:
+        al.status === 'error'
+          ? null
+          : {
+              kind: 'stack',
+              items: [
+                { label: '미확인', value: al.unackedNow, color: 'var(--warning)' },
+                { label: '확인함(해제 전)', value: al.ackedNow, color: 'var(--text-3)' },
+              ],
+              unit: '건',
+            },
+    },
+    {
+      key: 'down',
+      label: '설비 고장 정지',
+      value: bad(eq) ?? `${eq.downTotalMin}분`,
+      sub: eq.status === 'error' ? '' : `${eq.downEquip}대 · ${eq.downCount}회`,
+      mini:
+        eq.status === 'error'
+          ? null
+          : {
+              kind: 'bars',
+              items: eq.downTop.map((d) => ({ label: d.equipId, value: d.minutes })),
+              unit: '분',
+              highlight: eq.downTop.length ? 0 : null,
+            },
+    },
+    {
+      key: 'lead',
+      label: '차량 리드타임 (중앙값)',
+      value: bad(fl) ?? (fl.lead.median == null ? '-' : `${fl.lead.median}분`),
+      sub: fl.status === 'error' ? '' : `완료 ${fl.completed}대 · 이상치 ${fl.outliers.length}대`,
+      mini:
+        fl.status === 'error'
+          ? null
+          : {
+              kind: 'bars',
+              items: fl.histogram.map((b) => ({ label: `${b.from}~${b.to}분`, value: b.count })),
+              unit: '대',
+            },
+    },
+  ]
+})
+</script>
+
+<template>
+  <!-- 1. 요약 -->
+  <section class="card" data-test="summary">
+    <h2>요약</h2>
+    <div class="tiles">
+      <div
+        v-for="t in tiles"
+        :key="t.key"
+        :class="['tile', { warn: t.warn }]"
+        :data-test="`tile-${t.key}`"
+      >
+        <span class="tl">{{ t.label }}</span>
+        <strong class="tv">{{ t.value }}</strong>
+        <MiniChart v-if="t.mini" v-bind="t.mini" />
+        <span class="ts">{{ t.sub }}</span>
+      </div>
+    </div>
+    <ul v-if="report.findings.length" class="findings" data-test="findings">
+      <li v-for="f in report.findings" :key="f">{{ f }}</li>
+    </ul>
+    <p v-else class="muted">기간 안에 요약할 기록이 없습니다.</p>
+  </section>
+
+  <!-- 2. 경보·정지 권고 -->
+  <section class="card" data-test="sec-alerts">
+    <h2>
+      경보·정지 권고
+      <span :class="['st', s.alerts.status]">{{ STATUS_TEXT[s.alerts.status] }}</span>
+    </h2>
+    <p v-if="s.alerts.status === 'error'" class="err">{{ s.alerts.error }}</p>
+    <div v-else class="grid2">
+      <div>
+        <h3>
+          시간대별 발생
+          <small v-if="s.alerts.peak"
+            >가장 많은 시간 {{ hhmm(s.alerts.peak.hour) }} ({{ s.alerts.peak.count }}건)</small
+          >
+        </h3>
+        <ColumnChart
+          v-if="s.alerts.count"
+          :buckets="alertBuckets"
+          :series="ALERT_SERIES"
+          unit="건"
+          :highlight="peakIndex"
+        />
+        <p v-else class="muted">기간 안 경보가 없습니다.</p>
+      </div>
+      <div>
+        <h3>
+          반복 경보 상위
+          <small v-if="s.alerts.top5Pct != null"
+            >상위 {{ s.alerts.repeat.length }}개가 전체의 {{ s.alerts.top5Pct }}%</small
+          >
+        </h3>
+        <HBarChart v-if="s.alerts.repeat.length" :rows="repeatRows" data-test="repeat" />
+        <p v-else class="muted">-</p>
+      </div>
+      <div>
+        <h3>
+          확인까지 걸린 시간 (초)
+          <small>표본 {{ s.alerts.ackSec.n }}건</small>
+        </h3>
+        <BoxPlotChart
+          v-if="s.alerts.ackBox"
+          :rows="[{ label: '확인까지', box: s.alerts.ackBox, n: s.alerts.ackSec.n }]"
+          unit="초"
+          data-test="ack-box"
+        />
+        <p v-else class="muted">표본이 5건 미만이라 분포를 그리지 않습니다.</p>
+      </div>
+      <div>
+        <h3>
+          해제까지 걸린 시간 (분)
+          <small>표본 {{ s.alerts.clearMin.n }}건</small>
+        </h3>
+        <BoxPlotChart
+          v-if="s.alerts.clearBox"
+          :rows="[{ label: '해제까지', box: s.alerts.clearBox, n: s.alerts.clearMin.n }]"
+          unit="분"
+          data-test="clear-box"
+        />
+        <p v-else class="muted">표본이 5건 미만이라 분포를 그리지 않습니다.</p>
+      </div>
+      <div v-if="s.alerts.standing.length" class="span2" data-test="standing">
+        <h3>30분 넘게 열려 있는 경보 <small>지금 값</small></h3>
+        <table class="tbl">
+          <tbody>
+            <tr v-for="(a, i) in s.alerts.standing" :key="i">
+              <td>{{ labelOf(L.level, a.level) }}</td>
+              <td>{{ labelOf(L.alertKind, a.kind) }}</td>
+              <td>{{ a.target }}</td>
+              <td>{{ labelOf(L.alertState, a.state) }}</td>
+              <td class="num">{{ a.openMin }}분째</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 설비 -->
+  <section class="card" data-test="sec-equipment">
+    <h2>
+      설비
+      <span :class="['st', s.equipment.status]">{{ STATUS_TEXT[s.equipment.status] }}</span>
+    </h2>
+    <p v-if="s.equipment.status === 'error'" class="err">{{ s.equipment.error }}</p>
+    <template v-else>
+      <p>
+        고장 정지 합계 {{ s.equipment.downTotalMin }}분 ({{ s.equipment.downEquip }}대,
+        {{ s.equipment.downCount }}회) · 통신 끊김 {{ s.equipment.commLost }}회
+      </p>
+      <div v-if="s.equipment.timeline.length" class="grid2">
+        <div>
+          <h3>고장 정지 시간 상위 <small>누적 비중</small></h3>
+          <HBarChart :rows="downRows" data-test="down-top" />
+        </div>
+        <div>
+          <h3>
+            설비별 정지 시점 <small>정지 긴 설비 {{ s.equipment.timeline.length }}대</small>
+          </h3>
+          <TimelineChart
+            :rows="timelineRows"
+            :from="report.period.from"
+            :to="report.period.to"
+            :format-tick="hhmm"
+            data-test="down-timeline"
+          />
+        </div>
+      </div>
+      <p v-else class="muted">기간 안 고장 정지가 없습니다.</p>
+    </template>
+  </section>
+
+  <!-- 4. 차량 흐름 -->
+  <section class="card" data-test="sec-flow">
+    <h2>
+      차량 흐름 <span :class="['st', s.flow.status]">{{ STATUS_TEXT[s.flow.status] }}</span>
+    </h2>
+    <p v-if="s.flow.status === 'error'" class="err">{{ s.flow.error }}</p>
+    <template v-else>
+      <p>
+        완료 {{ s.flow.completed }}대 (시간당 {{ num(s.flow.perHour) }}대) · 투입
+        {{ s.flow.started }}대 · 지금 진행 중 {{ s.flow.wipNow }}대 · 재작업
+        {{ s.flow.reworkTotal }}회
+      </p>
+      <div class="grid2">
+        <div>
+          <h3>
+            리드타임 분포 (투입 → 완료, 분)
+            <small v-if="s.flow.lead.n"
+              >중앙값 {{ num(s.flow.lead.median) }} · p90 {{ num(s.flow.lead.p90) }} ·
+              {{ s.flow.lead.n }}대</small
+            >
+          </h3>
+          <HistogramChart
+            v-if="s.flow.histogram.length"
+            :bins="s.flow.histogram"
+            :markers="leadMarkers"
+            unit="분"
+            data-test="lead-hist"
+          />
+          <p v-else class="muted">완료 차량이 5대 미만이라 분포를 그리지 않습니다.</p>
+          <template v-if="s.flow.outliers.length">
+            <h3>
+              이상치 <small>{{ s.flow.fenceMin }}분 초과 (IQR 기준)</small>
+            </h3>
+            <table class="tbl" data-test="outliers">
+              <tbody>
+                <tr v-for="o in s.flow.outliers" :key="o.bodyNo">
+                  <td>{{ o.bodyNo }}</td>
+                  <td>{{ labelOf(L.spec, o.spec) }}</td>
+                  <td class="num">{{ o.min }}분</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+        </div>
+        <div>
+          <h3>공정별 머문 시간 (분) <small>중앙값 긴 순 · 병목 후보</small></h3>
+          <BoxPlotChart v-if="s.flow.steps.length" :rows="stepRows" unit="분" data-test="steps" />
+          <p v-else class="muted">기간 안에 끝난 공정 기록이 없습니다.</p>
+        </div>
+      </div>
+    </template>
+  </section>
+</template>

@@ -479,6 +479,7 @@ group('AI 해석에 보낼 요약', () => {
       expect(text).not.toContain(id)
     expect(text).not.toMatch(/(?<!\d)\d{8}(?!\d)/)
     expect(ai).not.toHaveProperty('findings')
+    expect(ai.report).toBe('ops') // 서버가 이 값으로 보고서에 맞는 지시를 고른다
     expect(ai.period).toEqual({
       from: '2026-11-18T09:30:00+09:00',
       to: '2026-11-18T10:30:00+09:00',

@@ -6,7 +6,7 @@
 import { ALERT_KIND_LABEL } from '@/components/control/format'
 
 export const KST_OFFSET_MS = 9 * 3600_000
-const HOUR = 3600_000
+export const HOUR = 3600_000
 export const MIN_SAMPLE = 5 // 분위수·이상치를 말할 최소 건수
 export const MAX_PERIOD_MS = 7 * 24 * HOUR // 브라우저 집계 한도 (서버 기간 API 전까지)
 // 서버 보관 범위 (docs/api/alerts.md, docs/api/tracking.md)
@@ -16,7 +16,7 @@ export const RETENTION = {
   equipEventsPerDevice: 20, // 설비별 상태 기록 최근 20개
 }
 
-const isTime = (v) => typeof v === 'number' && Number.isFinite(v)
+export const isTime = (v) => typeof v === 'number' && Number.isFinite(v)
 const pad = (n) => String(n).padStart(2, '0')
 
 /* ───────── KST 시각 ───────── */
@@ -51,6 +51,12 @@ export function startOfKstDay(ms) {
 export const startOfHour = (ms) => Math.floor(ms / HOUR) * HOUR
 
 /* ───────── 기간 ───────── */
+// 교대 구간 (KST 시): 주간 08~16, 야간 16~24 (11/21 확정, docs/plan/T3-99.md)
+export const SHIFTS = {
+  'day-shift': { label: '오늘 주간조 08:00 ~ 16:00', fromHour: 8, toHour: 16 },
+  'night-shift': { label: '오늘 야간조 16:00 ~ 24:00', fromHour: 16, toHour: 24 },
+}
+
 export const PERIOD_PRESETS = [
   { id: '1h', label: '최근 1시간' },
   { id: '8h', label: '최근 8시간' },
@@ -65,6 +71,14 @@ export const PERIOD_PRESETS = [
  */
 export function resolvePeriod(input, now) {
   const preset = input?.preset ?? '1h'
+  const shift = SHIFTS[preset]
+  if (shift) {
+    const day = startOfKstDay(now)
+    const from = day + shift.fromHour * HOUR
+    // 아직 끝나지 않은 조는 지금까지만 본다
+    if (from >= now) return { ok: false, error: '이 조는 아직 시작하지 않았습니다.' }
+    return { ok: true, from, to: Math.min(day + shift.toHour * HOUR, now), label: shift.label }
+  }
   if (preset === '1h') return { ok: true, from: now - HOUR, to: now, label: '최근 1시간' }
   if (preset === '8h') return { ok: true, from: now - 8 * HOUR, to: now, label: '최근 8시간' }
   if (preset === 'today')
@@ -80,14 +94,14 @@ export function resolvePeriod(input, now) {
 }
 
 /* ───────── 작은 도구 ───────── */
-const MIN = 60_000
-const inRange = (ts, p) => isTime(ts) && ts >= p.from && ts < p.to
-const round1 = (n) => Math.round(n * 10) / 10
+export const MIN = 60_000
+export const inRange = (ts, p) => isTime(ts) && ts >= p.from && ts < p.to
+export const round1 = (n) => Math.round(n * 10) / 10
 const minTime = (list) => {
   const ts = list.filter(isTime)
   return ts.length ? Math.min(...ts) : null
 }
-const statusOf = (n) => (n === 0 ? 'none' : n < MIN_SAMPLE ? 'insufficient' : 'ok')
+export const statusOf = (n) => (n === 0 ? 'none' : n < MIN_SAMPLE ? 'insufficient' : 'ok')
 
 /** 오름차순 정렬된 값에서 분위수 (선형 보간) */
 export function quantile(sorted, q) {
@@ -156,7 +170,7 @@ export function pareto(counts, limit = 5) {
     return { key, count, pct: round1((count / total) * 100), cumPct: round1((cum / total) * 100) }
   })
 }
-function tally(items, keyOf) {
+export function tally(items, keyOf) {
   const out = {}
   for (const it of items) {
     const k = keyOf(it)
@@ -245,7 +259,7 @@ function alertSection(list, p, now) {
 const DOWN_TYPES = new Set(['FAULT', 'DOWN'])
 const COMM_TYPES = new Set(['COMM_LOST'])
 
-function equipmentSection(list, p, now) {
+export function equipmentSection(list, p, now) {
   const downMin = {}
   const intervals = {}
   const downCount = {}
@@ -310,7 +324,7 @@ function equipmentSection(list, p, now) {
 }
 
 /* ───────── 차량 흐름 ───────── */
-const attemptsOf = (v) =>
+export const attemptsOf = (v) =>
   (v.steps || []).flatMap((s) => (s.attempts || []).map((a) => ({ ...a, stepId: s.stepId })))
 
 function flowSection(vehicles, p) {
@@ -491,6 +505,7 @@ const errOnly = (sec) => (sec.status === 'error' ? { status: 'error' } : null)
 export function reportForAi(report) {
   const { alerts: al, equipment: eq, flow: fl } = report.sections
   return {
+    report: 'ops', // 서버가 이 값으로 보고서 종류에 맞는 지시를 고른다 (비어 있어도 관제 근무 정리)
     period: {
       from: isoKst(report.period.from),
       to: isoKst(report.period.to),

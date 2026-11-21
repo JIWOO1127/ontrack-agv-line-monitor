@@ -1,17 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { mapAlert, mapEquipment, mapVehicle } from '@/api/mappers'
 
 // 원천 조회·AI 요청만 가짜로 바꾼다. 집계(domain/report.js)는 진짜를 쓴다
 const api = vi.hoisted(() => ({ fetchReportSources: vi.fn(), requestInterpretation: vi.fn() }))
 vi.mock('@/api/report', () => api)
-const dl = vi.hoisted(() => ({ downloadText: vi.fn() }))
-vi.mock('@/components/plans/planTemplate', async (orig) => ({
-  ...(await orig()),
-  downloadText: dl.downloadText,
-}))
+// 결재 문서(.docx) 만들기는 가짜로 바꿔 넘겨받은 본문 글만 본다 (문서 내용은 docxExport.spec.js에서 본다)
+const docx = vi.hoisted(() => ({ exportReportDocx: vi.fn() }))
+vi.mock('@/views/report/docxExport', () => docx)
 
 import ReportView from '../ReportView.vue'
+
+// 보고서 종류가 여럿이라 종류 탭(RouterLink)이 보인다 → 라우터를 설치한다 (단언은 그대로)
+config.global.plugins = [
+  createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/report', name: 'report', component: { template: '<div />' } }],
+  }),
+]
 
 const NOW = Date.parse('2026-11-18T10:30:00+09:00')
 const iso = (minAgo) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -73,7 +80,8 @@ describe('ReportView (관제 근무 정리)', () => {
   beforeEach(() => {
     api.fetchReportSources.mockReset()
     api.requestInterpretation.mockReset()
-    dl.downloadText.mockClear()
+    docx.exportReportDocx.mockReset()
+    docx.exportReportDocx.mockResolvedValue(undefined)
   })
 
   it('요약 칸·경보·설비·차량 흐름을 실제 집계로 보여 준다 (기본 최근 8시간)', async () => {
@@ -155,12 +163,14 @@ describe('ReportView (관제 근무 정리)', () => {
     expect(w.get('[data-test=ai-text]').text()).toBe('운영상 의미: 모델이 만든 문장')
     expect(w.get('[data-test=ai-meta]').text()).toContain('llama3.2:latest')
     expect(w.get('[data-test=ai-unverified]').text()).toContain('4.2')
-    await w.get('[data-test=export]').trigger('click')
-    const [name, text, type] = dl.downloadText.mock.calls[0]
-    expect(name).toBe('ontrack-report-20261118-1030.md')
-    expect(type).toContain('markdown')
-    expect(text).toContain('운영상 의미: 모델이 만든 문장')
-    expect(text).toContain('요약에 없는 숫자: 4.2')
+    await w.get('[data-test=export-docx]').trigger('click')
+    await flushPromises()
+    const arg = docx.exportReportDocx.mock.calls[0][0]
+    expect(arg.fileName).toBe('ontrack-report-20261118-1030.docx')
+    expect(arg.title).toBe('관제 근무 정리')
+    expect(arg.docCode).toBe('OPS')
+    expect(arg.markdown).toContain('운영상 의미: 모델이 만든 문장')
+    expect(arg.markdown).toContain('요약에 없는 숫자: 4.2')
   })
 
   it('AI 해석 실패: 오류를 알리고 집계·내려받기는 그대로', async () => {
@@ -173,8 +183,9 @@ describe('ReportView (관제 근무 정리)', () => {
     expect(w.get('[data-test=ai-error]').text()).toContain('연결하지 못했습니다')
     expect(w.find('[data-test=ai-text]').exists()).toBe(false)
     expect(w.get('[data-test=tile-alerts]').text()).toContain('2건')
-    await w.get('[data-test=export]').trigger('click')
-    expect(dl.downloadText.mock.calls[0][1]).toContain(
+    await w.get('[data-test=export-docx]').trigger('click')
+    await flushPromises()
+    expect(docx.exportReportDocx.mock.calls[0][0].markdown).toContain(
       '- 만들지 못했습니다: AI 해석 서버에 연결하지 못했습니다.',
     )
   })

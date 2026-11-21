@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 주소가 비어 있으면 쓰지 않는다(503). 클라우드 모델(이름이 ":cloud"로 끝남)은 거부하고 다른 모델로 바꾸지 않는다.
  * - 응답은 정해진 JSON 모양 {"meaning": 문장, "checks": [문장…]}으로 받는다(Ollama structured output).
  *   생각(thinking) 모델이 생각 과정을 본문에 늘어놓아도 형식이 강제된다(qwen3에서 think:false만으로는 부족했음, 11/18 확인).
- *   서버는 모델 문장을 고치지 않고 "운영상 의미:"·"다음 확인 항목:" 제목 아래로 엮기만 한다.
+ *   서버는 모델 문장을 고치지 않고 보고서 종류별 제목(기본 "운영상 의미:"·"다음 확인 항목:") 아래로 엮기만 한다.
  */
 @Component
 public class OllamaReportInterpreter implements ReportInterpreter {
@@ -44,7 +44,7 @@ public class OllamaReportInterpreter implements ReportInterpreter {
     }
 
     @Override
-    public Interpretation interpret(String prompt) {
+    public Interpretation interpret(String prompt, Labels labels) {
         if (endpoint == null) {
             throw new ReportInterpreterException("AI 해석 서버(Ollama) 주소가 설정되지 않았습니다.");
         }
@@ -80,7 +80,7 @@ public class OllamaReportInterpreter implements ReportInterpreter {
             log.warn("Ollama 호출 실패: {}", e.getClass().getSimpleName());
             throw new ReportInterpreterException("AI 해석 서버에 연결하지 못했거나 시간 안에 답이 없었습니다.");
         }
-        String text = compose(stripThinking(content));
+        String text = compose(stripThinking(content), labels);
         return new Interpretation(model, text);
     }
 
@@ -92,15 +92,17 @@ public class OllamaReportInterpreter implements ReportInterpreter {
                     "checks", Map.of("type", "array", "items", Map.of("type", "string"))),
             "required", List.of("meaning", "checks"));
 
-    /** {"meaning", "checks"} → "운영상 의미:\n…\n\n다음 확인 항목:\n- …". 형식이 틀리거나 비면 실패 */
-    String compose(String content) {
+    /** {"meaning", "checks"} → "meaning 제목:\n…\n\nchecks 제목:\n- …". 형식이 틀리거나 비면 실패 */
+    String compose(String content, Labels labels) {
         JsonNode root;
         try {
             root = json.readTree(content);
         } catch (RuntimeException e) {
-            throw new ReportInterpreterException("AI 해석 서버의 응답 형식이 올바르지 않습니다.");
+            throw new ReportInterpreterException("AI 해석 서버의 응답 형식이 올바르지 않습니다.", true);
         }
-        String meaning = LABEL_MEANING.matcher(root.path("meaning").asString("").strip()).replaceFirst("").strip();
+        // 모델이 제목을 따라 쓰면 한 번만 남긴다 (이 보고서의 제목, 기본 제목 둘 다)
+        String meaning = stripLabel(stripLabel(root.path("meaning").asString("").strip(), labels.meaning()),
+                Labels.DEFAULT.meaning()).strip();
         List<String> checks = new ArrayList<>();
         for (JsonNode c : root.path("checks")) {
             String line = BULLET.matcher(c.asString("").strip()).replaceFirst("").strip();
@@ -109,17 +111,21 @@ public class OllamaReportInterpreter implements ReportInterpreter {
             }
         }
         if (meaning.isEmpty()) {
-            throw new ReportInterpreterException("AI 해석 서버가 빈 문장을 돌려주었습니다.");
+            throw new ReportInterpreterException("AI 해석 서버가 빈 문장을 돌려주었습니다.", true);
         }
-        StringBuilder sb = new StringBuilder("운영상 의미:\n").append(meaning);
+        StringBuilder sb = new StringBuilder(labels.meaning()).append(":\n").append(meaning);
         if (!checks.isEmpty()) {
-            sb.append("\n\n다음 확인 항목:");
+            sb.append("\n\n").append(labels.checks()).append(':');
             checks.stream().limit(6).forEach(c -> sb.append("\n- ").append(c));
         }
         return sb.toString();
     }
 
-    private static final Pattern LABEL_MEANING = Pattern.compile("^운영상\\s*의미\\s*[:：]\\s*");
+    /** 문장 앞에 "제목:"이 붙어 있으면 뗀다 */
+    private static String stripLabel(String text, String label) {
+        return Pattern.compile("^" + Pattern.quote(label) + "\\s*[:：]\\s*").matcher(text).replaceFirst("");
+    }
+
     private static final Pattern BULLET = Pattern.compile("^[-*•·]\\s*");
 
     static String stripThinking(String content) {

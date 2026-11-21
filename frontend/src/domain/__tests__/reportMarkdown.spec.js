@@ -164,7 +164,10 @@ describe('관제 근무 정리 Markdown', () => {
     expect(bad).toContain('- 만들지 못했습니다: 연결 안 됨')
   })
 
-  it('파일 이름은 생성 시각(KST)', () => {
-    expect(reportFileName(buildReport(base(), period))).toBe('ontrack-report-20261118-1030.md')
+  it('파일 이름은 생성 시각(KST), 확장자를 고를 수 있다(기본 md)', () => {
+    const r = buildReport(base(), period)
+    expect(reportFileName(r)).toBe('ontrack-report-20261118-1030.md')
+    expect(reportFileName(r, 'csv')).toBe('ontrack-report-20261118-1030.csv')
+    expect(reportFileName(r, 'pdf')).toBe('ontrack-report-20261118-1030.pdf')
   })
 })

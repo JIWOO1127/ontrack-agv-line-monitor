@@ -1,0 +1,25 @@
+// 개발·발표용 AI 연결 서버를 실행하는 Gradle 작업 devAiBridge (T3-99).
+// build.gradle은 건드리지 않고, 실행할 때만 이 초기화 스크립트(-I)로 작업을 더한다. 배포물에는 들어가지 않는다.
+//
+//   cd backend
+//   ./gradlew -I ../tools/dev-ai/dev-ai.init.gradle devAiBridge          (Windows: .\gradlew.bat -I ..\tools\dev-ai\dev-ai.init.gradle devAiBridge)
+//
+// JDK 21이 없는 PC에서는 DEV_AI_JAVA_HOME에 JDK 21 이상의 위치를 주면 그 자바로 실행한다. 자세한 사용법은 tools/dev-ai/README.md
+allprojects {
+    afterEvaluate { project ->
+        if (project.plugins.hasPlugin('java')) {
+            project.tasks.register('devAiBridge', JavaExec) {
+                group = 'application'
+                description = '개발·발표용 AI 연결 서버(가짜 모드 화면의 AI 해석을 실제 서버 코드와 로컬 Ollama로 만든다)'
+                dependsOn project.tasks.named('testClasses')
+                classpath = project.sourceSets.test.runtimeClasspath
+                mainClass = 'com.sfaas3.team3.report.dev.DevAiBridge'
+                String javaHome = System.getenv('DEV_AI_JAVA_HOME')
+                if (javaHome) {
+                    String exe = System.getProperty('os.name').toLowerCase().contains('win') ? 'java.exe' : 'java'
+                    executable = new File(javaHome, 'bin/' + exe).absolutePath
+                }
+            }
+        }
+    }
+}
