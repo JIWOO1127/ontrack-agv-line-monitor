@@ -16,5 +16,25 @@ public interface MessageSubscriber {
      */
     void subscribe(List<String> topicFilters, BiConsumer<String, String> handler);
 
+    /**
+     * 구독을 시작하고, 구독이 끝날 때마다(처음·다시 붙은 뒤) listener 에 알린다 (T3-73).
+     * 기본 구현은 구독이 곧바로 끝나는 구현(테스트 가짜)용이다. 연결을 뒤에서 하는 구현은 덮어써야 한다.
+     */
+    default void subscribe(List<String> topicFilters, BiConsumer<String, String> handler,
+                           SubscriptionListener listener) {
+        subscribe(topicFilters, handler);
+        listener.subscribed(false);
+    }
+
     void close();
+
+    /** 구독 상태 알림 (T3-73: 재동기화 요청은 구독이 끝난 뒤에 보내야 다시 오는 메시지를 받는다). */
+    interface SubscriptionListener {
+        /** 구독이 끝났다. @param reconnect 끊겼다가 다시 붙은 뒤의 구독이면 true */
+        void subscribed(boolean reconnect);
+
+        /** 브로커 연결이 끊겼다. 다시 붙는 것은 구현이 한다 */
+        default void connectionLost() {
+        }
+    }
 }

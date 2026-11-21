@@ -1,6 +1,7 @@
 package com.sfaas3.team3.tracking.config;
 
 import com.sfaas3.team3.common.realtime.RealtimePublisher;
+import com.sfaas3.team3.plan.mqtt.MessagePublisher;
 import com.sfaas3.team3.tracking.mqtt.MessageSubscriber;
 import com.sfaas3.team3.tracking.mqtt.MqttSettings;
 import com.sfaas3.team3.tracking.mqtt.PahoMessageSubscriber;
@@ -14,6 +15,7 @@ import com.sfaas3.team3.tracking.service.MasterDataProvider;
 import com.sfaas3.team3.tracking.service.RealtimeTrackingListener;
 import com.sfaas3.team3.tracking.service.TrackingQueryService;
 import com.sfaas3.team3.tracking.service.TrackingListener;
+import com.sfaas3.team3.tracking.service.ResyncRequestService;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
@@ -95,8 +97,17 @@ public class TrackingConfig {
         return new PahoMessageSubscriber(mqttSettings);
     }
 
+    /** 켜질 때 FMS 에 재동기화 요청(T3-73). 발행은 계획 발행용 MessagePublisher 를 같이 쓴다 */
     @Bean
-    TrackingRunner trackingRunner(TrackingService trackingService, MessageSubscriber messageSubscriber) {
-        return new TrackingRunner(trackingService, messageSubscriber);
+    ResyncRequestService resyncRequestService(TrackingRepository trackingRepository,
+                                              MessagePublisher planMessagePublisher, Clock trackingClock) {
+        return new ResyncRequestService(trackingRepository, planMessagePublisher, trackingClock);
+    }
+
+    @Bean
+    TrackingRunner trackingRunner(TrackingService trackingService, MessageSubscriber messageSubscriber,
+                                  ResyncRequestService resyncRequestService) {
+        return new TrackingRunner(trackingService, messageSubscriber, resyncRequestService,
+                java.time.Duration.ofSeconds(2), 30); // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
     }
 }

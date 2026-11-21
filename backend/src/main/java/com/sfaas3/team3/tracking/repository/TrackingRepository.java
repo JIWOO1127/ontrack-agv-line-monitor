@@ -48,6 +48,11 @@ public interface TrackingRepository {
     /** 차량 현재 상태(work_order, 이벤트의 공정 work_order_step)와 받은 이벤트(work_order_event) */
     void saveVehicle(Vehicle vehicle, WorkOrderEvent event);
 
+    /** 마지막으로 반영한 fms_task 의 ts(FMS 시계). 없으면 empty. resync-request 의 since 로 쓴다 (T3-73) */
+    default java.util.Optional<Instant> lastTaskTs() {
+        return java.util.Optional.empty();
+    }
+
     /** 설비 현재 상태. event가 null이 아니면 상태 변화 이력도 쌓는다 */
     void saveEquipment(EquipmentState state, EquipmentEvent event);
 

@@ -436,6 +436,13 @@ public class JdbcTrackingRepository implements TrackingRepository {
                 perEquip);
     }
 
+    @Override
+    public java.util.Optional<Instant> lastTaskTs() {
+        // 행이 없으면 max 는 NULL 1행. 고정 SQL 이라 바인딩할 값이 없다
+        List<Instant> ts = jdbc.query("SELECT max(ts) AS ts FROM fms_task", (rs, n) -> instant(rs, "ts"));
+        return ts.isEmpty() ? java.util.Optional.empty() : java.util.Optional.ofNullable(ts.get(0));
+    }
+
     /** Instant → timestamptz. PostgreSQL 드라이버는 OffsetDateTime을 timestamptz로 바인딩한다 */
     private static OffsetDateTime time(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);

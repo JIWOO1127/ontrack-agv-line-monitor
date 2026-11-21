@@ -6,6 +6,9 @@ import com.sfaas3.team3.fms.charge.domain.ChargeManager;
 import com.sfaas3.team3.fms.charge.domain.ChargeRouting;
 import com.sfaas3.team3.fms.dispatch.domain.Dispatcher;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry;
+import com.sfaas3.team3.fms.journal.adapter.JournalingMessageBus;
+import com.sfaas3.team3.fms.journal.adapter.ResyncResponder;
+import com.sfaas3.team3.fms.journal.domain.FmsJournal;
 import com.sfaas3.team3.fms.masterdata.adapter.MasterDataLoader;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData;
 import com.sfaas3.team3.fms.mqtt.FmsMessages;
@@ -63,19 +66,37 @@ public final class FmsRuntime {
     private final MasterData masterData;
     private final PahoMessageBus bus;
     private final FmsMqttHandler handler;
+    private final FmsJournal journal;      // T3-73 배차 기록 보관(꺼져 있으면 NOOP)
+    private final Duration retention;
+    private final ResyncResponder resync;
     private ScheduledExecutorService ticker;
     private volatile long ticks;
     private volatile long tickFailures;
     private boolean started;
     private final boolean trafficEnabled;
+    private final Clock clock;
 
     public FmsRuntime(Config cfg, Clock clock) throws org.eclipse.paho.client.mqttv3.MqttException {
-        this(cfg, clock, TrafficConfig.off());
+        this(cfg, clock, TrafficConfig.off(), FmsJournal.NOOP, Duration.ofHours(24));
     }
 
-    public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic)
+    public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic) throws org.eclipse.paho.client.mqttv3.MqttException {
+        this(cfg, clock, traffic, FmsJournal.NOOP, Duration.ofHours(24));
+    }
+
+    /** @param journal fms/task·fms/assignment 보관소(T3-73), @param retention 보관 기간(1분마다 지난 것을 지운다) */
+    public FmsRuntime(Config cfg, Clock clock, FmsJournal journal, Duration retention)
+            throws org.eclipse.paho.client.mqttv3.MqttException {
+        this(cfg, clock, TrafficConfig.off(), journal, retention);
+    }
+
+    /** 전체 조립: 점유(T3-42) 설정 + 배차 기록 보관(T3-73). 다른 생성자는 모두 여기로 온다. */
+    public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic, FmsJournal journal, Duration retention)
             throws org.eclipse.paho.client.mqttv3.MqttException {
         this.cfg = cfg;
+        this.journal = journal;
+        this.retention = retention;
+        this.clock = clock;
         this.masterData = MasterDataLoader.load(cfg.masterDataDir());
         TaskBoard board = new TaskBoard(clock, masterData.settings().bufferStation(),
                 masterData.settings().inspectionStation(), masterData::nodeOfStation, spec -> {
@@ -88,7 +109,7 @@ public final class FmsRuntime {
         RouteFinder routes = new RouteFinder(masterData.graph());
         Dispatcher dispatcher = new Dispatcher(masterData, routes, new CellSelector());
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
-        this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
+        this.handler = new FmsMqttHandler(new JournalingMessageBus(bus, journal, clock), board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
                 FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false), masterData::kitPolicy);
         java.util.function.Predicate<String> chargeExcluded = id -> false;
         if (masterData.chargeSettings() != null) { // 기준정보에 충전 기준이 있을 때만 충전 관리를 켠다
@@ -112,6 +133,7 @@ public final class FmsRuntime {
             handler.enablePark(new ParkPolicy(masterData.settings().parkReturnAfter(), masterData.homeNodeOfAgv(), types),
                     (agv, from) -> pathHome(routes, agv, from));
         }
+        this.resync = new ResyncResponder(bus, journal); // 다시 보낼 때는 원래 bus(또 남기지 않게)
     }
 
     public boolean trafficEnabled() {
@@ -137,6 +159,7 @@ public final class FmsRuntime {
             return;
         }
         handler.start();
+        resync.start(); // 구독은 연결 전에 등록한다
         connectWithRetry();
         ticker = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "fms-tick");
@@ -145,6 +168,7 @@ public final class FmsRuntime {
         });
         ticker.scheduleWithFixedDelay(this::tickOnce, cfg.tickEvery().toMillis(), cfg.tickEvery().toMillis(),
                 TimeUnit.MILLISECONDS);
+        ticker.scheduleWithFixedDelay(this::trimJournal, 1, 1, TimeUnit.MINUTES);
         started = true;
         LOG.info("FMS started: broker={} clientId={} agvs={} tick={}ms", cfg.mqttUrl(), cfg.clientId(),
                 masterData.agvs().keySet(), cfg.tickEvery().toMillis());
@@ -157,6 +181,15 @@ public final class FmsRuntime {
         } catch (Throwable e) { // 예외가 새면 scheduleWithFixedDelay 가 멈추므로 삼키고 센다
             tickFailures++;
             LOG.error("tick failed", e);
+        }
+    }
+
+    /** 보관 기간이 지난 기록을 지운다. 실패해도(Redis 끊김) 다음 주기에 다시 한다. */
+    void trimJournal() {
+        try {
+            journal.trim(clock.instant().minus(retention));
+        } catch (RuntimeException e) {
+            LOG.warn("journal trim failed: {}", e.toString());
         }
     }
 
@@ -207,6 +240,10 @@ public final class FmsRuntime {
         } catch (Exception e) {
             LOG.warn("MQTT close: {}", e.getMessage());
         }
+    }
+
+    public ResyncResponder resync() {
+        return resync;
     }
 
     public FmsMqttHandler handler() {

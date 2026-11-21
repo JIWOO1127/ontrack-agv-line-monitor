@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
  * - 지속 세션(cleanSession=false): 서버가 잠깐 꺼져 있던 동안의 QoS 1 메시지를 브로커가 모아 두었다가 다시 보낸다.
  *   다시 온 메시지의 중복은 TrackingService가 msg_id로 막는다 (decision D-044).
  * - 첫 연결이 실패해도 앱은 뜨고, 뒤에서 다시 시도한다. 연결된 뒤 끊기면 Paho 자동 재연결을 쓴다.
+ * - 구독이 성공한 뒤(처음·다시 붙은 뒤)에 SubscriptionListener.subscribed 를, 끊기면 connectionLost 를 부른다 (T3-73).
  */
 public class PahoMessageSubscriber implements MessageSubscriber {
 
@@ -38,6 +39,7 @@ public class PahoMessageSubscriber implements MessageSubscriber {
     });
     private volatile MqttClient client;
     private volatile List<String> topicFilters = List.of();
+    private volatile SubscriptionListener listener = reconnect -> { };
 
     public PahoMessageSubscriber(MqttSettings settings) {
         this.settings = settings;
@@ -45,7 +47,14 @@ public class PahoMessageSubscriber implements MessageSubscriber {
 
     @Override
     public void subscribe(List<String> topicFilters, BiConsumer<String, String> handler) {
+        subscribe(topicFilters, handler, reconnect -> { });
+    }
+
+    @Override
+    public void subscribe(List<String> topicFilters, BiConsumer<String, String> handler,
+                          SubscriptionListener listener) {
         this.topicFilters = List.copyOf(topicFilters);
+        this.listener = listener;
         try {
             client = new MqttClient(settings.url(), settings.clientId(), new MemoryPersistence());
         } catch (MqttException e) {
@@ -55,12 +64,13 @@ public class PahoMessageSubscriber implements MessageSubscriber {
             @Override
             public void connectComplete(boolean reconnect, String serverUri) {
                 log.info("MQTT 연결 {} reconnect={}", serverUri, reconnect);
-                connector.execute(PahoMessageSubscriber.this::subscribeAll);
+                connector.execute(() -> subscribeAll(reconnect));
             }
 
             @Override
             public void connectionLost(Throwable cause) {
                 log.warn("MQTT 연결 끊김, 자동 재연결 대기: {}", cause.toString());
+                notifyListener(() -> listener.connectionLost());
             }
 
             @Override
@@ -94,14 +104,26 @@ public class PahoMessageSubscriber implements MessageSubscriber {
         }
     }
 
-    private void subscribeAll() {
+    /** connector 스레드에서: 구독하고, 브로커가 받아 주면(SUBACK) 알린다. 실패하면 알리지 않는다. */
+    private void subscribeAll(boolean reconnect) {
         int[] qos = new int[topicFilters.size()];
         Arrays.fill(qos, settings.qos());
         try {
-            client.subscribe(topicFilters.toArray(String[]::new), qos);
+            client.subscribe(topicFilters.toArray(String[]::new), qos); // SUBACK 을 기다린다
             log.info("MQTT 구독 {} qos={}", topicFilters, settings.qos());
         } catch (MqttException e) {
             log.error("MQTT 구독 실패 {}", topicFilters, e);
+            return;
+        }
+        notifyListener(() -> listener.subscribed(reconnect));
+    }
+
+    /** 알림 받는 쪽의 예외가 연결·구독 스레드를 멈추지 않게 한다. */
+    private static void notifyListener(Runnable call) {
+        try {
+            call.run();
+        } catch (RuntimeException e) {
+            log.error("구독 상태 알림 처리 실패", e);
         }
     }
 

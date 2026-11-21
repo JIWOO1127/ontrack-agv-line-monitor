@@ -1,5 +1,7 @@
 package com.sfaas3.team3.fms.mqtt.adapter;
 
+import com.sfaas3.team3.fms.journal.adapter.RedisStreamJournal;
+import com.sfaas3.team3.fms.journal.domain.FmsJournal;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -12,7 +14,8 @@ import org.springframework.context.annotation.Configuration;
  * Spring 조립. 환경변수는 relaxed binding 으로 읽는다:
  * {@code FMS_MQTT_URL}, {@code FMS_MQTT_CLIENT_ID}, {@code FMS_MASTER_DATA_DIR}, {@code FMS_TICK_MS},
  * {@code FMS_MQTT_CONNECT_ATTEMPTS}. 점유(T3-42)는 기본 꺼짐: {@code FMS_TRAFFIC_ENABLED}, {@code FMS_TRAFFIC_LOOKAHEAD_STEPS},
- * {@code FMS_TRAFFIC_REPORT_AFTER_SECONDS}. client_id 는 `프로그램-노트북번호` 형식(interface.md §1, 예: `fms-1`).
+ * {@code FMS_TRAFFIC_REPORT_AFTER_SECONDS}. 배차 기록 보관(T3-73)은 기본 꺼짐: {@code FMS_JOURNAL_ENABLED},
+ * {@code FMS_JOURNAL_REDIS_URL}, {@code FMS_JOURNAL_RETENTION}. client_id 는 `프로그램-노트북번호` 형식(interface.md §1, 예: `fms-1`).
  */
 @Configuration
 public class FmsConfiguration {
@@ -22,8 +25,20 @@ public class FmsConfiguration {
         return Clock.systemUTC();
     }
 
+    /** 배차 기록 보관(T3-73). 기본은 꺼짐(NOOP). 켜면 Redis Stream, 종료 때 연결을 닫는다(AutoCloseable). */
+    @Bean
+    FmsJournal fmsJournal(@Value("${fms.journal.enabled:false}") boolean enabled,
+            @Value("${fms.journal.redis-url:redis://localhost:6379}") String redisUrl) {
+        return journalFor(enabled, redisUrl);
+    }
+
+    static FmsJournal journalFor(boolean enabled, String redisUrl) {
+        return enabled ? new RedisStreamJournal(redisUrl) : FmsJournal.NOOP;
+    }
+
     @Bean(initMethod = "start", destroyMethod = "stop")
-    FmsRuntime fmsRuntime(Clock clock,
+    FmsRuntime fmsRuntime(Clock clock, FmsJournal fmsJournal,
+            @Value("${fms.journal.retention:24h}") Duration journalRetention,
             @Value("${fms.mqtt.url:tcp://localhost:1883}") String mqttUrl,
             @Value("${fms.mqtt.client-id:fms-1}") String clientId,
             @Value("${fms.master-data-dir:master-data}") String masterDataDir,
@@ -35,6 +50,7 @@ public class FmsConfiguration {
         return new FmsRuntime(new FmsRuntime.Config(mqttUrl, clientId, Path.of(masterDataDir),
                 Duration.ofMillis(tickMs), connectAttempts), clock,
                 new FmsRuntime.TrafficConfig(trafficEnabled, trafficLookaheadSteps,
-                        Duration.ofSeconds(trafficReportAfterSeconds)));
+                        Duration.ofSeconds(trafficReportAfterSeconds)),
+                fmsJournal, journalRetention);
     }
 }
