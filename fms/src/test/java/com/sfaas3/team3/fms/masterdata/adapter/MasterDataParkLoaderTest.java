@@ -55,9 +55,9 @@ class MasterDataParkLoaderTest {
     }
 
     @Test
-    void parkReturnIsOffInTheRepositoryAndOffWithoutTheRowAndOnOnlyWhenTheRowSaysOn(@TempDir Path tmp)
+    void parkReturnIsOnInTheRepositoryAndOffWithoutTheRowAndOnOnlyWhenTheRowSaysOn(@TempDir Path tmp)
             throws Exception {
-        assertEquals(false, MasterDataLoader.load(DIR).settings().parkReturnEnabled(), "저장소 기준정보는 꺼짐");
+        assertEquals(true, MasterDataLoader.load(DIR).settings().parkReturnEnabled(), "저장소 기준정보는 켜짐(11/21, T3-98 머지 뒤)");
         try (var files = Files.list(DIR)) {
             for (Path f : files.toList()) {
                 if (Files.isRegularFile(f)) {
@@ -67,11 +67,11 @@ class MasterDataParkLoaderTest {
         }
         Path settings = tmp.resolve("settings.json");
         String text = Files.readString(settings, StandardCharsets.UTF_8);
-        String head = "(?<head>\"item\": \"" + SWITCH + "\",\\s*\"value\": )\"꺼짐\"";
-        assertTrue(text.matches("(?s).*" + head + ".*"), "실제 기준정보에 꺼짐 행이 있다");
+        String head = "(?<head>\"item\": \"" + SWITCH + "\",\\s*\"value\": )\"켜짐\"";
+        assertTrue(text.matches("(?s).*" + head + ".*"), "실제 기준정보에 켜짐 행이 있다");
 
-        Files.writeString(settings, text.replaceFirst(head, "${head}\"켜짐\""), StandardCharsets.UTF_8);
-        assertEquals(true, MasterDataLoader.load(tmp).settings().parkReturnEnabled());
+        Files.writeString(settings, text.replaceFirst(head, "${head}\"꺼짐\""), StandardCharsets.UTF_8);
+        assertEquals(false, MasterDataLoader.load(tmp).settings().parkReturnEnabled(), "꺼짐이면 꺼짐");
 
         Files.writeString(settings, text.replaceFirst(head, "${head}\"아마도\""), StandardCharsets.UTF_8);
         assertEquals(false, MasterDataLoader.load(tmp).settings().parkReturnEnabled(), "켜짐이 아니면 꺼짐");
