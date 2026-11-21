@@ -224,18 +224,7 @@ async function onSubmit() {
       <div class="clock">{{ clockText }}</div>
       <div class="date">{{ dateText }}</div>
       <div class="plant">
-        <div class="plant-en">HWASEONG EVO PLANT</div>
-        <div class="plant-ko">
-          {{
-            t(
-              '화성 EVO 플랜트',
-              'Hwaseong EVO Plant',
-              '華城 EVO プラント',
-              '华城 EVO 工厂',
-              'Nhà máy EVO Hwaseong',
-            )
-          }}
-        </div>
+        <div class="plant-ko">HMGMA</div>
         <div class="plant-sub">
           {{
             t(
@@ -392,8 +381,10 @@ async function onSubmit() {
   flex-direction: column;
   justify-content: center;
   padding: 64px 80px;
-  /* 배경 사진은 출처 확인 전이라 쓰지 않는다(T3-85 리뷰 의견). 단색 어두운 배경 */
-  background: #1c1c1a;
+  /* 배경 사진(HMGMA 공장). 사진 속 간판이 왼쪽 글씨와 겹치지 않게 30% 위치. 글자가 읽히도록 같은 색 막을 한 겹 덮는다 */
+  background:
+    linear-gradient(rgba(16, 16, 14, 0.55), rgba(16, 16, 14, 0.55)),
+    url('../assets/login-hmgma.webp') 30% center / cover no-repeat #1c1c1a;
   color: #fff;
 }
 .scene > * {
@@ -414,12 +405,6 @@ async function onSubmit() {
   margin-top: 72px;
   padding-top: 24px;
   border-top: 2px solid #fff;
-}
-.plant-en {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  letter-spacing: 0.24em;
-  color: rgba(255, 255, 255, 0.8);
 }
 .plant-ko {
   margin-top: 10px;

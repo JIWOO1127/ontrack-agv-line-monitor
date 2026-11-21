@@ -256,7 +256,7 @@ export const VI_MESSAGES = {
   'Drop the production-plan CSV here or select a file':
     'Thả tệp CSV kế hoạch sản xuất vào đây hoặc chọn tệp',
   ETA: 'Dự kiến đến',
-  'EVO East Assembly · PV5': 'EVO East Assembly · PV5',
+  'HMGMA Assembly · PV5': 'HMGMA Assembly · PV5',
   Edges: 'Cạnh',
   Edit: 'Sửa',
   'Employee number': 'Mã nhân viên',

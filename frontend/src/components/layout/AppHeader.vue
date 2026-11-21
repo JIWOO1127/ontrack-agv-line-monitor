@@ -60,8 +60,8 @@ const siteName = computed(
   () =>
     import.meta.env.VITE_SITE_NAME ||
     t(
-      'EVO East 의장 · PV5',
-      'EVO East Assembly · PV5',
+      'HMGMA 의장 · PV5',
+      'HMGMA Assembly · PV5',
       'EVO East 組立 · PV5',
       'EVO East 总装 · PV5',
     ),
