@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.eclipse.paho.client.mqttv3.MqttClient;
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
@@ -95,7 +96,11 @@ class PahoSnapshotQosMosquittoTest {
 
         // 2) 꺼진 동안: 현재값을 먼저 많이, 사건은 뒤에
         publisher = new MqttClient(url, clientId + "-pub", new MemoryPersistence());
-        publisher.connect();
+        MqttConnectOptions options = new MqttConnectOptions();
+        // 동기 발행을 빠르게 이어 보내면 Paho 기본 inflight(10)에서 "Too many publishes in progress"가
+        // 가끔 난다(완료 처리와 카운트 감소 사이 경합). FMS 운영 설정(#78, 1000)과 같게 둔다
+        options.setMaxInflight(1000);
+        publisher.connect(options);
         for (int i = 0; i < SNAPSHOTS; i++) {
             publish("ontrack/v1/equip/S1-PLC1/data", "{\"msg_id\":\"d-" + i + "\"}");
         }
