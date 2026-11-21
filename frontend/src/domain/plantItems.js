@@ -23,6 +23,10 @@ export function routeStepsFor(layout, spec) {
 }
 
 // 차량 → 라우팅 틀에 회차를 채운 차량. 틀에 없는 공정 기록은 뒤에 붙인다
+// - 셀 단계: 라우팅 시트 8번 "S4로 배차되면 zone_id를 S4로 바꿈". 사양의 기본 셀 기록이 없고 다른 셀(S1~S4)
+//   기록이 있으면 그 셀을 이 자리에 쓴다 (기본 셀은 빈 채로 남고 실제 셀이 13번째 행으로 붙는 것을 막음)
+// - 첫 단계 IN(바디번호 등록)은 시작 시각·결과가 없어 서버가 공정으로 기록하지 않는다. 차량 등록 시각이 있으면
+//   그 시각에 끝난 것으로 채운다 (출고 완료 차량이 11/12로 보이는 것을 막음). 등록 시각을 모르면 비워 둔다
 export function withRouteSteps(vehicle, layout) {
   if (!vehicle || !layout?.ROUTE_STEPS?.length) return vehicle
   const got = new Map()
@@ -34,14 +38,33 @@ export function withRouteSteps(vehicle, layout) {
         attempts: [...got.get(s.stepId).attempts, ...s.attempts],
       })
   }
+  const defaultCell = layout.SPEC_CELL?.[vehicle.spec] || null
+  const actualCell =
+    defaultCell && !got.has(defaultCell)
+      ? ((layout.CELL_IDS || []).find((id) => got.has(id)) ?? null)
+      : null
   const steps = routeStepsFor(layout, vehicle.spec).map((t) => {
-    const s = got.get(t.stepId)
-    got.delete(t.stepId)
+    const stepId = actualCell && t.stepId === defaultCell ? actualCell : t.stepId
+    const s = got.get(stepId)
+    got.delete(stepId)
+    let attempts = s?.attempts || []
+    if (t.seq === 1 && !attempts.length && vehicle.createdAt != null)
+      attempts = [
+        {
+          round: 1,
+          arrivedAt: vehicle.createdAt,
+          startedAt: null,
+          endedAt: vehicle.createdAt,
+          result: null,
+          ngCode: null,
+        },
+      ]
     return {
       ...t,
-      label: t.label || s?.label || t.stepId,
+      stepId,
+      label: t.label || s?.label || stepId,
       hasResult: t.hasResult || Boolean(s?.hasResult),
-      attempts: s?.attempts || [],
+      attempts,
     }
   })
   for (const s of got.values()) steps.push({ ...s, seq: steps.length + 1 })

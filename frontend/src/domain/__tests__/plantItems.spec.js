@@ -49,6 +49,89 @@ describe('plantItems: 서버 값을 기준정보로 채우기', () => {
     expect(v.steps.filter((s) => s.attempts.length === 0)).toHaveLength(10)
   })
 
+  // 출고 완료 차량의 서버 기록: IN(바디번호 등록)은 단계로 기록되지 않고, 셀은 배차된 셀(S1~S4) 하나만 있다
+  const T0 = Date.parse('2026-11-20T10:00:00+09:00')
+  const doneRecord = (spec, cell) => {
+    const ids = routeStepsFor(layout, spec)
+      .map((s) => s.stepId)
+      .filter((id) => id !== 'IN')
+    return {
+      bodyNo: 'B-DONE',
+      spec,
+      status: 'DONE',
+      createdAt: T0,
+      steps: ids.map((id, i) => ({
+        seq: i + 1,
+        stepId: id === layout.SPEC_CELL?.[spec] ? cell : id,
+        label: '',
+        hasResult: false,
+        attempts: [
+          {
+            round: 1,
+            arrivedAt: T0 + i * 1000,
+            startedAt: T0 + i * 1000,
+            endedAt: T0 + i * 1000 + 500,
+          },
+        ],
+      })),
+    }
+  }
+  const progress = (v) => {
+    const done = v.steps.filter((s) => s.attempts.at(-1)?.endedAt != null).length
+    return `${done}/${v.steps.length}`
+  }
+
+  it('차량: 출고 완료 차량은 IN 기록이 없어도 등록 시각으로 IN을 채워 12/12', () => {
+    const v = withRouteSteps(doneRecord('CARGO', layout.SPEC_CELL.CARGO), layout)
+    expect(progress(v)).toBe('12/12')
+    const first = v.steps[0]
+    expect(first.stepId).toBe('IN')
+    expect(first.attempts).toEqual([
+      { round: 1, arrivedAt: T0, startedAt: null, endedAt: T0, result: null, ngCode: null },
+    ])
+  })
+
+  it('차량: 기본 셀이 아닌 셀(S4 배차)에서 작업했으면 기본 셀 행을 그 셀로 바꾼다 (13행 아님)', () => {
+    const v = withRouteSteps(doneRecord('CARGO', 'S4'), layout)
+    expect(progress(v)).toBe('12/12')
+    expect(v.steps.map((s) => s.stepId)).not.toContain(layout.SPEC_CELL.CARGO)
+    expect(v.steps.map((s) => s.stepId)).toContain('S4')
+    expect(v.steps.map((s) => s.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  })
+
+  it('차량: 샤시캡은 셀 단계가 없어 11/11', () => {
+    expect(progress(withRouteSteps(doneRecord('CHASSIS', null), layout))).toBe('11/11')
+  })
+
+  it('차량: 등록 시각을 모르면 IN을 지어내지 않고, IN 기록이 있으면 그대로 둔다', () => {
+    const noTime = { ...doneRecord('CARGO', layout.SPEC_CELL.CARGO), createdAt: null }
+    expect(withRouteSteps(noTime, layout).steps[0].attempts).toEqual([])
+    const rec = doneRecord('CARGO', layout.SPEC_CELL.CARGO)
+    rec.steps.unshift({
+      seq: 0,
+      stepId: 'IN',
+      label: '',
+      hasResult: false,
+      attempts: [{ round: 1, endedAt: 5 }],
+    })
+    expect(withRouteSteps(rec, layout).steps[0].attempts).toEqual([{ round: 1, endedAt: 5 }])
+  })
+
+  it('차량: 두 셀에 모두 기록이 있으면 둘 다 보인다 (기록을 잃지 않음)', () => {
+    const v = doneRecord('CARGO', layout.SPEC_CELL.CARGO)
+    v.steps.push({
+      seq: 99,
+      stepId: 'S4',
+      label: '',
+      hasResult: false,
+      attempts: [{ round: 1, endedAt: 9 }],
+    })
+    const out = withRouteSteps(v, layout)
+    expect(out.steps.map((s) => s.stepId)).toContain(layout.SPEC_CELL.CARGO)
+    expect(out.steps.map((s) => s.stepId)).toContain('S4')
+    expect(out.steps).toHaveLength(13)
+  })
+
   it('차량: 배치가 없으면 그대로', () => {
     const v = { bodyNo: 'B', steps: [] }
     expect(withRouteSteps(v, null)).toBe(v)
