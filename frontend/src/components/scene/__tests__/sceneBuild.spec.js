@@ -183,6 +183,49 @@ describe('3D 장면 만들기 (jsdom)', () => {
     disposeObject(scene)
   })
 
+  it('목적지 글자: 싣는 곳·내릴 곳, 경로 정보 없으면 AGV 옆에 이유 (T3-80)', () => {
+    const k = buildAll(L)
+    const { S, ov, v } = k
+    const label = (cls) => {
+      let el = null
+      k.scene.traverse((o) => {
+        if (o.isCSS2DObject && o.element.className.split(' ').at(-1) === cls) el = o
+      })
+      return el
+    }
+    const task = {
+      status: 'TO_PICKUP',
+      fromStation: 'ST-BF-OUT',
+      toStation: 'ST-S1-N',
+      etaS: 10,
+      updatedAt: Date.now(),
+    }
+    const show = (route) => ov.update({ agv, view: v, route, marks: [] }, 1)
+
+    show(agvRoute(S, agv, task, v))
+    expect(label('fs-dest').element.textContent).toMatch(/^싣는 곳: /)
+    expect(label('fs-dest').element.textContent).not.toContain('도착')
+    expect(label('fs-route-missing').visible).toBe(false)
+
+    show(agvRoute(S, agv, { ...task, status: 'TO_DROPOFF' }, v))
+    // 도착은 AGV 카드와 같은 시각(task를 받은 시각 + eta_s)
+    expect(label('fs-dest').element.textContent).toMatch(
+      /^내릴 곳: S1 북쪽 도킹 · 도착 \d\d:\d\d:\d\d$/,
+    )
+    show(agvRoute(S, agv, { ...task, status: 'TO_DROPOFF', etaS: null }, v))
+    expect(label('fs-dest').element.textContent).toBe('내릴 곳: S1 북쪽 도킹')
+
+    show(agvRoute(S, { ...agv, driving: true, taskId: 'T-9', remainingNodes: 3 }, null, v))
+    const miss = label('fs-route-missing')
+    expect(miss.visible).toBe(true)
+    expect(miss.element.textContent).toBe('경로 정보 없음: 작업 정보 대기 중')
+    expect(label('fs-dest').parent.visible).toBe(false)
+
+    show(null)
+    expect(label('fs-route-missing').visible).toBe(false)
+    disposeAll(k)
+  })
+
   it('기준정보가 없으면 빈 바닥만', () => {
     const k = buildAll(null)
     expect(k.factory.userData.zoneHits).toEqual([])

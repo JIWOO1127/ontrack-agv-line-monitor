@@ -4,6 +4,7 @@ import { buildLayout } from '../master/adapter'
 import { loadGithubSheets } from '../master/__tests__/loadMaster'
 import {
   agvBusy,
+  taskEta,
   routeStepsFor,
   withAgvPosition,
   withEquipmentZone,
@@ -171,5 +172,34 @@ describe('plantItems: 서버 값을 기준정보로 채우기', () => {
     )
     expect(agvBusy({ comm: 'OK', taskId: null, driving: false })).toBe(false)
     expect(agvBusy({ comm: 'LOST', remainingNodes: 3 })).toBe(false)
+  })
+})
+
+describe('taskEta 도착 예상 (T3-80)', () => {
+  // FMS는 eta_s를 AGV가 노드를 지날 때마다 다시 계산해 보낸다 → 그 task를 받은 시각(updatedAt) + eta_s
+  const at = Date.parse('2026-11-19T17:04:38+09:00')
+  const t = {
+    status: 'TO_DROPOFF',
+    etaS: 13,
+    updatedAt: at,
+    assignment: { assignedAt: at - 60_000 },
+  }
+  it('받은 시각 + eta_s (배정 시각이 아니다)', () => {
+    expect(taskEta(t, at)).toEqual({ at: at + 13_000, late: false })
+    // 진행 중 eta_s가 줄어 다시 와도 도착 시각은 앞당겨지지 않는다
+    expect(taskEta({ ...t, etaS: 5, updatedAt: at + 8_000 }, at + 8_000).at).toBe(at + 13_000)
+  })
+  it('예상 시각을 지났는데 아직 가는 중이면 late', () => {
+    expect(taskEta(t, at + 14_000).late).toBe(true)
+  })
+  it('받은 시각이 없으면 남은 초만', () => {
+    expect(taskEta({ ...t, updatedAt: null }, at)).toEqual({ at: null, leftS: 13 })
+  })
+  it('값 없음·0, 내려놓는 중·끝난 작업이면 null', () => {
+    expect(taskEta({ ...t, etaS: 0 }, at)).toBeNull()
+    expect(taskEta({ ...t, etaS: null }, at)).toBeNull()
+    for (const status of ['UNLOADING', 'COMPLETED', 'CANCELLED', 'FAILED'])
+      expect(taskEta({ ...t, status }, at)).toBeNull()
+    expect(taskEta(null, at)).toBeNull()
   })
 })

@@ -659,6 +659,7 @@ export const VI_MESSAGES = {
   more: 'mục khác',
   'or below to start →': 'trở xuống thì bắt đầu →',
   'others use current values': 'phần còn lại dùng giá trị hiện tại',
+  remaining: 'còn lại',
   'remaining (at assignment)': 'còn lại (tính khi phân công)',
   'select a sheet cell and press': 'chọn một ô trong bảng rồi nhấn',
   since: 'từ',

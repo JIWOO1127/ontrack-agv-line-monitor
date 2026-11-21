@@ -423,12 +423,13 @@ function syncAgvs(now) {
 function selectedAgvRoute(agv, v, now) {
   if (!agv || !v) return null
   const task = taskOfAgv(agv, store.tasks)
-  const key = `${agv.agvId}|${agv.lastNodeId}|${task?.taskId}|${task?.toStation}|${task?.etaS}`
+  // 단계(status)·출발지가 바뀌면 목적지가 바뀐다 (T3-80)
+  const key = `${agv.agvId}|${agv.lastNodeId}|${task?.taskId}|${task?.status}|${task?.fromStation}|${task?.toStation}|${task?.etaS}|${task?.updatedAt}`
   if (key !== routeCache.key || now - routeCache.at > ROUTE_MS) {
     routeCache = { key, at: now, route: agvRoute(S, agv, task, { x: v.x, y: v.y }) }
   }
   const r = routeCache.route
-  if (r) r.points[0] = { x: v.x, y: v.y }
+  if (r?.points.length) r.points[0] = { x: v.x, y: v.y }
   return r
 }
 
@@ -846,6 +847,11 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line-strong);
   border-radius: 2px;
   pointer-events: none;
+}
+/* 경로 정보 없음 이유 (T3-80): 경보가 아니라 정보 부족이라 회색 점선 */
+.fs-dest.fs-route-missing {
+  color: var(--text-2);
+  border-style: dashed;
 }
 
 /* 경보 위치 (빨강/주황 예외) */

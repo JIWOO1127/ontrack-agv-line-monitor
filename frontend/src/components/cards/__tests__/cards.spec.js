@@ -300,32 +300,34 @@ describe('AgvCard', () => {
     expect(as).toContain('AGV-B03')
   })
 
-  it('도착 예상은 배정 시각 + eta_s 시각, 배정 시각 없으면 남은 시간, 끝나면 숨김', () => {
+  // FMS는 eta_s를 AGV가 노드를 지날 때마다 다시 계산해 보낸다(fms FmsMessages) → 배정 시각이 아니라 받은 시각 기준 (T3-80)
+  it('도착 예상은 task를 받은 시각 + eta_s 시각, 받은 시각 없으면 남은 시간, 끝나면 숨김', () => {
     const at = Date.parse('2026-11-16T10:00:00+09:00')
     const w = mount(AgvCard, {
       props: {
         agv: agv(),
-        task: { ...task, etaS: 90, assignment: { agvId: 'AGV-B01', assignedAt: at } },
+        task: {
+          ...task,
+          etaS: 90,
+          updatedAt: at,
+          assignment: { agvId: 'AGV-B01', assignedAt: at - 60_000 },
+        },
       },
     })
     expect(w.get('[data-test="eta"]').text()).toContain('10:01:30')
     const left = mount(AgvCard, { props: { agv: agv(), task } })
     expect(left.get('[data-test="eta"]').text()).toContain('0:48')
-    expect(left.get('[data-test="eta"]').text()).toContain('배정 때 계산')
+    expect(left.get('[data-test="eta"]').text()).toContain('남음')
     const done = mount(AgvCard, { props: { agv: agv(), task: { ...task, etaS: 0 } } })
     expect(done.find('[data-test="eta"]').exists()).toBe(false)
     expect(done.get('[data-test="dest"]').text()).toContain('ST-S2-N')
   })
 
   it('도착 예상: 내려놓는 중·끝난 작업은 숨김, 시각이 지났는데 가는 중이면 지남', () => {
-    const past = {
-      ...task,
-      etaS: 30,
-      assignment: { agvId: 'AGV-B01', assignedAt: Date.now() - 600_000 },
-    }
+    const past = { ...task, etaS: 30, updatedAt: Date.now() - 600_000 }
     const late = mount(AgvCard, { props: { agv: agv(), task: past } })
     expect(late.get('[data-test="eta-late"]').text()).toBe('지남')
-    const soon = { ...past, assignment: { agvId: 'AGV-B01', assignedAt: Date.now() } }
+    const soon = { ...past, updatedAt: Date.now() }
     expect(
       mount(AgvCard, { props: { agv: agv(), task: soon } })
         .find('[data-test="eta-late"]')

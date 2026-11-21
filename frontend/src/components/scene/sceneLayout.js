@@ -6,10 +6,15 @@
 //   방향 theta(rad) = atan2(dy, dx) (레이아웃 좌표). three.js 회전은 rotation.y = -theta
 
 import { agvBatteryLow, unitsOfZone, zonesOfEquipment } from '@/domain/master/adapter'
+import { taskEta } from '@/domain/plantItems'
 import { shortestPath, nearestNode } from '@/domain/master/graph'
 import { stateTone, worstState } from './colors'
-import { ALERT_KIND_LABEL, sinceText } from '../control/format'
+import { ALERT_KIND_LABEL, hms, mss, sinceText } from '../control/format'
 import { MAIN_BLOCKED_ID, MAIN_LINE_ZONES } from '@/domain/lineBlocked'
+import { useControlLocale } from '@/domain/controlLocale'
+import { uiText } from '../control/displayText'
+
+const { t } = useControlLocale()
 
 // 지도 경보 글자: 제목 → 없으면 종류 이름(한국어) + 대상. 서버 기본 경보는 title이 비어 올 수 있다(COMM_LOST 등)
 function markText(a) {
@@ -303,20 +308,73 @@ export function agvTag(agv, layout, stalled = null, now = Date.now(), issue = nu
 }
 
 // 이 AGV의 현재 task (agv.taskId 우선, 없으면 agvId가 같은 진행 중 task)
+// agv.taskId는 VDA 5050 orderId라 작업이 끝나도 남는다 → 끝난 task면 진행 중인 새 task를 먼저 찾는다 (T3-80)
 const DONE_TASK = new Set(['DONE', 'COMPLETED', 'CANCELLED', 'FAILED'])
 export function taskOfAgv(agv, tasks) {
   if (!agv) return null
   const all = tasks || {}
-  if (agv.taskId && all[agv.taskId]) return all[agv.taskId]
-  return Object.values(all).find((t) => t?.agvId === agv.agvId && !DONE_TASK.has(t.status)) || null
+  const byId = agv.taskId ? all[agv.taskId] : null
+  if (byId && !DONE_TASK.has(byId.status)) return byId
+  const active = Object.values(all).find((t) => t?.agvId === agv.agvId && !DONE_TASK.has(t.status))
+  return active || byId || null
+}
+
+// 싣으러 가는 단계: 목적지는 출발지(from_station). LOADING부터는 도착지(to_station) (T3-80)
+const PICKUP_STAGE = new Set(['PLANNED', 'REQUESTED', 'ASSIGNED', 'TO_PICKUP'])
+
+// task 단계 → 지금 향하는 스테이션. { stationId, leg: 'PICKUP'|'DROPOFF' } | null
+export function routeTarget(task) {
+  if (!task || DONE_TASK.has(task.status)) return null
+  if (PICKUP_STAGE.has(task.status) && task.fromStation)
+    return { stationId: task.fromStation, leg: 'PICKUP' }
+  return { stationId: task.toStation || null, leg: 'DROPOFF' }
+}
+
+const noRoute = () =>
+  t(
+    '경로 정보 없음',
+    'No route information',
+    '経路情報なし',
+    '无路线信息',
+    'Không có thông tin tuyến',
+  )
+// FMS 충전 주문 번호(FmsMqttHandler: "CHG-{agv}-{ms}-{seq}"). 운반 작업이 아니라 작업 목록에 없다. 계약에는 없는 FMS 규칙
+const CHARGE_ORDER = /^CHG-/
+// 경로를 못 그리는 이유. 그 밖(쉬는 중, 작업 없이 복귀, 충전 이동, 끝난 작업 번호만 남음)은 null → 아무것도 안 그린다
+function missingRoute(agv, task, target) {
+  if (task) {
+    if (!target) return null
+    return target.stationId
+      ? `${noRoute()}: ${t(
+          `목적지 ${target.stationId} 기준정보에 없음`,
+          `destination ${target.stationId} is not in master data`,
+          `目的地 ${target.stationId} がマスターデータにありません`,
+          `目的地 ${target.stationId} 不在主数据中`,
+          `đích ${target.stationId} không có trong dữ liệu gốc`,
+        )}`
+      : `${noRoute()}: ${t('작업에 목적지 없음', 'the task has no destination', 'タスクに目的地がありません', '任务没有目的地', 'tác vụ không có đích')}`
+  }
+  // 작업 번호(order_id)는 있는데 화면이 그 작업을 모르고, 갈 길이 남았다(= 일하는 중) → 작업 메시지를 기다린다.
+  // 번호는 AGV 카드 "현재 task"에 나오므로 이름표에는 안 쓴다
+  if (agv.taskId && !CHARGE_ORDER.test(agv.taskId) && agv.remainingNodes > 0)
+    return `${noRoute()}: ${t('작업 정보 대기 중', 'waiting for task information', 'タスク情報を待機中', '等待任务信息', 'đang chờ thông tin tác vụ')}`
+  return null
 }
 
 // 선택 AGV의 남은 경로·목적지 (레이아웃 좌표). pos = 지금 그리는 위치 {x,y}
-// → { points: [{x,y}], destNodeId, destLabel, etaS } | null (목적지 모름)
+// → { points: [{x,y}], destNodeId, destLabel, etaS, etaAt, leg }
+//   | { points: [], missing: '경로 정보 없음: 이유' } (일하는 중인데 목적지를 모름)
+//   | null (쉬는 중, 그릴 것 없음)
 export function agvRoute(S, agv, task, pos = agv) {
-  const st = task?.toStation ? S.layout?.STATIONS?.[task.toStation] : null
-  const destNodeId = st?.nodeId || (S.nodeById[task?.toStation] ? task.toStation : null)
-  if (!destNodeId || !pos) return null
+  if (!agv) return null
+  const target = routeTarget(task)
+  const sid = target?.stationId
+  const st = sid ? S.layout?.STATIONS?.[sid] : null
+  const destNodeId = st?.nodeId || (sid && S.nodeById[sid] ? sid : null)
+  if (!destNodeId || !pos) {
+    const missing = missingRoute(agv, task, target)
+    return missing ? { points: [], missing } : null
+  }
   const dest = S.nodeById[destNodeId]
   const net = dest.network
   const startNode =
@@ -339,8 +397,36 @@ export function agvRoute(S, agv, task, pos = agv) {
     points,
     destNodeId,
     destLabel: st?.name || dest.label || destNodeId,
-    etaS: task?.etaS ?? null,
+    ...routeEta(task, target.leg),
+    leg: target.leg,
   }
+}
+
+// 도착 예상: AGV 카드와 같은 값(taskEta = task를 받은 시각 + eta_s).
+// eta_s는 작업 끝(내릴 곳)까지 남은 시간(fms FmsMessages) → 싣는 곳으로 갈 때는 붙이지 않는다
+function routeEta(task, leg) {
+  const e = leg === 'DROPOFF' ? taskEta(task) : null
+  return { etaS: e && e.at == null ? e.leftS : null, etaAt: e?.at ?? null }
+}
+
+// 목적지 이름표 뒤에 붙는 도착 글자. now(ms)가 예상 시각을 지났으면 '지남'
+export function etaLabel(route, now) {
+  if (route?.etaAt != null) {
+    const at = hms(route.etaAt)
+    const text = t(`도착 ${at}`, `ETA ${at}`, `到着 ${at}`, `预计到达 ${at}`, `Dự kiến đến ${at}`)
+    return route.etaAt < now ? `${text} ${uiText('지남')}` : text
+  }
+  if (route?.etaS != null) {
+    const left = mss(route.etaS)
+    return t(
+      `도착까지 ${left}`,
+      `ETA in ${left}`,
+      `到着まで ${left}`,
+      `距到达 ${left}`,
+      `Còn ${left} nữa đến`,
+    )
+  }
+  return ''
 }
 
 // ---------------------------------------------------------------- 경보 표시

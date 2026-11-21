@@ -99,3 +99,16 @@ export function agvBusy(a) {
     return (a.remainingNodes ?? 0) > 0 || (a.remainingEdges ?? 0) > 0
   return Boolean(a.taskId || a.driving)
 }
+
+// 작업 끝(내릴 곳) 도착 예상. eta_s = 남은 작업 시간(빈 차로 출발지까지 + 실어서 도착지까지, FMS 계산).
+// FMS는 배정 때 계산하고 AGV가 노드를 지날 때마다 다시 계산해 보낸다(5초 이상 바뀌면 다시 발행, fms FmsMessages)
+// → 그 task를 받은 시각(updatedAt) + eta_s. 받은 시각을 모르면 남은 초만 돌려준다.
+// 값 없음·0, 내려놓는 중·끝난 작업은 이미 도착했으므로 null
+const TASK_ARRIVED = new Set(['UNLOADING', 'COMPLETED', 'CANCELLED', 'FAILED'])
+export function taskEta(task, now = Date.now()) {
+  if (!task || !(task.etaS > 0) || TASK_ARRIVED.has(task.status)) return null
+  const base = task.updatedAt
+  if (typeof base !== 'number' || !Number.isFinite(base)) return { at: null, leftS: task.etaS }
+  const at = base + task.etaS * 1000
+  return { at, late: at < now }
+}

@@ -254,7 +254,7 @@ FMS가 보내는 `fms/task`(계약 3.7)와 `fms/assignment`(계약 3.8)를 합�
 | `leg` | 차 한 대의 몇 번째 운반인가. `1` BF → 셀, `2` 셀 → 검사 |
 | `from_station` / `to_station` | 기준정보 스테이션 ID. `leg` 1의 `to_station`은 배정 때 셀이 정해지기 전에는 `null`일 수 있다 |
 | `agv_id` | 지금 맡은 AGV(`fms/task`의 값). 배정 전이면 `null` |
-| `eta_s` | 남은 작업 시간(초, FMS 계산). 지금 FMS는 **배정 때 한 번 계산하고 진행 중에는 갱신하지 않는다**. 끝나면 `0` 또는 `null` |
+| `eta_s` | 남은 작업 시간(초, FMS 계산) = 빈 차로 출발지까지 + 실어서 도착지까지. FMS는 배정 때 계산하고 **AGV가 노드를 지날 때마다 다시 계산해, 5초 이상 바뀌면 task를 다시 보낸다**(`fms` `FmsMessages`). 그래서 도착 예상 시각은 그 task를 받은 시각 + `eta_s`다(화면: AGV 카드·3D 목적지 이름표). 끝나면 `0` 또는 `null` |
 | `block_cause` | `BLOCKED`일 때 이유(FMS가 보낸 글자 그대로). 아니면 `null` |
 | `revision` | FMS가 task를 바꿀 때마다 1씩 올리는 번호. **OnTrack은 받은 것보다 작거나 같은 revision이 오면 반영하지 않는다**(늦게 도착한 옛 상태로 되돌아가지 않게). 64비트 정수라 13자리 값도 받는다(T3-27) |
 | `assignment` | 마지막 배정(`fms/assignment`). 받은 적 없으면 `null`. `reason`은 `NEAREST` 가장 가까움, `REASSIGN_CELL_FAULT` 셀 고장 재배정, `REASSIGN_AGV_LOST` AGV 통신 끊김 재배정, `REASSIGN_AGV_STALLED` 진행 없음 재배정(빈 채로 멈춘 AGV, T3-77), `MANUAL` 수동. `prev_agv_id`는 재배정 전 AGV(지금 FMS는 늘 `null`), `assigned_at`은 배정 메시지의 시각. assignment가 task보다 먼저 와도 버리지 않고, task가 오면 붙여서 보낸다 |

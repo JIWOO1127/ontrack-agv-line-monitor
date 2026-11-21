@@ -1,15 +1,16 @@
-// 3D 위에 겹쳐 그리는 표시: 선택 AGV(바닥 링·남은 경로 점선·목적지 핀), 열린 경보 위치(주황·빨강 링 + 제목).
+// 3D 위에 겹쳐 그리는 표시: 선택 AGV(바닥 링·남은 경로 점선·목적지 핀·경로 정보 없음 이유), 열린 경보 위치(주황·빨강 링 + 제목).
 // 정상 상태에서는 아무것도 그리지 않는다. 경보 표시만 빨강/주황을 쓴다.
 // createOverlays(root, S, onAlarm) → { update({ agv, view, route, marks }, timeSec), dispose() }
 //   경보 위치 이름표를 누르면 onAlarm(경보 id) — 서랍에서 그 경보를 보여 준다 (T3-81)
 
 import * as THREE from 'three'
 import { COLORS, agvColor } from './colors'
-import { makeLabel, fmtMmss, setText, setClass, disposeObject } from './sceneUtil'
+import { makeLabel, setText, setClass, disposeObject } from './sceneUtil'
+import { AGV_SIZE } from './agvMesh'
+import { etaLabel } from './sceneLayout'
 import { useControlLocale } from '@/domain/controlLocale'
 
 const { t } = useControlLocale()
-import { AGV_SIZE } from './agvMesh'
 
 const MAX_DASHES = 1200 // 경로 점선 조각 최대 수 (미리 버퍼를 잡아 둠)
 const DASH = 1.0
@@ -110,6 +111,10 @@ export function createOverlays(root, S, onAlarm = () => {}) {
   destLabel.obj.position.y = 2.6
   dest.add(destLabel.obj)
   group.add(dest)
+  // 일하는 중인데 목적지를 모를 때: AGV 옆에 이유 (T3-80)
+  const missLabel = makeLabel('fs-dest fs-route-missing', 0, 0.5)
+  missLabel.obj.visible = false
+  group.add(missLabel.obj)
   let selColor = ''
 
   // ---------- 2) 경보 위치 (key마다 하나, 필요할 때 만든다) ----------
@@ -141,7 +146,7 @@ export function createOverlays(root, S, onAlarm = () => {}) {
     // 1) 선택 AGV
     const { agv, view: v } = ctx
     if (!agv || !v) {
-      selRing.visible = route.visible = dest.visible = false
+      selRing.visible = route.visible = dest.visible = missLabel.obj.visible = false
     } else {
       const color = agvColor(v.kind)
       if (color !== selColor) {
@@ -161,22 +166,24 @@ export function createOverlays(root, S, onAlarm = () => {}) {
       routeGeo.setDrawRange(0, count)
       route.visible = count > 0
 
-      const end = r ? S.nodeById[r.destNodeId] : null
+      const end = r?.destNodeId ? S.nodeById[r.destNodeId] : null
       dest.visible = !!end
       if (end) {
         const w = tw(end.x, end.y)
         dest.position.set(w.x, 0.03, w.z)
-        const eta = fmtMmss(r.etaS)
-        setText(
-          destLabel.el,
-          t(
-            `목적지: ${r.destLabel} · 도착 ${eta}`,
-            `Destination: ${r.destLabel} · ETA ${eta}`,
-            `目的地：${r.destLabel} · 到着 ${eta}`,
-            `目的地：${r.destLabel} · 预计到达 ${eta}`,
-            `Đích đến: ${r.destLabel} · dự kiến đến ${eta}`,
-          ),
-        )
+        // 싣으러 가는 중이면 출발지(싣는 곳), 그 뒤로는 도착지(내릴 곳) (T3-80)
+        // 도착은 AGV 카드와 같은 시각(task를 받은 시각 + eta_s). 매 프레임 지금 시각과 비교해 '지남'을 붙인다
+        const eta = r.leg === 'PICKUP' ? '' : etaLabel(r, Date.now())
+        const legText =
+          r.leg === 'PICKUP'
+            ? t('싣는 곳', 'Pickup', '積込場所', '装载点', 'Điểm nhận hàng')
+            : t('내릴 곳', 'Drop-off', '荷下ろし先', '卸载点', 'Điểm giao hàng')
+        setText(destLabel.el, `${legText}: ${r.destLabel}${eta ? ` · ${eta}` : ''}`)
+      }
+      missLabel.obj.visible = !!r?.missing
+      if (r?.missing) {
+        missLabel.obj.position.set(here.x + A.L / 2 + 1, 0.6, here.z)
+        setText(missLabel.el, r.missing)
       }
     }
 

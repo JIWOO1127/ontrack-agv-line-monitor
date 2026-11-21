@@ -13,6 +13,7 @@ import {
   agvTag,
   taskOfAgv,
   agvRoute,
+  etaLabel,
   alertMarks,
   BED_H,
   JIG_H,
@@ -236,11 +237,21 @@ describe('AGV', () => {
     const tasks = {
       T1: { taskId: 'T1', agvId: 'A', status: 'DONE' },
       T2: { taskId: 'T2', agvId: 'A', status: 'RUNNING' },
+      T3: { taskId: 'T3', agvId: 'C', status: 'TO_PICKUP' },
     }
-    expect(taskOfAgv({ agvId: 'A', taskId: 'T1' }, tasks).taskId).toBe('T1')
+    expect(taskOfAgv({ agvId: 'C', taskId: 'T3' }, tasks).taskId).toBe('T3')
     expect(taskOfAgv({ agvId: 'A', taskId: null }, tasks).taskId).toBe('T2')
     expect(taskOfAgv({ agvId: 'B' }, tasks)).toBeNull()
     expect(taskOfAgv(null, tasks)).toBeNull()
+  })
+  it('현재 task: VDA 5050 orderId는 끝나도 남는다 → 끝난 task보다 진행 중인 새 task (T3-80)', () => {
+    const tasks = {
+      T1: { taskId: 'T1', agvId: 'A', status: 'COMPLETED' },
+      T2: { taskId: 'T2', agvId: 'A', status: 'ASSIGNED' },
+    }
+    expect(taskOfAgv({ agvId: 'A', taskId: 'T1' }, tasks).taskId).toBe('T2')
+    // 진행 중인 것이 없으면 끝난 task라도 돌려준다 (카드에 마지막 작업 표시)
+    expect(taskOfAgv({ agvId: 'A', taskId: 'T1' }, { T1: tasks.T1 }).taskId).toBe('T1')
   })
   it('경로: 지금 위치 → 통로 노드 → 목적지 스테이션', () => {
     const from = L.nodeById.D_BF
@@ -253,7 +264,109 @@ describe('AGV', () => {
     const end = r.points[r.points.length - 1]
     expect(end).toEqual({ x: L.nodeById.D_S1.x, y: L.nodeById.D_S1.y })
     expect(agvRoute(S, agv, null)).toBeNull()
-    expect(agvRoute(S, agv, { toStation: 'NOPE' })).toBeNull()
+  })
+
+  describe('단계별 목적지 (T3-80)', () => {
+    const kt = L.nodeById.D_KT
+    const part = { agvId: 'AGV-P01', x: kt.x, y: kt.y, lastNodeId: 'D_KT' }
+    const kit = (status, extra = {}) => ({
+      taskId: 'K1',
+      status,
+      fromStation: 'ST-KT',
+      toStation: 'ST-S1-S',
+      etaS: 30,
+      ...extra,
+    })
+    const end = (r) => r.points[r.points.length - 1]
+
+    it('ASSIGNED·TO_PICKUP: 싣는 곳(출발지)으로, 도착 시간은 안 붙인다', () => {
+      for (const status of ['ASSIGNED', 'TO_PICKUP']) {
+        const r = agvRoute(S, part, kit(status))
+        expect(r.leg).toBe('PICKUP')
+        expect(r.destNodeId).toBe('D_KT')
+        expect(r.etaS).toBeNull()
+        expect(end(r)).toEqual({ x: kt.x, y: kt.y })
+      }
+    })
+    it('LOADING·TO_DROPOFF·UNLOADING: 내릴 곳(도착지)으로', () => {
+      for (const status of ['LOADING', 'TO_DROPOFF', 'UNLOADING']) {
+        const r = agvRoute(S, part, kit(status))
+        expect(r.leg).toBe('DROPOFF')
+        expect(r.destNodeId).toBe('D_S1S')
+        // 내려놓는 중이면 이미 도착 → 도착 시간은 안 붙인다 (AGV 카드와 같다)
+        expect(r.etaS).toBe(status === 'UNLOADING' ? null : 30)
+      }
+    })
+    it('도착 시각: task를 받은 시각 + eta_s (카드와 같은 값), 지나면 "지남"', () => {
+      const at = Date.UTC(2026, 10, 19, 7, 34, 29) // 16:34:29 KST
+      const r = agvRoute(
+        S,
+        part,
+        kit('TO_DROPOFF', { etaS: 65, updatedAt: at, assignment: { assignedAt: at - 60_000 } }),
+      )
+      expect(r.etaAt).toBe(at + 65000)
+      expect(etaLabel(r, at + 10000)).toBe('도착 16:35:34')
+      expect(etaLabel(r, at + 66000)).toBe('도착 16:35:34 지남')
+    })
+    it('도착 시각: 받은 시각이 없으면 남은 시간, 값이 없거나 0·내려놓는 중·싣는 곳이면 안 붙인다', () => {
+      expect(etaLabel(agvRoute(S, part, kit('TO_DROPOFF', { etaS: 65 })), 0)).toBe('도착까지 1:05')
+      const at = { updatedAt: 1 }
+      expect(etaLabel(agvRoute(S, part, kit('TO_DROPOFF', { etaS: 0, ...at })), 0)).toBe('')
+      expect(etaLabel(agvRoute(S, part, kit('TO_DROPOFF', { etaS: null, ...at })), 0)).toBe('')
+      expect(etaLabel(agvRoute(S, part, kit('UNLOADING', at)), 0)).toBe('')
+      expect(etaLabel(agvRoute(S, part, kit('TO_PICKUP', at)), 0)).toBe('')
+      expect(etaLabel(null, 0)).toBe('')
+    })
+    it('차체 AGV도 같다: 싣으러 가는 중이면 BF', () => {
+      const s1 = L.nodeById.D_S1
+      const body = { agvId: 'AGV-B01', x: s1.x, y: s1.y, lastNodeId: 'D_S1' }
+      const t = { status: 'TO_PICKUP', fromStation: 'ST-BF-OUT', toStation: 'ST-S2-N' }
+      expect(agvRoute(S, body, t).destNodeId).toBe('D_BF')
+      expect(agvRoute(S, body, { ...t, status: 'TO_DROPOFF' }).destNodeId).toBe('D_S2')
+    })
+    it('출발지가 없거나 단계를 모르면 도착지', () => {
+      expect(agvRoute(S, part, kit('TO_PICKUP', { fromStation: null })).destNodeId).toBe('D_S1S')
+      expect(agvRoute(S, part, kit(undefined)).destNodeId).toBe('D_S1S')
+    })
+  })
+
+  describe('경로 정보 없음 (T3-80)', () => {
+    const kt = L.nodeById.D_KT
+    const idle = { agvId: 'AGV-P01', x: kt.x, y: kt.y, lastNodeId: 'D_KT', driving: false }
+
+    it('작업도 없고 쉬는 중이면 아무것도 안 그린다', () => {
+      expect(agvRoute(S, idle, null)).toBeNull()
+      expect(agvRoute(S, { ...idle, remainingNodes: 0 }, null)).toBeNull()
+    })
+    it('작업 번호는 있는데 화면이 그 작업을 모르고 갈 길이 남았으면 이유를 돌려준다', () => {
+      const r = agvRoute(S, { ...idle, taskId: 'T-9', remainingNodes: 3, driving: true }, null)
+      expect(r.points).toEqual([])
+      // 작업 번호는 AGV 카드 "현재 task"에 있으므로 이름표에는 안 쓴다
+      expect(r.missing).toBe('경로 정보 없음: 작업 정보 대기 중')
+    })
+    it('작업 없이 움직이는 것(복귀 등)은 오류가 아니다 → 아무것도 안 그린다', () => {
+      expect(agvRoute(S, { ...idle, driving: true }, null)).toBeNull()
+      expect(agvRoute(S, { ...idle, remainingNodes: 3 }, null)).toBeNull()
+    })
+    it('충전 이동(FMS 주문 번호 CHG-…, 운반 작업 아님)은 아무것도 안 그린다', () => {
+      const charging = { ...idle, taskId: 'CHG-AGV-P01-1795074187083-1', remainingNodes: 4 }
+      expect(agvRoute(S, charging, null)).toBeNull()
+    })
+    it('남은 노드가 0·모름이면(끝난 작업 번호가 남은 경우) 아무것도 안 그린다', () => {
+      expect(agvRoute(S, { ...idle, taskId: 'T-9', remainingNodes: 0 }, null)).toBeNull()
+      expect(agvRoute(S, { ...idle, taskId: 'T-9' }, null)).toBeNull()
+    })
+    it('작업은 있는데 목적지를 기준정보에서 못 찾으면', () => {
+      const r = agvRoute(S, idle, { taskId: 'K1', status: 'TO_DROPOFF', toStation: 'NOPE' })
+      expect(r.points).toEqual([])
+      expect(r.missing).toBe('경로 정보 없음: 목적지 NOPE 기준정보에 없음')
+      expect(
+        agvRoute(S, idle, { taskId: 'K1', status: 'TO_DROPOFF', toStation: null }).missing,
+      ).toBe('경로 정보 없음: 작업에 목적지 없음')
+    })
+    it('끝난 작업이면 경로를 안 그린다', () => {
+      expect(agvRoute(S, idle, { status: 'COMPLETED', toStation: 'ST-S1-S' })).toBeNull()
+    })
   })
 })
 

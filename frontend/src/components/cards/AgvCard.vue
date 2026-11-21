@@ -16,7 +16,7 @@ import {
 import { stalledInfo } from '../control/summary'
 import { useNow } from '../control/useNow'
 import OvIcon from '../control/OvIcon.vue'
-import { agvBusy } from '@/domain/plantItems'
+import { agvBusy, taskEta } from '@/domain/plantItems'
 import { BATTERY_LOW_DEFAULT } from '@/domain/master/adapter'
 import '../control/overlay.css'
 
@@ -45,20 +45,15 @@ const remainText = computed(() => {
   const n = props.agv.remainingNodes
   return busy.value && n != null ? `${uiText('남은 노드')} ${n}` : ''
 })
-// 도착 예상: FMS는 eta_s를 배정 때 한 번만 계산한다(tracking.md) → 배정 시각 + eta_s 를 시각으로 보인다.
-// 배정 시각이 없으면 남은 시간을 그대로(배정 때 값). 끝난 작업(0·null)은 숨긴다
-// 내려놓는 중·끝난 작업은 이미 도착했으므로 숨긴다. 예상 시각이 지났는데 아직 가는 중이면 '지남'
-const ARRIVED = new Set(['UNLOADING', 'COMPLETED', 'CANCELLED', 'FAILED'])
+// 도착 예상: task를 받은 시각 + eta_s (taskEta, 3D 목적지 이름표와 같은 값). 받은 시각을 모르면 남은 시간.
+// 내려놓는 중·끝난 작업은 숨긴다. 예상 시각이 지났는데 아직 가는 중이면 '지남'
+// 다시 계산 시점: task·AGV 값이 바뀔 때 (AGV state는 1초마다 옴)
 const eta = computed(() => {
-  const t = props.task
-  if (!t || !(t.etaS > 0) || ARRIVED.has(t.status)) return null
-  const at = t.assignment?.assignedAt
-  if (typeof at === 'number' && Number.isFinite(at)) {
-    const when = at + t.etaS * 1000
-    // 다시 계산 시점: task·AGV 값이 바뀔 때 (AGV state는 1초마다 옴)
-    return { kind: 'at', text: hms(when), late: when < Date.now() }
-  }
-  return { kind: 'left', text: mss(t.etaS) }
+  const e = taskEta(props.task)
+  if (!e) return null
+  return e.at != null
+    ? { kind: 'at', text: hms(e.at), late: e.late }
+    : { kind: 'left', text: mss(e.leftS) }
 })
 const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType === 'BODY') || null)
 </script>
@@ -143,7 +138,7 @@ const bodyLoad = computed(() => (props.agv.loads || []).find((l) => l.loadType =
           <span class="mono">{{ task.toStation }}</span>
           <span v-if="eta" class="ov-muted" data-test="eta">
             · {{ uiText('도착 예상') }} <span class="mono">{{ eta.text }}</span
-            ><template v-if="eta.kind === 'left'"> {{ uiText('남음(배정 때 계산)') }}</template
+            ><template v-if="eta.kind === 'left'"> {{ uiText('남음') }}</template
             ><b v-if="eta.late" class="is-warning" data-test="eta-late">
               {{ uiText('지남') }}</b
             ></span
