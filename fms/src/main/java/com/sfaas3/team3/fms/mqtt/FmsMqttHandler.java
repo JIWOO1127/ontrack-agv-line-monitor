@@ -18,7 +18,9 @@ import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.ConnectionState;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.Link;
 import com.sfaas3.team3.fms.fleet.domain.FleetRegistry.LinkChange;
 import com.sfaas3.team3.fms.kit.domain.KitInventory;
+import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvType;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.KitPolicy;
+import com.sfaas3.team3.fms.park.domain.ParkPolicy;
 import com.sfaas3.team3.fms.common.JsonSupport;
 import com.sfaas3.team3.fms.reassign.domain.CellFaultPolicy;
 import com.sfaas3.team3.fms.reassign.domain.ManualReassignRequest;
@@ -120,9 +122,15 @@ public final class FmsMqttHandler {
     private final Map<String, SentOrder> sentOrders = new HashMap<>();
     /** 점유 때문에 BLOCKED 로 만든 AGV → 그때의 block_cause. */
     private final Map<String, String> trafficBlocked = new HashMap<>();
-    /** 일 없이 남의 길을 막는 AGV 를 보낼 대기 장소 경로(AGV, 지금 노드 → 경로). 없으면 보내지 않는다. */
+    /**
+     * AGV 를 자기 대기 자리로 보낼 경로(AGV, 지금 노드 → 경로). 없으면 보내지 않는다. 길을 막는 AGV 치우기(#139)와
+     * 대기 시간 복귀(T3-92)가 함께 쓴다(setParking 또는 enablePark 가 넣는다).
+     */
     private java.util.function.BiFunction<String, String, Optional<List<String>>> parking;
-    /** 대기 장소로 가는 중인 AGV → 그 order 의 orderId. */
+    /**
+     * 대기 자리로 가는 중인 AGV → 그 order 의 orderId("PARK-…"). 두 경로(#139 치우기, T3-92 복귀)가 같은 맵을 봐서
+     * 한 AGV 에 PARK order 가 둘 나가지 않는다. OnTrack(T3-98)은 이 접두어로 복귀 중을 판단한다.
+     */
     private final Map<String, String> parkOrders = new HashMap<>();
     private int parkSeq;
     // 진행 없음 재배정(T3-77). 키는 "task_id|agv_id".
@@ -152,6 +160,11 @@ public final class FmsMqttHandler {
     private int chargeSeq;
     /** AGV 별로 지금 가는 중인 충전 order 의 orderId(MOVING 인 동안만). 실패·취소를 한 번만 처리하려고 쓴다. */
     private final Map<String, String> chargeOrderByAgv = new HashMap<>();
+
+    /** 대기 자리 복귀(T3-92). 켜지 않으면 null 이고 기존과 똑같이 동작한다. */
+    private ParkPolicy park;
+    /** 새 task 에 쓰려고 복귀 order 를 취소하는 중인 AGV → cancelOrder 의 actionId. */
+    private final Map<String, String> parkCancels = new HashMap<>();
     private int duplicates = 0;
     private int malformed = 0;
     private int ignored = 0;
@@ -227,6 +240,27 @@ public final class FmsMqttHandler {
         this.parking = parking;
     }
 
+    /**
+     * 대기 자리 복귀를 켠다(T3-92). 일·충전 없이 멈춘 AGV 를 대기 시간 뒤 자기 대기 자리로 보낸다. 충전 order 처럼
+     * order 만 내고 fms/task·assignment 는 내지 않는다. 운영 기준 "대기 자리 복귀"가 켜짐일 때만 런타임이 부른다.
+     */
+    public synchronized void enablePark(ParkPolicy policy, BiFunction<String, String, Optional<List<String>>> pathHome) {
+        this.park = policy;
+        this.parking = pathHome; // #139 setParking 과 같은 필드
+    }
+
+    public synchronized boolean parkEnabled() {
+        return park != null;
+    }
+
+    /**
+     * 복귀 order 가 열려 있는가(보냈고 아직 끝나지 않음). 배차에서 뺀다: 출발 전에는 쉬는 AGV 처럼 보여서 task order 를
+     * 바로 보내면, AGV 가 복귀 order 를 먼저 받은 경우 "진행 중 다른 주문"으로 거절한다. 필요하면 취소부터 보낸다.
+     */
+    public synchronized boolean parkOrderOpen(String agvId) {
+        return parkOrders.containsKey(agvId);
+    }
+
     public void start() {
         bus.subscribe(Topics.PLAN_RELEASED, (t, p) -> onPlan(p));
         bus.subscribe(Topics.VEHICLE_EVENT, (t, p) -> onVehicleEvent(p));
@@ -291,6 +325,7 @@ public final class FmsMqttHandler {
         if (report.orderId() != null && !report.orderId().isEmpty()) {
             servedOrders.add(agvId + "|" + report.orderId());
         }
+        trackParkOrder(report); // PARK order 가 끝났으면 지우고 점유 예약을 놓는다(#139 의 도착 처리 자리)
         trafficOnReport(agvId, report, payload);
         applyLinkChanges(); // 복구(LOST→ONLINE)로 task 가 재개된 뒤에 이 보고의 진행을 반영한다
         boolean cancelSucceeded = applyCommandResults(actions.onReport(report, clock()));
@@ -549,6 +584,7 @@ public final class FmsMqttHandler {
             cancelled |= stallAfterCancel(c);
             manualAfterCancel(c);
             cellFaultAfterCancel(c);
+            parkAfterCancel(c);
             commandListener.accept(c);
         }
         if (cancelled) {
@@ -1082,8 +1118,160 @@ public final class FmsMqttHandler {
             bus.publish(Topics.FMS_ASSIGNMENT, messages.assignment(a));
         }
         syncTrafficWaits();
-        evictIdleBlockers();
+        evictIdleBlockers();   // 점유 켬: 남의 길을 막는 쉬는 AGV 는 대기 시간 없이 바로 대기 자리로
+        preemptParking(round); // 쉬는 AGV 가 없어 기다리는 task 가 있으면 복귀 중 AGV 를 멈춘다
+        issueParkOrders();     // 충전·배차 다음: 같은 순간에 일이나 충전이 있으면 복귀하지 않는다
         publishChanges();
+    }
+
+    // ------------------------------------------------------------------ 대기 자리 복귀 (T3-92)
+    /**
+     * PARK order 가 끝났으면 지우고 점유 예약을 놓는다(점유 꺼짐이면 놓을 것 없음). (1) 이 order 를 받아서 남은 경로 없이
+     * 멈췄다(집 도착, 또는 집이 아닌 곳에서 끝남. 집이 아니면 조건대로 대기 시간 뒤 다시 본다) (2) 받기 전인데 오류가 생겼다(거절).
+     */
+    private void trackParkOrder(AgvReport r) {
+        String id = parkOrders.get(r.agvId());
+        if (id == null) {
+            return;
+        }
+        boolean ended = id.equals(r.orderId()) && r.routeEmpty() && !r.driving();
+        boolean rejected = !id.equals(r.orderId()) && r.errorCount() > 0;
+        if (ended || rejected) {
+            parkOrders.remove(r.agvId());
+            trafficRelease(r.agvId(), id); // 대기 자리에 닿았거나 끝났다: 앞길 예약을 놓는다(서 있는 노드는 남는다)
+        }
+    }
+
+    /**
+     * 지금 집으로 보내도 되는가. 하나라도 아니면 대기 시간을 처음부터 다시 잰다.
+     * 통신 정상·오류 없음·멈춤·위치 앎 / task 없음(차체·키트) / 충전 관련 없음 / 재배정·즉시 명령 정리 중 아님 /
+     * 이미 복귀 중 아님 / 집이 아님.
+     */
+    private boolean parkEligible(FleetRegistry.AgvSnapshot s) {
+        String agv = s.agvId();
+        if (!s.idle() || board.activeTaskOf(agv).isPresent() || board.busyAgvs().contains(agv)) {
+            return false;
+        }
+        if ((charge != null && charge.state(agv) != ChargeState.NONE) || chargeOrderByAgv.containsKey(agv)) {
+            return false; // 충전이 먼저(충전 관리가 같은 afterChange 에서 먼저 판단한다)
+        }
+        if (fleet.isQuarantined(agv) || staleAgvs.containsKey(agv) || stallHolds.containsKey(agv)
+                || manualPending.values().stream().anyMatch(m -> agv.equals(m.newAgv()))) {
+            return false; // 재배정 정리 중
+        }
+        for (ActionType type : ActionType.values()) {
+            if (actions.open(agv, type).isPresent()) {
+                return false; // 일시정지·재개·취소 결과를 기다리는 중
+            }
+        }
+        if (parkOrders.containsKey(agv)) {
+            return false;
+        }
+        Optional<String> home = park.homeOf(agv);
+        return home.isPresent() && !home.get().equals(s.lastNodeId());
+    }
+
+    /** 조건이 대기 시간 동안 이어진 AGV 에게 자기 대기 자리로 가는 order 를 낸다. AGV ID 순(결정적). */
+    private void issueParkOrders() {
+        if (park == null) {
+            return;
+        }
+        List<FleetRegistry.AgvSnapshot> snaps = new java.util.ArrayList<>(fleet.snapshots());
+        snaps.sort(java.util.Comparator.comparing(FleetRegistry.AgvSnapshot::agvId));
+        for (FleetRegistry.AgvSnapshot s : snaps) {
+            if (!park.due(s.agvId(), parkEligible(s), clock())) {
+                continue;
+            }
+            Optional<List<String>> path = parking == null ? Optional.empty() : parking.apply(s.agvId(), s.lastNodeId());
+            if (path.isEmpty() || path.get().size() < 2) {
+                continue; // 갈 길이 없다: 다음 판단에서 다시 본다
+            }
+            if (sendParkOrder(s.agvId(), nextParkOrderId(s.agvId()), path.get())) {
+                park.sent(s.agvId());
+            }
+        }
+    }
+
+    /** PARK order ID. 두 경로(#139 치우기, T3-92 복귀)가 같은 규칙: PARK-{agv}-{ms}-{seq} */
+    private String nextParkOrderId(String agvId) {
+        return "PARK-" + agvId + "-" + clock().toEpochMilli() + "-" + (++parkSeq);
+    }
+
+    /**
+     * PARK order 를 내보내는 한 곳(#139 치우기, T3-92 복귀). 점유 꺼짐이면 지금과 같은 전 구간 확정 order. 켜짐이면
+     * 충전 order 처럼 점유의 허가를 받아 허가된 걸음까지만 확정하고, 이후 허가 갱신은 applyGrants 가 이어 보낸다.
+     *
+     * @return 보냈으면 true(parkOrders 에 넣음). 점유가 켜져 있는데 한 걸음도 나갈 허가가 없으면 false(다음 판단에서 다시)
+     */
+    private boolean sendParkOrder(String agvId, String orderId, List<String> path) {
+        if (traffic == TrafficManager.NONE) {
+            bus.publish(Topics.agvOrder(agvId), orders.build(agvId, orderId, path));
+        } else {
+            Grant g = traffic.request(agvId, orderId, path); // 복귀도 점유의 허가·갱신·해제를 거친다
+            if (g.grantedCount() < 2) {
+                traffic.release(agvId);
+                return false;
+            }
+            bus.publish(Topics.agvOrder(agvId), orders.build(agvId, orderId, path, 0, g.grantedCount(), List.of()));
+            sentOrders.put(agvId, new SentOrder(orderId, List.copyOf(path), List.of(), g.grantedCount(), true, 0, 0));
+        }
+        parkOrders.put(agvId, orderId);
+        return true;
+    }
+
+    /**
+     * 쉬는 AGV 가 없어 기다리는 task(NO_IDLE_AGV)가 있으면, 같은 종류의 복귀 중 AGV 에 cancelOrder 를 보낸다.
+     * 기다리는 task 수만큼(이미 취소 중인 대수는 뺀다). 취소가 끝나 멈추면 쉬는 AGV 가 되어 기존 배차가 task 를 준다.
+     * 쉬는 AGV 가 있으면 그 AGV 가 배정되므로 여기까지 오지 않는다(가정: 복귀 중 AGV 를 일부러 고르지 않음).
+     */
+    private void preemptParking(Round round) {
+        if (park == null || parkOrders.isEmpty()) {
+            return;
+        }
+        Map<AgvType, Integer> waiting = new java.util.EnumMap<>(AgvType.class);
+        for (Dispatcher.Waiting w : round.waiting()) {
+            if (Dispatcher.NO_IDLE_AGV.equals(w.reason())) {
+                board.task(w.taskId()).ifPresent(t -> waiting.merge(wantedType(t), 1, Integer::sum));
+            }
+        }
+        for (Map.Entry<AgvType, Integer> e : waiting.entrySet()) {
+            long cancelling = parkCancels.keySet().stream().filter(a -> park.typeOf(a).orElse(null) == e.getKey()).count();
+            long need = e.getValue() - cancelling;
+            for (String agv : new java.util.TreeSet<>(parkOrders.keySet())) {
+                if (need <= 0) {
+                    break;
+                }
+                boolean online = fleet.snapshot(agv).map(s -> s.link() == Link.ONLINE).orElse(false);
+                if (parkCancels.containsKey(agv) || park.typeOf(agv).orElse(null) != e.getKey() || !online
+                        || actions.openCancel(agv).isPresent()) {
+                    continue;
+                }
+                Command c = actions.issue(agv, ActionType.CANCEL_ORDER, parkOrders.get(agv), clock());
+                bus.publish(Topics.agvInstantActions(agv),
+                        orders.instantAction(agv, c.actionId(), ActionType.CANCEL_ORDER.wire()));
+                parkCancels.put(agv, c.actionId());
+                need--;
+            }
+        }
+    }
+
+    /** Dispatcher 와 같은 규칙: 키트 공급은 부품 AGV, 나머지는 차체 AGV. */
+    private static AgvType wantedType(Task t) {
+        return t.type() == TaskType.KIT_SUPPLY ? AgvType.PARTS : AgvType.BODY;
+    }
+
+    /** 복귀 order 취소 결과. 성공하면 복귀 order 를 지운다(task 가 없으므로 BLOCKED 로 만들 것도 없다). */
+    private void parkAfterCancel(Command c) {
+        if (c.type() != ActionType.CANCEL_ORDER || !c.status().done()) {
+            return;
+        }
+        if (c.actionId().equals(parkCancels.get(c.agvId()))) {
+            parkCancels.remove(c.agvId());
+            if (c.status() == Status.SUCCEEDED) {
+                String id = parkOrders.remove(c.agvId());
+                trafficRelease(c.agvId(), id); // 취소가 확인됐다: 앞길 예약을 놓는다(점유 꺼짐이면 놓을 것 없음)
+            }
+        }
     }
 
     private void publishChanges() {
@@ -1188,11 +1376,6 @@ public final class FmsMqttHandler {
         if (traffic != TrafficManager.NONE && report.lastNodeId() != null) {
             java.util.regex.Matcher m = LAST_SEQ.matcher(payload == null ? "" : payload);
             Integer seq = m.find() ? Integer.valueOf(m.group(1)) : null;
-            String parkId = parkOrders.get(agvId);
-            if (parkId != null && parkId.equals(report.orderId()) && report.routeEmpty() && !report.driving()) {
-                parkOrders.remove(agvId); // 대기 장소에 닿았다: 앞길 예약을 놓는다(서 있는 노드는 남는다)
-                trafficRelease(agvId, parkId);
-            }
             SentOrder so = sentOrders.get(agvId);
             if (seq != null && so != null && so.firstSeq() > 0) {
                 seq = seq >= so.firstSeq() ? seq - so.firstSeq() : null; // 이어 보낸 order: 경로 위치 = (seq - 첫 sequenceId)/2
@@ -1224,15 +1407,7 @@ public final class FmsMqttHandler {
                 if (path.isEmpty() || path.get().size() < 2) {
                     continue;
                 }
-                String orderId = "PARK-" + b + "-" + clock().toEpochMilli() + "-" + (++parkSeq);
-                Grant g = traffic.request(b, orderId, path.get());
-                if (g.grantedCount() < 2) {
-                    traffic.release(b);
-                    continue;
-                }
-                parkOrders.put(b, orderId);
-                bus.publish(Topics.agvOrder(b), orders.build(b, orderId, path.get(), 0, g.grantedCount(), List.of()));
-                sentOrders.put(b, new SentOrder(orderId, List.copyOf(path.get()), List.of(), g.grantedCount(), true, 0, 0));
+                sendParkOrder(b, nextParkOrderId(b), path.get());
             }
         }
     }

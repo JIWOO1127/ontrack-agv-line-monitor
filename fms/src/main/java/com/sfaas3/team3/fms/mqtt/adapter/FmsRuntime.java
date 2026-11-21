@@ -11,6 +11,8 @@ import com.sfaas3.team3.fms.masterdata.domain.MasterData;
 import com.sfaas3.team3.fms.mqtt.FmsMessages;
 import com.sfaas3.team3.fms.mqtt.FmsMqttHandler;
 import com.sfaas3.team3.fms.mqtt.VdaOrderBuilder;
+import com.sfaas3.team3.fms.park.domain.ParkPolicy;
+import com.sfaas3.team3.fms.route.domain.RouteException;
 import com.sfaas3.team3.fms.route.domain.RouteFinder;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
 import com.sfaas3.team3.fms.traffic.adapter.TrafficMapLoader;
@@ -88,33 +90,46 @@ public final class FmsRuntime {
         this.bus = new PahoMessageBus(PahoMessageBus.Config.of(cfg.mqttUrl(), cfg.clientId()));
         this.handler = new FmsMqttHandler(bus, board, fleet, dispatcher, VdaOrderBuilder.defaults(clock),
                 FmsMessages.from(clock, masterData), id -> new CellStatus(id, false, false), masterData::kitPolicy);
+        java.util.function.Predicate<String> chargeExcluded = id -> false;
         if (masterData.chargeSettings() != null) { // 기준정보에 충전 기준이 있을 때만 충전 관리를 켠다
             ChargeManager charge = new ChargeManager(masterData.chargeSettings(), masterData.chargeZoneOfAgv());
-            dispatcher.excludeWhen(charge::excludedFromAssignment);
+            chargeExcluded = charge::excludedFromAssignment;
             handler.enableCharge(charge, new ChargeRouting(masterData, routes, fleet, masterData.chargeSettings()));
         }
         this.trafficEnabled = traffic.enabled();
         if (traffic.enabled()) {
             handler.setTraffic(new ReservationTrafficManager(TrafficMapLoader.load(cfg.masterDataDir()), clock,
                     traffic.reportAfter(), traffic.lookaheadSteps()));
-            java.util.Map<String, String> homes = TrafficMapLoader.homeNodes(cfg.masterDataDir());
-            handler.setParking((agv, from) -> { // 일 없이 남의 길을 막는 AGV 를 자기 대기 장소로
-                String home = homes.get(agv);
-                var profile = masterData.agvs().get(agv);
-                if (home == null || profile == null || home.equals(from)) {
-                    return java.util.Optional.empty();
-                }
-                try {
-                    return java.util.Optional.of(routes.find(from, home, profile.network()).nodePath());
-                } catch (RuntimeException e) {
-                    return java.util.Optional.empty();
-                }
-            });
+            // 일 없이 남의 길을 막는 AGV 를 자기 대기 자리로(대기 시간 복귀와 같은 경로)
+            handler.setParking((agv, from) -> pathHome(routes, agv, from));
+        }
+        // 배차 제외: 충전 대상 + 복귀 order 가 열린 AGV(T3-92, 복귀가 꺼져 있으면 항상 false)
+        java.util.function.Predicate<String> excluded = chargeExcluded;
+        dispatcher.excludeWhen(id -> excluded.test(id) || handler.parkOrderOpen(id));
+        if (masterData.settings().parkReturnEnabled()) { // T3-92: 운영 기준 "대기 자리 복귀"가 켜짐일 때만(기본 꺼짐)
+            java.util.Map<String, MasterData.AgvType> types = new java.util.LinkedHashMap<>();
+            masterData.agvs().forEach((id, p) -> types.put(id, p.type()));
+            handler.enablePark(new ParkPolicy(masterData.settings().parkReturnAfter(), masterData.homeNodeOfAgv(), types),
+                    (agv, from) -> pathHome(routes, agv, from));
         }
     }
 
     public boolean trafficEnabled() {
         return trafficEnabled;
+    }
+
+    /** AGV 의 통로망 안에서 지금 노드 → 자기 대기 자리 노드 최단 경로. 대기 자리나 길이 없으면 비어 있다. */
+    private java.util.Optional<java.util.List<String>> pathHome(RouteFinder routes, String agv, String from) {
+        String home = masterData.homeNodeOfAgv().get(agv);
+        MasterData.AgvProfile profile = masterData.agvs().get(agv);
+        if (home == null || profile == null || from == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(routes.find(from, home, profile.network()).nodePath());
+        } catch (RouteException e) {
+            return java.util.Optional.empty();
+        }
     }
 
     public synchronized void start() {

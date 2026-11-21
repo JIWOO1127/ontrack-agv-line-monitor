@@ -21,6 +21,12 @@ python -m agv --host localhost --port 1883 --handling-mode explicit --drop AGV-B
 
 30·45초는 프로그램 시작 후 실제 시간이다. `--time-scale`은 이동·취급 시간을 조정하며 주기 state는 실제 시간 1초 간격이다. 상태 변경 시에도 발행한다. `--dwell-sec`은 pick/drop 각각의 취급 시간(기본 5초)이다.
 
+### FMS가 task 없이 보내는 order (T3-92)
+
+- `CHG-{agv}-{ms}-{seq}`: 충전소로 가는 order(T3-44). `PARK-{agv}-{ms}-{seq}`: AGV가 자기 대기 자리(AGV 시트 home_station)로 가는 order. 두 경우가 같은 ID 규칙을 쓴다: 대기 시간 복귀(T3-92, 운영 기준 `대기 자리 복귀`가 켜짐일 때만), 길을 막는 쉬는 AGV 치우기(T3-42 #139, 점유가 켜졌을 때만). 한 AGV에 PARK order는 하나만 나간다. 점유가 켜져 있으면 PARK order도 점유 허가를 받는다.
+- 둘 다 fms/task·fms/assignment를 내지 않는다(interface.md 변경 없음). OnTrack은 AGV state의 orderId 접두어로 구분할 수 있다(정지 위험 계산에서 복귀 중 AGV를 쉬는 AGV로 보는 수정은 별도 이슈).
+- 복귀 중에 쉬는 AGV가 없어 기다리는 task가 생기면 FMS가 `PARK-` order에 cancelOrder를 보내고, 취소가 끝나 멈춘 뒤 새 task order를 보낸다(진행 중 다른 orderId는 거절되므로).
+
 ## 통신 단절·복귀·취소
 
 1. MQTT 단절을 감지하면 이동과 취급 시간을 동결한다. 수동 `--drop`도 같은 경로를 사용한다. 일반 네트워크 고장은 MQTT 연결 해제 감지까지 지연될 수 있다.

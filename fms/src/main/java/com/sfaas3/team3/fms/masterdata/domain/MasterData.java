@@ -14,7 +14,15 @@ import java.util.Optional;
  */
 public record MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
                          Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies,
-                         ChargeSettings chargeSettings, Map<String, String> chargeZoneOfAgv) {
+                         ChargeSettings chargeSettings, Map<String, String> chargeZoneOfAgv,
+                         Map<String, String> homeNodeOfAgv) {
+
+    /** 대기 자리를 모르는 곳(시험 등)에서 쓰는 생성자. 대기 자리 복귀는 할 수 없다(home 없음). */
+    public MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
+                      Map<String, SpecRule> specs, Settings settings, List<KitPolicy> kitPolicies,
+                      ChargeSettings chargeSettings, Map<String, String> chargeZoneOfAgv) {
+        this(graph, stations, agvs, specs, settings, kitPolicies, chargeSettings, chargeZoneOfAgv, Map.of());
+    }
 
     /** 충전 기준을 모르는 곳(시험 등)에서 쓰는 생성자. 충전 관리는 꺼진다(chargeSettings null). */
     public MasterData(Graph graph, Map<String, Station> stations, Map<String, AgvProfile> agvs,
@@ -60,14 +68,25 @@ public record MasterData(Graph graph, Map<String, Station> stations, Map<String,
      * @param loadedSpeedMps  적재 주행 속도(운영 기준 "AGV 적재 속도", 1.0 m/s)
      * @param reassignWait    끊김 판정 뒤 재배정까지 더 기다리는 시간(운영 기준 "재배정 대기 시간", 없으면 10초)
      * @param agvStallAfter   빈 채로 서 있으면 진행 없음으로 보는 시간(운영 기준 "AGV 진행 없음 판정 시간", 없으면 20초, T3-77)
+     * @param parkReturnEnabled 일 없는 AGV 를 자기 대기 자리로 보내는가(운영 기준 "대기 자리 복귀" = 켜짐, 없으면 꺼짐, T3-92)
+     * @param parkReturnAfter   일 없이 멈춘 상태가 이만큼 이어지면 복귀(운영 기준 "대기 자리 복귀 대기 시간", 없으면 10초)
      */
     public record Settings(Duration commLost, String bufferStation, String inspectionStation,
                            double emptySpeedMps, double loadedSpeedMps, Duration reassignWait,
-                           Duration agvStallAfter) {
+                           Duration agvStallAfter, boolean parkReturnEnabled, Duration parkReturnAfter) {
         /** 운영 기준 "재배정 대기 시간"이 없을 때 쓰는 값(interface.md §3.9 4-1: 10초). */
         public static final Duration DEFAULT_REASSIGN_WAIT = Duration.ofSeconds(10);
         /** 운영 기준 "AGV 진행 없음 판정 시간"이 없을 때 쓰는 값(가정 20초, 백엔드 T3-75 와 같은 기본값). */
         public static final Duration DEFAULT_AGV_STALL_AFTER = Duration.ofSeconds(20);
+        /** 운영 기준 "대기 자리 복귀 대기 시간"이 없을 때 쓰는 값(가정 10초, T3-92). */
+        public static final Duration DEFAULT_PARK_RETURN_AFTER = Duration.ofSeconds(10);
+
+        public Settings(Duration commLost, String bufferStation, String inspectionStation,
+                        double emptySpeedMps, double loadedSpeedMps, Duration reassignWait,
+                        Duration agvStallAfter) {
+            this(commLost, bufferStation, inspectionStation, emptySpeedMps, loadedSpeedMps, reassignWait,
+                    agvStallAfter, false, DEFAULT_PARK_RETURN_AFTER); // 복귀는 기본 꺼짐
+        }
 
         public Settings(Duration commLost, String bufferStation, String inspectionStation,
                         double emptySpeedMps, double loadedSpeedMps, Duration reassignWait) {

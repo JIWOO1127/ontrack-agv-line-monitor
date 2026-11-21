@@ -96,6 +96,8 @@ public final class MasterDataLoader {
         double loaded = d.loadedSpeedMps();
         Duration reassignWait = d.reassignWait();
         Duration stallAfter = d.agvStallAfter();
+        boolean parkOn = d.parkReturnEnabled();
+        Duration parkAfter = d.parkReturnAfter();
         Double chargeEntry = null;
         Double chargeRelease = null;
         for (JsonNode s : settings) {
@@ -107,6 +109,8 @@ public final class MasterDataLoader {
                 case "충전 완료 기준" -> chargeRelease = JsonSupport.number(s, "value");
                 case "재배정 대기 시간" -> reassignWait = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 case "AGV 진행 없음 판정 시간" -> stallAfter = Duration.ofSeconds(JsonSupport.integer(s, "value")); // T3-75 와 같은 행
+                case "대기 자리 복귀" -> parkOn = "켜짐".equals(JsonSupport.textOrNull(s, "value")); // T3-92: 켜짐만 켬
+                case "대기 자리 복귀 대기 시간" -> parkAfter = Duration.ofSeconds(JsonSupport.integer(s, "value"));
                 default -> { }
             }
         }
@@ -125,6 +129,14 @@ public final class MasterDataLoader {
                 chargeZones.put(JsonSupport.text(a, "agv_id"), z.asString());
             }
         }
+        // T3-92: AGV → 대기 자리 노드. 모르는 스테이션이면 넣지 않는다(그 AGV 는 복귀하지 않음)
+        Map<String, String> homes = new LinkedHashMap<>();
+        for (JsonNode a : agvs) {
+            Station home = st.get(JsonSupport.textOrNull(a, "home_station"));
+            if (home != null) {
+                homes.put(JsonSupport.text(a, "agv_id"), home.nodeId());
+            }
+        }
         if (chargeEntry != null && chargeRelease != null) {
             List<ChargeSettings.Charger> chargers = new ArrayList<>();
             for (JsonNode s : stations) {
@@ -136,8 +148,9 @@ public final class MasterDataLoader {
             charge = new ChargeSettings(chargeEntry, chargeRelease, chargers);
         }
         return new MasterData(graph, st, ag, sp,
-                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait, stallAfter),
-                List.copyOf(kits), charge, Map.copyOf(chargeZones));
+                new Settings(commLost, d.bufferStation(), d.inspectionStation(), empty, loaded, reassignWait, stallAfter,
+                        parkOn, parkAfter),
+                List.copyOf(kits), charge, Map.copyOf(chargeZones), Map.copyOf(homes));
     }
 
     /** "없음" 은 셀이 없다는 뜻(CHASSIS). */

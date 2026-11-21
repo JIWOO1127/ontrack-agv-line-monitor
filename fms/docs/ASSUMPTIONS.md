@@ -21,6 +21,9 @@
 | A-RESTART | FMS 재시작 시 진행 중 task 는 유실된다(작업 보드가 메모리에만 있음). **시연 중 FMS 재시작 금지.** 계획이 retained 로 발행돼 있으면 재구독 때 task 가 다시 만들어질 수 있으나(미검증), AGV 의 진행 중 order 와는 이어지지 않는다 | `TaskBoard`(메모리) | 저장소(DB·Redis) 도입 시 교체 |
 | A-VDA | VDA 5050 **표준 필드명**으로 state/connection 을 읽고 order 를 만든다. version `"2.1.0"`(`VdaOrderBuilder`), manufacturer `"ontrack"`, serialNumber=AGV ID, edgeId `"{from}->{to}"`, **actions 는 비어 있음**(적재/하역 액션 미정) | `VdaParser`, `VdaOrderBuilder` | interface.md 로 교체 |
 | A-MSG | `fms/task`·`fms/assignment` 는 계약 §3.7·3.8 필드를 담는다. `eta_s` 는 배정 시 계산한 뒤 AGV 가 노드를 지날 때 다시 계산(상태가 같아도 5초 이상 달라지면 revision 을 올려 다시 발행, PLANNED 는 null, 완료 시 0), `prev_agv_id` 는 재배정 미구현이라 항상 null. QoS1, retain 없음 | `FmsMessages` | interface.md §3.6~3.9 로 교체 |
+| A-PARK | 대기 자리 복귀(T3-92, 운영 기준 `대기 자리 복귀`=켜짐일 때만, 기본 꺼짐): 통신 정상·오류 없음·멈춤, task·충전·재배정 정리·즉시 명령 없음, 집이 아님이 `대기 자리 복귀 대기 시간`(없으면 10초) 동안 이어지면 자기 home_station 노드로 `PARK-` order 하나. fms/task 없음  점유(#139)를 켜면 이 order 도 점유 허가를 받고, 길을 막는 AGV 치우기(`evictIdleBlockers`)와 같은 `parkOrders`·`sendParkOrder`를 써서 한 AGV 에 PARK order 는 하나 | `ParkPolicy`, `FmsMqttHandler.issueParkOrders` | 조건·시간 교체 |
+| A-PARK-PREEMPT | 쉬는 AGV 가 없어 기다리는 task 가 있을 때만 같은 종류의 복귀 중 AGV 를 cancelOrder 로 멈춰 쓴다. 쉬는 AGV 가 있으면 그 AGV 가 배정된다(복귀 중 AGV 가 더 가까워도). 복귀 order 가 열린 AGV 는 배차에서 뺀다(출발 전 task order 를 보내면 "진행 중 다른 주문"으로 거절되므로) | `FmsMqttHandler.preemptParking`, `parkOrderOpen` | 가까운 쪽을 고르게 바꿈 |
+| A-PARK-CHARGE | 복귀 중 배터리가 기준 아래로 떨어져도 복귀를 끊지 않는다. 집에 도착하면 충전 관리가 바로 충전 order 를 낸다 | 충전 관리(`ChargeManager.decide` 는 멈춘 AGV 만) | 복귀 취소 후 충전 |
 
 ## 2. 남은 일
 | 막힌 것 | 필요한 입력 | 영향 |
