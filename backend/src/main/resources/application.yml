@@ -40,6 +40,9 @@ ontrack:
     # 인터페이스 계약 1장 client_id 규칙 "프로그램-번호". 서버를 여러 대 띄우면 번호를 다르게 준다
     client-id: ontrack-${ONTRACK_SERVER_NO:1}
     qos: 1
+    # 현재값 토픽(설비 상태·값, 라인 상태, AGV state)의 구독 QoS (T3-106). 0이면 서버가 꺼진 동안 브로커가 쌓지 않는다.
+    # 1로 바꾸면 예전처럼 모두 QoS 1
+    snapshot-qos: ${MQTT_SNAPSHOT_QOS:0}
   # 경보·정지 권고(M9, T3-19). 기준값은 기준정보 운영 기준 시트에서 읽고, 시트에 없는 값만 여기 둔다
   alert:
     # false면 M9(경보 판정·저장·/api/recommendations)를 만들지 않는다. M8이 꺼져 있어도 만들지 않는다

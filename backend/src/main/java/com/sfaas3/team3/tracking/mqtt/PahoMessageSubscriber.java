@@ -20,6 +20,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Eclipse Paho(MQTT 3.1.1) 구독 구현 (decision D-004).
  * - 지속 세션(cleanSession=false): 서버가 잠깐 꺼져 있던 동안의 QoS 1 메시지를 브로커가 모아 두었다가 다시 보낸다.
+ *   현재값 토픽은 QoS 0 으로 구독해(MqttSettings.qosFor, T3-106) 브로커가 쌓지 않는다. 1초마다 다시 오는 값이라 잃는 것이 없고,
+ *   쌓이면 브로커 대기열을 채워 한 번만 오는 사건까지 버려지게 한다(T3-73 2차 측정).
  *   다시 온 메시지의 중복은 TrackingService가 msg_id로 막는다 (decision D-044).
  * - 첫 연결이 실패해도 앱은 뜨고, 뒤에서 다시 시도한다. 연결된 뒤 끊기면 Paho 자동 재연결을 쓴다.
  * - 구독이 성공한 뒤(처음·다시 붙은 뒤)에 SubscriptionListener.subscribed 를, 끊기면 connectionLost 를 부른다 (T3-73).
@@ -106,11 +108,14 @@ public class PahoMessageSubscriber implements MessageSubscriber {
 
     /** connector 스레드에서: 구독하고, 브로커가 받아 주면(SUBACK) 알린다. 실패하면 알리지 않는다. */
     private void subscribeAll(boolean reconnect) {
-        int[] qos = new int[topicFilters.size()];
-        Arrays.fill(qos, settings.qos());
+        List<String> filters = topicFilters;
+        int[] qos = new int[filters.size()];
+        for (int i = 0; i < qos.length; i++) {
+            qos[i] = settings.qosFor(filters.get(i));
+        }
         try {
-            client.subscribe(topicFilters.toArray(String[]::new), qos); // SUBACK 을 기다린다
-            log.info("MQTT 구독 {} qos={}", topicFilters, settings.qos());
+            client.subscribe(filters.toArray(String[]::new), qos); // SUBACK 을 기다린다
+            log.info("MQTT 구독 {} qos={}", filters, Arrays.toString(qos));
         } catch (MqttException e) {
             log.error("MQTT 구독 실패 {}", topicFilters, e);
             return;

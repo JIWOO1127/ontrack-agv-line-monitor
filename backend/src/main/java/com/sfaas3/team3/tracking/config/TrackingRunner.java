@@ -5,6 +5,7 @@ import com.sfaas3.team3.tracking.service.ResyncRequestService;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -35,6 +36,16 @@ public class TrackingRunner implements SmartLifecycle {
             "uagv/v2/ontrack/+/state",
             "ontrack/v1/fms/task",
             "ontrack/v1/fms/assignment");
+
+    /**
+     * 현재값 토픽: 바뀔 때 + 1초마다 다시 온다(계약 2장 주기). QoS 0 으로 구독해 서버가 꺼진 동안 브로커가 쌓지 않게 한다(T3-106).
+     * 사건 토픽(event, vehicle/event, fms/*)은 한 번만 오므로 여기에 넣지 않는다.
+     */
+    public static final Set<String> SNAPSHOT_TOPICS = Set.of(
+            "ontrack/v1/equip/+/status",
+            "ontrack/v1/equip/+/data",
+            "ontrack/v1/line/+/status",
+            "uagv/v2/ontrack/+/state");
 
     private final TrackingService service;
     private final MessageSubscriber subscriber;

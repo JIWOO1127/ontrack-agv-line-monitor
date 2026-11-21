@@ -88,8 +88,9 @@ public class TrackingConfig {
     @Bean
     MqttSettings mqttSettings(@Value("${ontrack.mqtt.url}") String url,
                               @Value("${ontrack.mqtt.client-id}") String clientId,
-                              @Value("${ontrack.mqtt.qos}") int qos) {
-        return new MqttSettings(url, clientId, qos);
+                              @Value("${ontrack.mqtt.qos}") int qos,
+                              @Value("${ontrack.mqtt.snapshot-qos:0}") int snapshotQos) {
+        return new MqttSettings(url, clientId, qos, snapshotQos, TrackingRunner.SNAPSHOT_TOPICS);
     }
 
     @Bean

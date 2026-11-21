@@ -32,6 +32,7 @@
 
 - 브로커: Mosquitto, 포트 1883. 인증 없이 시작하고, 시간이 남으면 사용자/비밀번호를 붙인다.
 - QoS 1을 쓴다. 같은 메시지가 두 번 올 수 있으므로 받는 쪽은 `msg_id`로 중복을 막는다.
+  - OnTrack은 현재값 토픽(`equip/+/status`, `equip/+/data`, `line/+/status`, `uagv/.../state`)을 **QoS 0으로 구독**한다(T3-106, 설정 `ontrack.mqtt.snapshot-qos`, 기본 0). 바뀔 때 + 1초마다 다시 오므로 서버가 꺼진 동안 브로커가 쌓을 필요가 없고, 쌓으면 영속 세션 대기열을 채워 사건까지 버려진다(T3-73 2차 측정 11/21). 사건 토픽(`.../event`, `vehicle/event`, `fms/task`, `fms/assignment`)은 QoS 1로 구독한다. 발행 쪽은 그대로 QoS 1이다(전달 QoS는 발행·구독 중 낮은 쪽).
 - 상태 토픽(`.../status`, `uagv/.../connection`, `plan/released`)은 retained로 보낸다. 새로 붙은 구독자가 마지막 상태를 바로 받는다.
 - 이벤트 토픽(`.../event`)은 retained를 쓰지 않는다.
 - client_id는 `프로그램-노트북번호` 형식이다 (예: `das-equip-2`, `agv-sim-3`).
