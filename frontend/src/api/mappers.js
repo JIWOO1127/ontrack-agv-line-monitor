@@ -354,11 +354,6 @@ const MARGIN_STATES = ['NUMBER', 'CANNOT_CLEAR', 'NO_RISK', 'UNKNOWN']
 // 원인·조치 한 줄: 서버 {code, message} 또는 문자열 → 화면 글자
 const textOf = (c) => (c && typeof c === 'object' ? String(c.message ?? c.code ?? '') : String(c))
 const codeOf = (c) => (c && typeof c === 'object' ? (c.code ?? null) : null)
-// 11/20 결정: 유휴 AGV 를 BF 에 우선 배정하는 일은 FMS 가 알아서 정한다. 서버(#120·#122)가 아직 보내는
-// PRIORITIZE_IDLE_AGV 조치와 'AGV 우선 배정 불가' 안내는 화면의 '할 일'에 올리지 않는다(S4 대체 투입 등 다른 조치는 그대로)
-const isAgvAssignAction = (c) =>
-  codeOf(c) === 'PRIORITIZE_IDLE_AGV' ||
-  (codeOf(c) === 'ACTION_UNAVAILABLE' && textOf(c).startsWith('AGV 우선 배정 불가'))
 // 원인·조치 자리표시자 값(fake 데이터·향후 서버). 없으면 null → 화면이 문구에서 ID·숫자를 꺼낸다
 const paramsOf = (c) =>
   c && typeof c === 'object' && c.params && typeof c.params === 'object' ? c.params : null
@@ -387,7 +382,7 @@ export function mapAlert(s) {
   const ackedBy = pick(s, 'acked_by', 'ackedBy')
   const calc = mapCalc(s.calc)
   const causes = arr(s.causes)
-  const actions = arr(s.actions ?? s.suggestions).filter((c) => !isAgvAssignAction(c))
+  const actions = arr(s.actions ?? s.suggestions)
   const targetKind = pick(s, 'target_kind', 'targetKind')
   return {
     id: String(s.id ?? pick(s, 'alert_id', 'alertId')),

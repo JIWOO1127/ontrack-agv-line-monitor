@@ -861,7 +861,7 @@ function parseUseS4(text) {
   return cell ? { code: 'USE_S4', params: { cell_id: cell } } : null
 }
 
-// T3-87: 권할 조치를 지금 실행할 수 없는 이유 중 S4 두 가지(#122). 'AGV 우선 배정 불가'는 mapAlert 가 거른다. 고장 목록은 식별자와 상태라 원문 그대로 끼운다
+// T3-87: 권할 조치를 지금 실행할 수 없는 이유 중 S4 두 가지(#122). 고장 목록은 식별자와 상태라 원문 그대로 끼운다
 function parseActionUnavailable(text) {
   const busy = new RegExp(`^(${ID}) 대체 투입 불가: (${ID}) 작업 중, 남은 ([0-9]+)초$`).exec(text)
   if (busy)

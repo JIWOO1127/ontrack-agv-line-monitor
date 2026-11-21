@@ -505,9 +505,9 @@ describe('mappers: tracking.md 응답 모양', () => {
     expect(a.openedAt).toBe(Date.parse('2026-11-16T09:02:10Z'))
   })
 
-  // 11/20 결정: 유휴 AGV 우선 배정은 FMS 가 알아서 정한다 → 화면에 '할 일'로 올리지 않는다.
-  // 서버(#120·#122)는 아직 PRIORITIZE_IDLE_AGV 와 'AGV 우선 배정 불가' 안내를 보내므로 프론트에서 거른다
-  it('경보 조치: AGV 우선 배정 조치와 배정 불가 안내는 거르고, 나머지 줄의 code·params 짝은 유지한다', () => {
+  // 서버(#127, T3-88)는 PRIORITIZE_IDLE_AGV 와 'AGV 우선 배정 불가' 안내를 더 안 보낸다. 프론트는 거르지 않고 온 그대로 둔다
+  // (예전 경보 이력에 남은 줄도 이력 화면에서 번역돼야 한다)
+  it('경보 조치: PRIORITIZE_IDLE_AGV·배정 불가 안내도 거르지 않고 code·params 짝과 함께 그대로 둔다', () => {
     const a = mapAlert({
       id: 20,
       type: 'LINE_STOP_RISK',
@@ -524,24 +524,38 @@ describe('mappers: tracking.md 응답 모양', () => {
       ],
     })
     expect(a.suggestions).toEqual([
+      '유휴 차체 AGV를 BF에 우선 배정',
+      'AGV 우선 배정 불가: 쉬는 차체 AGV 없음',
       'S4(유연 셀) 대체 투입',
       'S4 대체 투입 불가: S4 작업 중, 남은 40초',
       '현장 확인 필요: AGV-B01',
     ])
-    expect(a.actionCodes).toEqual(['USE_S4', 'ACTION_UNAVAILABLE', 'FIELD_CHECK'])
-    expect(a.actionNoteCodes).toEqual(['USE_S4', 'ACTION_UNAVAILABLE', 'FIELD_CHECK'])
-    expect(a.actionNoteParams).toEqual([{ cell_id: 'S4' }, { cell_id: 'S4', seconds: 40 }, null])
+    expect(a.actionCodes).toEqual([
+      'PRIORITIZE_IDLE_AGV',
+      'ACTION_UNAVAILABLE',
+      'USE_S4',
+      'ACTION_UNAVAILABLE',
+      'FIELD_CHECK',
+    ])
+    expect(a.actionNoteCodes).toEqual(a.actionCodes)
+    expect(a.actionNoteParams).toEqual([
+      null,
+      null,
+      { cell_id: 'S4' },
+      { cell_id: 'S4', seconds: 40 },
+      null,
+    ])
   })
 
-  it('경보 조치: AGV 우선 배정만 있으면 조치 목록이 빈다 (원인은 그대로)', () => {
+  it('경보 조치: PRIORITIZE_IDLE_AGV 만 있어도 조치 목록에 그대로 남는다', () => {
     const a = mapAlert({
       id: 21,
       type: 'LINE_STOP_RISK',
       causes: [{ code: 'BODY_AGV_SHORTAGE', message: '쉬는 차체 AGV 없음' }],
       actions: [{ code: 'PRIORITIZE_IDLE_AGV', message: '유휴 차체 AGV를 BF에 우선 배정' }],
     })
-    expect(a.suggestions).toEqual([])
-    expect(a.actionCodes).toEqual([])
+    expect(a.suggestions).toEqual(['유휴 차체 AGV를 BF에 우선 배정'])
+    expect(a.actionCodes).toEqual(['PRIORITIZE_IDLE_AGV'])
     expect(a.causes).toEqual(['쉬는 차체 AGV 없음'])
   })
 
