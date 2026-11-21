@@ -38,7 +38,19 @@ class AgvTracker {
                 false, // 받았으므로 통신 정상
                 m.headerId(),
                 ts,
-                receivedAt));
+                receivedAt,
+                nextNode(m.nodeStates()))); // T3-98: 복귀 중 AGV 의 BF까지 시간. DB에는 저장하지 않는다
+    }
+
+    /** 다음에 닿을 주문 노드. VDA 5050 nodeStates 는 아직 안 지난 노드라 sequenceId 가 가장 작은 것. 없으면 null */
+    static String nextNode(List<AgvStateMessage.NodeState> nodes) {
+        if (nodes == null || nodes.isEmpty()) {
+            return null;
+        }
+        return nodes.stream()
+                .min(java.util.Comparator.comparingLong(n -> n.sequenceId() == null ? Long.MAX_VALUE : n.sequenceId()))
+                .map(AgvStateMessage.NodeState::nodeId)
+                .orElse(null);
     }
 
     /** silentSince 이후로 한 번도 받지 못한 AGV를 통신 끊김으로 바꾼다. */

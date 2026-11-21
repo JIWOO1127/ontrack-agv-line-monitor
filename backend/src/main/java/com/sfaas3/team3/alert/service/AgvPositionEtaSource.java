@@ -5,6 +5,7 @@ import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
+import com.sfaas3.team3.tracking.domain.FmsTask;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -24,9 +25,15 @@ import java.util.Optional;
  * 남은 노드·엣지 수를 모르면(메시지에 없음, 재시작 직후) 쉬는 것으로 세지 않는다(위험 쪽으로 본다).
  * 위치는 VDA 5050 lastNodeId → 노드 시트의 스테이션 → 거리표. 노드가 스테이션이 아니면(통로 중간) 위치 모름으로 본다.
  * 진행 없음(열린 AGV_STALLED) AGV도 쉬는 것으로 세지 않는다. 모양은 쉬는 AGV와 같아서 11/18에 여유를 크게 잡았다 (T3-75).
+ * 복귀 중(T3-98): orderId가 PARK-(FMS가 일 없는 AGV를 대기 자리로 보내는 order, T3-92)이고 그 AGV에 끝나지 않은
+ * fms/task가 없고 짐이 없으면 쉬는 AGV 후보로 센다(FMS가 취소해서 바로 쓸 수 있다). 위치는 멈춰 있으면 lastNodeId,
+ * 달리는 중이면 다음 노드 + 지금 간선(길게 잡는 쪽). 달리는 중인데 다음 노드를 모르면 위치 모름.
  * M8 상태는 CurrentStateStore(인터페이스)로만 읽는다.
  */
 public class AgvPositionEtaSource implements EtaSource {
+
+    /** FMS가 task 없이 대기 자리로 보내는 order의 ID 접두어(T3-92, docs/design/agv-order-execution.md) */
+    static final String PARK_ORDER_PREFIX = "PARK-";
 
     private static final DateTimeFormatter HMS =
             DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT).withZone(ZoneId.of("Asia/Seoul"));
@@ -48,6 +55,7 @@ public class AgvPositionEtaSource implements EtaSource {
     public AgvEta etaToBf(Instant now) {
         double best = Double.POSITIVE_INFINITY;
         String bestAgv = null;
+        boolean bestReturning = false;
         int noData = 0, lost = 0, busy = 0, unknownWork = 0, lowBattery = 0, unknownPlace = 0;
         List<String> stalled = new ArrayList<>();
         List<AlertNote> stalledActions = new ArrayList<>();
@@ -68,6 +76,22 @@ public class AgvPositionEtaSource implements EtaSource {
                 stalled.add(agvId + "(" + (agv.lastNodeId() == null ? "위치 모름" : agv.lastNodeId()) + ", "
                         + HMS.format(since) + "부터)");
                 stalledActions.addAll(stall.get().actions());
+            } else if (returning(agv)) {
+                // 복귀 중: 쉬는 AGV 후보. 배터리 기준 미만이면 충전 필요(지금과 같은 기준)
+                if (agv.batteryCharge() < settings.chargeEntryPct()) {
+                    lowBattery++;
+                    continue;
+                }
+                Optional<Double> time = agv.driving()
+                        ? master.timeToBfVia(agv.lastNodeId(), agv.nextNodeId()) // 다음 노드를 모르면 empty
+                        : master.timeToBfAt(agv.lastNodeId());                    // 멈춰 있으면 서 있는 노드
+                if (time.isEmpty()) {
+                    unknownPlace++;
+                } else if (time.get() < best) {
+                    best = time.get();
+                    bestAgv = agvId;
+                    bestReturning = true;
+                }
             } else if (agv.driving() || !agv.loads().isEmpty()) {
                 busy++; // 남은 노드 수를 몰라도 확실히 작업 중
             } else if (agv.remainingNodes() == null || agv.remainingEdges() == null) {
@@ -83,6 +107,7 @@ public class AgvPositionEtaSource implements EtaSource {
                 } else if (time.get() < best) {
                     best = time.get();
                     bestAgv = agvId;
+                    bestReturning = false;
                 }
             }
         }
@@ -90,12 +115,22 @@ public class AgvPositionEtaSource implements EtaSource {
         // 쉬는 AGV가 있으면 시간이 숫자라 판정에 영향이 없다: 무한대일 때만 모름을 표시한다
         boolean unknown = bestAgv == null && unknownWork + lost + unknownPlace + noData > 0;
         return new AgvEta(best, bestAgv,
-                summary(bestAgv, best, busy, stalled, unknownWork, lowBattery, lost, unknownPlace, noData),
+                summary(bestAgv, best, bestReturning, busy, stalled, unknownWork, lowBattery, lost, unknownPlace,
+                        noData),
                 stalledActions, bestAgv == null ? Kind.NONE : Kind.IDLE, unknown);
     }
 
-    private static String summary(String bestAgv, double best, int busy, List<String> stalled, int unknownWork,
-                                  int lowBattery, int lost, int unknownPlace, int noData) {
+    /** PARK- order이고, 그 AGV에 끝나지 않은 fms/task가 없고, 짐이 없다 */
+    private boolean returning(AgvStatus agv) {
+        if (agv.orderId() == null || !agv.orderId().startsWith(PARK_ORDER_PREFIX) || !agv.loads().isEmpty()) {
+            return false;
+        }
+        return store.allTasks().stream()
+                .noneMatch(t -> agv.agvId().equals(t.agvId()) && !FmsTask.FINISHED.contains(t.status()));
+    }
+
+    private static String summary(String bestAgv, double best, boolean bestReturning, int busy, List<String> stalled,
+                                  int unknownWork, int lowBattery, int lost, int unknownPlace, int noData) {
         List<String> parts = new ArrayList<>();
         if (busy > 0) parts.add("작업 중 " + busy + "대");
         if (!stalled.isEmpty()) parts.add("진행 없음 " + stalled.size() + "대");
@@ -109,6 +144,7 @@ public class AgvPositionEtaSource implements EtaSource {
         if (bestAgv == null) {
             return "쉬는 차체 AGV 없음" + others + stalledNote;
         }
-        return "가장 가까운 쉬는 차체 AGV: " + bestAgv + " " + Math.round(best) + "초" + others + stalledNote;
+        return "가장 가까운 쉬는 차체 AGV: " + bestAgv + " " + Math.round(best) + "초" + (bestReturning ? " (복귀 중)" : "")
+                + others + stalledNote;
     }
 }

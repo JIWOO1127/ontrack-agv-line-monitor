@@ -170,6 +170,20 @@ class TrackingRestoreTest {
         accept(service, msg.agvState("AGV-B01", 7));
     }
 
+    @Test
+    void 다음_노드는_DB에_저장하지_않아_복구_뒤에는_모름이다() {
+        Msg m = msg.agvState("AGV-B01", 7);
+        m.body().putArray("nodeStates").addObject().put("nodeId", "D_BF").put("sequenceId", 2).put("released", true);
+        accept(first, m);
+        assertThat(first.agv("AGV-B01").orElseThrow().nextNodeId()).isEqualTo("D_BF");
+
+        TrackingService restored = newService(restoredChanges);
+        restored.restore();
+
+        // T3-98: remainingNodes 처럼 메모리에만 둔다. 복구 뒤 다음 state 가 오기 전까지는 모름
+        assertThat(restored.agv("AGV-B01").orElseThrow().nextNodeId()).isNull();
+    }
+
     private TrackingService newService(List<TrackingChange> changes) {
         return new TrackingService(TestMasterData.basic(), clock, new JdbcTrackingRepository(jdbc),
                 List.of(changes::add));

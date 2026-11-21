@@ -58,6 +58,27 @@ class AgvTrackingTest {
     }
 
     @Test
+    void 다음_노드는_nodeStates_중_sequenceId가_가장_작은_노드다() {
+        Msg m = msg.agvState(AGV, 1);
+        var nodes = m.body().putArray("nodeStates"); // 순서가 섞여 와도 sequenceId 로 고른다
+        nodes.addObject().put("nodeId", "D_S2").put("sequenceId", 4).put("released", true);
+        nodes.addObject().put("nodeId", "D_BF").put("sequenceId", 2).put("released", true);
+
+        assertThat(send(m)).isEqualTo(Status.ACCEPTED);
+
+        assertThat(service.agv(AGV).orElseThrow().nextNodeId()).isEqualTo("D_BF"); // T3-98
+    }
+
+    @Test
+    void 남은_노드가_없거나_nodeStates가_없으면_다음_노드는_모름이다() {
+        send(msg.agvState(AGV, 1)); // fixture: nodeStates 빈 배열
+        assertThat(service.agv(AGV).orElseThrow().nextNodeId()).isNull();
+
+        send(msg.agvState(AGV, 2).without("nodeStates").without("edgeStates"));
+        assertThat(service.agv(AGV).orElseThrow().nextNodeId()).isNull();
+    }
+
+    @Test
     void 주문을_끝내면_orderId가_남아도_남은_노드_엣지는_0이다() {
         send(msg.agvState(AGV, 1)); // fixture: orderId T-000123, nodeStates·edgeStates 빈 배열
 

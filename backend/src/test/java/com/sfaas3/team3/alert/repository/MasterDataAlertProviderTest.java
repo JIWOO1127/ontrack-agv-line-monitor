@@ -8,7 +8,10 @@ import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
 import com.sfaas3.team3.masterdata.support.FakeMasterDataReader;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -141,5 +144,83 @@ class MasterDataAlertProviderTest {
 
         assertThat(m.specKits()).isEmpty();
         assertThat(m.kitStationZones()).isEmpty();
+    }
+
+    // ---- T3-98 통로 노드의 BF까지 시간 (실제 기준정보, 빈 차 속도는 거리표 열 이름 "time_empty_s (1.2 m/s)") ----
+
+    @Test
+    void 차체_통로_노드마다_BF_출구까지_시간을_거리표와_같은_속도로_올림해_만든다() {
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfAt("D_BF")).contains(0.0);
+        assertThat(m.timeToBfAt("V_BF")).contains(7.0);  // 7.8 m ÷ 1.2 = 6.5 → 올림 7
+        assertThat(m.timeToBfAt("V_Q1")).contains(25.0); // 22.1 + 7.8 = 29.9 m ÷ 1.2 = 24.9 → 25
+        assertThat(m.timeToBfAt("V_S4")).contains(44.0); // 22.5 + 29.9 = 52.4 m ÷ 1.2 = 43.7 → 44
+        assertThat(m.timeToBfAt("D_S4")).contains(47.0); // 스테이션 노드는 거리표 값 그대로(ST-S4-N → ST-BF-OUT)
+        assertThat(m.timeToBfAt("D_WB")).contains(18.0); // 거리표 ST-WAIT-B
+        assertThat(m.timeToBfAt("N_WH")).isEmpty();      // 부품 통로망은 차체 AGV 가 못 간다
+        assertThat(m.timeToBfAt("NOPE")).isEmpty();
+    }
+
+    @Test
+    void 달리는_중이면_다음_노드_시간에_지금_간선_전체_시간을_더한다() {
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfVia("V_S4", "V_Q1")).contains(44.0); // V_Q1 25 + 간선 22.5 m ÷ 1.2 = 18.75 → 19
+        assertThat(m.timeToBfVia("V_Q1", "V_BF")).contains(26.0); // V_BF 7 + 간선 22.1 m ÷ 1.2 = 18.4 → 19
+        assertThat(m.timeToBfVia("V_S4", "NOPE")).isEmpty();
+        assertThat(m.timeToBfVia("V_S4", "V_S1")).isEmpty();      // 이어진 간선이 아니다
+    }
+
+    @Test
+    void 빈_차_속도는_거리표_시간_열_이름에_적힌_값을_쓴다() {
+        renameTimeColumn("time_empty_s (1.2 m/s)", "time_empty_s (2.0 m/s)");
+
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfAt("V_S4")).contains(27.0); // 52.4 m ÷ 2.0 = 26.2 → 27
+        assertThat(m.timeToBfAt("V_BF")).contains(4.0);  // 7.8 m ÷ 2.0 = 3.9 → 4
+        assertThat(m.timeToBfAt("D_S4")).contains(47.0); // 스테이션 노드는 거리표 값 그대로
+    }
+
+    @Test
+    void 거리표_열_이름에_속도가_없으면_통로_노드_시간을_만들지_않는다() {
+        renameTimeColumn("time_empty_s (1.2 m/s)", "time_empty_s");
+
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfAt("V_S4")).isEmpty();      // 속도를 가정하지 않는다
+        assertThat(m.timeToBfAt("D_S4")).contains(47.0); // 스테이션 노드는 지금처럼
+    }
+
+    @Test
+    void 운영_기준_무적재_속도가_거리표와_다르면_경고만_남기고_거리표_속도를_쓴다(CapturedOutput output) {
+        reader.editRow("settings.json", "item", "AGV 무적재 속도", row -> row.put("value", 1.5));
+
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfAt("V_S4")).contains(44.0);
+        assertThat(output.getOut()).contains("AGV 무적재 속도", "1.5", "1.2");
+    }
+
+    @Test
+    void 통로_시간을_더해도_키트_값이_그대로_남는다() { // T3-93 + T3-98 합친 뒤 안전장치: withAisleTimes 가 키트를 잃지 않는다
+        AlertMasterData m = provider().master();
+
+        assertThat(m.specKits()).containsEntry("CARGO", "KIT-S2");
+        assertThat(m.kitStationZones()).containsEntry("ST-S2-S", "S2");
+        assertThat(m.nodeTimeToBf()).isNotEmpty();
+        assertThat(m.edgeTimeEmpty()).isNotEmpty();
+    }
+
+    /** 거리표의 모든 행에서 시간 열 이름을 바꾼다(값은 그대로) */
+    private void renameTimeColumn(String from, String to) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> r : reader.findRows("route_matrix.json")) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            r.forEach((k, v) -> copy.put(k.equals(from) ? to : k, v));
+            rows.add(copy);
+        }
+        reader.put("route_matrix.json", rows);
     }
 }

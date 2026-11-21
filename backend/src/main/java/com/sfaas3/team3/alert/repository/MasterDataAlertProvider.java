@@ -50,6 +50,9 @@ public class MasterDataAlertProvider {
     static final String BODY = "차체";
     static final String KIT_DROPOFF = "키트 하역"; // 스테이션 시트 station_type (T3-93)
     static final String TIME_EMPTY_PREFIX = "time_empty_s"; // 거리표 열 이름 "time_empty_s (1.2 m/s)"
+    /** 거리표 시간 열 이름에 적힌 계산 속도. "time_empty_s (1.2 m/s)" → 1.2 (T3-98) */
+    static final java.util.regex.Pattern SPEED_IN_COLUMN = java.util.regex.Pattern.compile("\\(([0-9]+(?:\\.[0-9]+)?) m/s\\)");
+    static final String EMPTY_SPEED = "AGV 무적재 속도";
 
     private final MasterDataQueryService query;
     private final Duration clearHold;
@@ -186,9 +189,94 @@ public class MasterDataAlertProvider {
                 kitStationZones.put(String.valueOf(st.get("station_id")), String.valueOf(st.get("zone_id")));
             }
         }
-        return new AlertMasterData(mainZones, bfZone, bfStation, specCells, cellCycles, cellEquipments,
+        AlertMasterData base = new AlertMasterData(mainZones, bfZone, bfStation, specCells, cellCycles, cellEquipments,
                 nodeStations, timeToBf, bodyAgvs, inverterEquipIds, equipIds, nonMonitoredEquipIds,
                 specKits, kitStationZones);
+        return withAisleTimes(base, bfStation);
+    }
+
+    /**
+     * 차체 통로망 노드마다 BF 출구까지 빈 차 시간, 간선마다 빈 차 시간을 더한다(T3-98, 복귀 중 AGV 위치).
+     * 속도는 거리표 시간 열 이름에 적힌 값: 스테이션 노드(거리표)와 통로 노드(여기)가 같은 기준이어야 한다.
+     * 열 이름에서 속도를 못 읽으면 가정하지 않고 통로 시간을 만들지 않는다(통로 위치는 위치 모름).
+     */
+    private AlertMasterData withAisleTimes(AlertMasterData base, String bfStation) {
+        Optional<Double> speed = speedOfRouteMatrix(query.rows("route_matrix"));
+        if (speed.isEmpty()) {
+            log.warn("구간 거리표 시간 열 이름에서 빈 차 속도를 읽지 못해 통로 노드의 BF까지 시간을 만들지 않는다");
+            return base;
+        }
+        double mps = speed.get();
+        warnIfSettingDiffers(mps);
+        String bfNode = query.rows("nodes").stream()
+                .filter(n -> bfStation.equals(n.get("station_id")))
+                .map(n -> String.valueOf(n.get("node_id"))).findFirst().orElse(null);
+        Map<String, Map<String, Double>> graph = new HashMap<>(); // 차체 간선만, 양방향
+        Map<String, Double> edgeTimes = new HashMap<>();
+        for (Map<String, Object> e : query.rows("edges")) {
+            Optional<Double> len = number(e.get("length_m"));
+            if (!BODY.equals(e.get("network")) || len.isEmpty()) {
+                continue;
+            }
+            String a = String.valueOf(e.get("from_node"));
+            String b = String.valueOf(e.get("to_node"));
+            graph.computeIfAbsent(a, k -> new HashMap<>()).put(b, len.get());
+            graph.computeIfAbsent(b, k -> new HashMap<>()).put(a, len.get());
+            edgeTimes.put(AlertMasterData.edgeKey(a, b), Math.ceil(len.get() / mps)); // 올림: 길게 잡는 쪽
+        }
+        Map<String, Double> nodeTimes = new HashMap<>();
+        if (bfNode != null) {
+            shortestFrom(bfNode, graph).forEach((node, m) -> nodeTimes.put(node, Math.ceil(m / mps)));
+        }
+        return base.withAisleTimes(nodeTimes, edgeTimes);
+    }
+
+    /** 거리표 행의 시간 열 이름("time_empty_s (1.2 m/s)")에서 속도를 읽는다. 없으면 empty */
+    static Optional<Double> speedOfRouteMatrix(List<Map<String, Object>> rows) {
+        for (Map<String, Object> r : rows) {
+            for (String column : r.keySet()) {
+                if (column.startsWith(TIME_EMPTY_PREFIX)) {
+                    java.util.regex.Matcher m = SPEED_IN_COLUMN.matcher(column);
+                    return m.find() ? Optional.of(Double.parseDouble(m.group(1))) : Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 운영 기준 "AGV 무적재 속도"는 쓰지 않는다. 거리표 속도와 다르면 알 수 있게 경고만 남긴다 */
+    private void warnIfSettingDiffers(double routeMatrixMps) {
+        for (Map<String, Object> row : query.rows("settings")) {
+            if (EMPTY_SPEED.equals(row.get("item"))) {
+                number(row.get("value")).filter(v -> Math.abs(v - routeMatrixMps) > 1e-9).ifPresent(v -> log.warn(
+                        "운영 기준 '{}' {} m/s가 구간 거리표 계산 속도 {} m/s와 다르다. 통로 노드 시간은 거리표 속도로 계산한다",
+                        EMPTY_SPEED, v, routeMatrixMps));
+            }
+        }
+    }
+
+    /** start에서 각 노드까지 최단 거리(m). Dijkstra, 결정적(같은 거리면 노드 ID 순) */
+    private static Map<String, Double> shortestFrom(String start, Map<String, Map<String, Double>> graph) {
+        Map<String, Double> dist = new HashMap<>();
+        java.util.PriorityQueue<Map.Entry<String, Double>> pq = new java.util.PriorityQueue<>(
+                Map.Entry.<String, Double>comparingByValue().thenComparing(Map.Entry.comparingByKey()));
+        dist.put(start, 0.0);
+        pq.add(Map.entry(start, 0.0));
+        while (!pq.isEmpty()) {
+            Map.Entry<String, Double> cur = pq.poll();
+            if (cur.getValue() > dist.get(cur.getKey()) + 1e-9) {
+                continue; // 오래된 항목
+            }
+            for (Map.Entry<String, Double> next : graph.getOrDefault(cur.getKey(), Map.of()).entrySet()) {
+                double nd = cur.getValue() + next.getValue();
+                Double known = dist.get(next.getKey());
+                if (known == null || nd < known - 1e-9) {
+                    dist.put(next.getKey(), nd);
+                    pq.add(Map.entry(next.getKey(), nd));
+                }
+            }
+        }
+        return dist;
     }
 
     private static Optional<Double> timeEmpty(Map<String, Object> row) {
