@@ -12,18 +12,21 @@ const props = defineProps({
 })
 
 const W = 640
-const PAD = { l: 36, r: 12, t: 30, b: 22 }
+const PAD = { l: 36, r: 12, b: 22 }
 const GAP = 2
+const MARK_ROW = 14 // 기준선 라벨 한 줄 높이
+const MARK_PAD = 4 // 같은 줄에서 라벨 사이 최소 간격
+
+// 라벨 폭 어림: 한글은 넓게, 영문·숫자는 좁게. 화면 폭에 따라 글자가 늘고 줄어도 겹치지 않게 넉넉히 잡는다
+const labelW = (s) => [...String(s)].reduce((w, c) => w + (c.charCodeAt(0) > 127 ? 12 : 7), 0)
 
 const empty = computed(() => !props.bins.length || props.bins.every((b) => !(b.count > 0)))
 const lo = computed(() => props.bins[0]?.from ?? 0)
 const hi = computed(() => props.bins.at(-1)?.to ?? 1)
 const ticks = computed(() => niceTicks(Math.max(0, ...props.bins.map((b) => b.count || 0))))
 const top = computed(() => ticks.value.at(-1) || 1)
-const plotH = computed(() => props.height - PAD.t - PAD.b)
 const plotW = W - PAD.l - PAD.r
 const xOf = (v) => PAD.l + ((v - lo.value) / (hi.value - lo.value || 1)) * plotW
-const yOf = (v) => PAD.t + plotH.value - (v / top.value) * plotH.value
 
 const bars = computed(() =>
   props.bins.map((b, i) => {
@@ -34,7 +37,7 @@ const bars = computed(() =>
       i,
       x,
       w,
-      d: topRoundedBar(x, y, w, PAD.t + plotH.value - y),
+      d: topRoundedBar(x, y, w, padT.value + plotH.value - y),
       title: `${fmt(b.from)}~${fmt(b.to)}${props.unit} ${b.count}건`,
     }
   }),
@@ -44,20 +47,26 @@ const edges = computed(() => {
   const every = Math.max(1, Math.ceil(all.length / 12))
   return all.filter((_, i) => i % every === 0 || i === all.length - 1)
 })
-// 기준선 라벨: 가까우면(60px 안) 위아래로 엇갈리게
+// 기준선 라벨: 왼쪽부터 놓되, 앞 라벨과 가로로 겹치면 겹치지 않는 가장 위 줄로 내린다(줄 수는 필요한 만큼)
 const marks = computed(() => {
   const sorted = props.markers
     .filter((m) => Number.isFinite(m.value))
     .map((m) => ({ ...m, x: Math.min(W - PAD.r, Math.max(PAD.l, xOf(m.value))) }))
     .sort((a, b) => a.x - b.x)
-  let lastX = -Infinity
-  let row = 0
+  const rowEnd = [] // 줄마다 마지막 라벨의 오른쪽 끝
   return sorted.map((m) => {
-    row = m.x - lastX < 60 ? 1 - row : 0
-    lastX = m.x
-    return { ...m, ly: row ? 22 : 10 }
+    const w = labelW(m.label)
+    let row = rowEnd.findIndex((end) => m.x - w / 2 >= end + MARK_PAD)
+    if (row < 0) row = rowEnd.length
+    rowEnd[row] = m.x + w / 2
+    return { ...m, row, ly: 10 + row * MARK_ROW }
   })
 })
+const markRows = computed(() => Math.max(2, ...marks.value.map((m) => m.row + 1)))
+// 위쪽 여백: 라벨 줄이 늘면 막대 칸이 아래로 밀린다(두 줄까지는 예전과 같은 30)
+const padT = computed(() => Math.max(30, 6 + markRows.value * MARK_ROW))
+const plotH = computed(() => props.height - padT.value - PAD.b)
+const yOf = (v) => padT.value + plotH.value - (v / top.value) * plotH.value
 </script>
 
 <template>
@@ -89,11 +98,11 @@ const marks = computed(() => {
       </g>
       <g v-for="b in bars" :key="b.i" class="bin" :data-test="`bin-${b.i}`">
         <title>{{ b.title }}</title>
-        <rect class="hit" :x="b.x" :y="PAD.t" :width="b.w" :height="plotH" fill="transparent" />
+        <rect class="hit" :x="b.x" :y="padT" :width="b.w" :height="plotH" fill="transparent" />
         <path :d="b.d" class="seg" />
       </g>
       <g v-for="m in marks" :key="m.label" class="mark" data-test="marker">
-        <line :x1="m.x" :x2="m.x" :y1="PAD.t - 4" :y2="PAD.t + plotH" />
+        <line :x1="m.x" :x2="m.x" :y1="padT - 4" :y2="padT + plotH" />
         <text :x="m.x" :y="m.ly" text-anchor="middle">{{ m.label }}</text>
       </g>
     </svg>

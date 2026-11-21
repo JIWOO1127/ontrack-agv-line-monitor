@@ -113,6 +113,39 @@ describe('HistogramChart', () => {
     expect(ys[0]).not.toBe(ys[1])
   })
 
+  it('기준선이 셋 이상 모여 있어도 라벨이 서로 다른 줄에 놓여 겹치지 않음', () => {
+    const w = mount(HistogramChart, {
+      props: {
+        bins,
+        markers: [
+          { value: 13, label: '중앙값' },
+          { value: 13.1, label: 'p90' },
+          { value: 13.2, label: '이상치 기준' },
+        ],
+      },
+    })
+    const ys = w.findAll('[data-test=marker] text').map((t) => t.attributes('y'))
+    expect(new Set(ys).size).toBe(3)
+    // 줄이 늘면 라벨이 막대 칸 위로 내려오지 않도록 위쪽 여백도 같이 늘어난다
+    const lastLabelY = Math.max(...ys.map(Number))
+    const plotTop = Number(w.find('[data-test=marker] line').attributes('y1')) + 4
+    expect(lastLabelY).toBeLessThan(plotTop)
+  })
+
+  it('멀리 떨어진 기준선은 같은 줄에 둠', () => {
+    const w = mount(HistogramChart, {
+      props: {
+        bins,
+        markers: [
+          { value: 10.5, label: '중앙값' },
+          { value: 15.5, label: 'p90' },
+        ],
+      },
+    })
+    const ys = w.findAll('[data-test=marker] text').map((t) => t.attributes('y'))
+    expect(new Set(ys).size).toBe(1)
+  })
+
   it('빈 데이터면 문구', () => {
     const w = mount(HistogramChart, { props: { bins: [] } })
     expect(w.text()).toContain('표시할 값이 없습니다')
