@@ -582,6 +582,41 @@ describe('mappers: tracking.md 응답 모양', () => {
     expect(calc({ t_bf_full_s: 'x' }).tBfFullS).toBeNull()
   })
 
+  // T3-100/T3-101: 결정 원인과 가장 위험했던 순간. 옛 경보(필드 없음)는 null 로 두어 화면이 예전처럼 그린다
+  it('경보 calc: primary_cause·worst 를 받고, 없으면 null', () => {
+    const a = mapAlert({
+      id: 12,
+      type: 'LINE_STOP_RISK',
+      calc: {
+        t_full_s: 52,
+        primary_cause: 'AGV_SHORTAGE',
+        worst: {
+          margin_s: -40,
+          primary_cause: 'AGV_SHORTAGE',
+          causes: [{ code: 'BODY_AGV_SHORTAGE', message: '쉬는 차체 AGV가 BF에서 멂' }],
+          at: '2026-11-16T18:02:30+09:00',
+        },
+      },
+    })
+    expect(a.calc.primaryCause).toBe('AGV_SHORTAGE')
+    expect(a.calc.worst).toEqual({
+      marginS: -40,
+      primaryCause: 'AGV_SHORTAGE',
+      causes: ['쉬는 차체 AGV가 BF에서 멂'],
+      at: Date.parse('2026-11-16T18:02:30+09:00'),
+    })
+    // 비움 불가 순간: margin_s null 은 null 그대로
+    const cannot = mapAlert({
+      id: 1,
+      calc: { worst: { margin_s: null, primary_cause: 'CELL_FAULT' } },
+    })
+    expect(cannot.calc.worst).toMatchObject({ marginS: null, primaryCause: 'CELL_FAULT', at: null })
+    // 옛 경보
+    const old = mapAlert({ id: 1, calc: { t_full_s: 176 } }).calc
+    expect(old.primaryCause).toBeNull()
+    expect(old.worst).toBeNull()
+  })
+
   it('경보: 기본 경보·확인 응답·여유 무한대(null)', () => {
     const f = mapAlert({
       id: 3,

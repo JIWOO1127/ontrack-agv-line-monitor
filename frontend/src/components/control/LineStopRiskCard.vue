@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import { hms, mss, sinceText } from './format'
 import { isAcked, needsAck, recommendationStage } from './summary'
 import { useNow } from './useNow'
+import { splitPrimaryCause } from './marginTrend'
 import AckRow from './AckRow.vue'
 import './recommendation.css'
 
@@ -32,6 +33,24 @@ const otherCauses = computed(() =>
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => !props.stalled.some((s) => s.agvId && c.includes(s.agvId))),
 )
+
+// T3-101 결정 원인(calc.primaryCause): 그 원인 줄을 맨 위에 굵게, 나머지는 흐리게.
+// 결정 원인이 없거나(옛 경보) 모르는 값이면 label 이 null 이고 예전과 같은 순서·모양
+const causeSplit = computed(() =>
+  splitPrimaryCause(props.alert.calc?.primaryCause, otherCauses.value, props.alert.causeNoteCodes),
+)
+const causeText = (o) =>
+  localizeAlertNote(o.c, props.alert.causeNoteCodes?.[o.i], props.alert.causeNoteParams?.[o.i])
+// 가장 위험했던 순간(calc.worst): 여유 null = 비움 불가. 없으면 줄을 그리지 않는다
+const worstText = computed(() => {
+  const w = props.alert.calc?.worst
+  if (!w) return null
+  const m =
+    w.marginS == null
+      ? uiText('비움 불가')
+      : `${uiText('여유')} ${w.marginS < 0 ? '−' : ''}${Math.abs(w.marginS)}${uiText('초')}`
+  return `${uiText('가장 위험했던 순간')}: ${m}${w.at != null ? ` (${hms(w.at)})` : ''}`
+})
 
 const stage = computed(() => recommendationStage(props.alert))
 const cleared = computed(() => stage.value.stage === 'cleared')
@@ -129,6 +148,8 @@ const marginCls = computed(() => {
       }}</span>
     </div>
 
+    <p v-if="worstText" class="rc-worst" data-test="worst">{{ worstText }}</p>
+
     <dl v-if="calcRows.length" class="rc-calc" data-test="calc" :aria-label="uiText('계산 근거')">
       <template v-for="r in calcRows" :key="r.k">
         <dt>{{ uiText(r.k) }}</dt>
@@ -178,14 +199,18 @@ const marginCls = computed(() => {
     </div>
 
     <dl class="rc-list">
-      <template v-if="otherCauses.length">
+      <template v-if="otherCauses.length || causeSplit.label">
         <dt>{{ uiText('원인') }}</dt>
         <dd>
           <ul>
-            <li v-for="o in otherCauses" :key="o.i">
-              {{
-                localizeAlertNote(o.c, alert.causeNoteCodes?.[o.i], alert.causeNoteParams?.[o.i])
-              }}
+            <!-- 결정 원인: 이름(AGV 쪽은 멈춤·끊김·부족 구분) + 그 원인 줄을 굵게 맨 위에 -->
+            <li v-if="causeSplit.label" class="primary-cause" data-test="primary-cause">
+              <span class="ov-tag pc-tag">{{ uiText('결정 원인') }}</span>
+              <b>{{ uiText(causeSplit.label) }}</b>
+              <b v-if="causeSplit.primary" class="pc-line">{{ causeText(causeSplit.primary) }}</b>
+            </li>
+            <li v-for="o in causeSplit.rest" :key="o.i" :class="{ 'is-dim': causeSplit.label }">
+              {{ causeText(o) }}
             </li>
           </ul>
         </dd>
@@ -280,6 +305,20 @@ const marginCls = computed(() => {
   flex-basis: 100%;
   margin: 0;
   font-size: var(--fs-sm);
+}
+.rc-worst {
+  margin: 0 12px 4px;
+  font-size: var(--fs-sm);
+}
+.primary-cause .pc-tag {
+  margin-right: 6px;
+}
+.primary-cause .pc-line {
+  display: block;
+  margin-top: 2px;
+}
+.rc-list li.is-dim {
+  opacity: 0.6;
 }
 .margin .ov-faint {
   margin-left: auto;

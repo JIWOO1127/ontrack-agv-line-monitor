@@ -755,4 +755,21 @@ export const VI_MESSAGES = {
     'Có nguy cơ dừng. Hãy kiểm tra nguyên nhân trước và thực hiện biện pháp có thể làm ngay.',
   'If there is a real safety problem, follow the on-site procedure. The operator HMI decides whether to stop equipment, and OnTrack does not stop equipment directly.':
     'Nếu có sự cố an toàn thực sự, hãy làm theo quy trình tại hiện trường. HMI vận hành quyết định có dừng thiết bị hay không; OnTrack không trực tiếp dừng thiết bị.',
+  // T3-101 결정 원인·가장 위험했던 순간·여유 추이·원인별 건수
+  'Deciding cause': 'Nguyên nhân quyết định',
+  'Most critical moment': 'Thời điểm nguy hiểm nhất',
+  s: 'giây',
+  'Destination cell full': 'Ô đích đã đầy',
+  'Cell fault': 'Ô lỗi',
+  'Cell kit shortage': 'Ô thiếu kit',
+  'Body AGV shortage': 'Thiếu AGV thân xe',
+  'AGV comm lost': 'AGV mất liên lạc',
+  'Cannot judge': 'Không thể đánh giá',
+  'Margin trend · last 30 min': 'Xu hướng thời gian dư · 30 phút gần nhất',
+  'No full risk': 'Không có nguy cơ đầy',
+  'Could not load': 'Không tải được',
+  'No records': 'Không có dữ liệu',
+  'Stop-risk alerts by cause today': 'Cảnh báo nguy cơ dừng theo nguyên nhân hôm nay',
+  'Stop risk': 'Nguy cơ dừng',
+  'Warning only': 'Chỉ cảnh báo',
 }

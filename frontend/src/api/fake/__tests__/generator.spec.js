@@ -548,6 +548,19 @@ describe('장면 바로가기 ?scene=stall', () => {
       expect(a.calc.tBfFullS).toBe(0) // 이미 꽉 참
     })
 
+    // T3-101: 가짜 모드에서도 결정 원인 강조·가장 위험했던 순간이 보이게 (서버 calc.primary_cause·worst 모양)
+    it('장면 경보: 결정 원인·가장 위험했던 순간·원인 줄 code 가 있다', () => {
+      const a = risks('bf-critical').at(-1)
+      // eta_agv 60 > eta_cell 0 → AGV 쪽 (alerts.md "결정 원인")
+      expect(a.calc.primaryCause).toBe('AGV_SHORTAGE')
+      expect(a.calc.worst).toMatchObject({ marginS: -40, primaryCause: 'AGV_SHORTAGE' })
+      expect(a.calc.worst.at).toBeLessThanOrEqual(a.updatedAt)
+      expect(a.causeNoteCodes).toHaveLength(a.causes.length)
+      expect(a.causeNoteCodes).toContain('BODY_AGV_SHORTAGE')
+      // 비움 불가 장면의 worst 는 여유 null(비움 불가)
+      expect(risks('bf-cannot-clear').at(-1).calc.worst.marginS).toBeNull()
+    })
+
     it('확인함: 위험 단계는 그대로이고 상태만 ACKED, 누가 언제 확인했는지 있다', () => {
       const a = risks('bf-acked').at(-1)
       expect(a).toMatchObject({ level: 'CRITICAL', state: 'ACKED', marginSec: -20 })

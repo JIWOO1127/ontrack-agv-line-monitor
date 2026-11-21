@@ -23,6 +23,8 @@ import {
 } from './summary'
 import LineStopRiskCard from './LineStopRiskCard.vue'
 import InspectionIdleCard from './InspectionIdleCard.vue'
+import LineMarginTrend from './LineMarginTrend.vue'
+import LineStopCauseBars from './LineStopCauseBars.vue'
 import { agvIssues, groupIssues, issueFocusKey, shownLevel } from './agvIssues'
 import AgvIssueCard from './AgvIssueCard.vue'
 import AckRow from './AckRow.vue'
@@ -201,6 +203,9 @@ const stageOf = (a) => {
         @select-vehicle="emit('select-vehicle', $event)"
       />
     </template>
+    <!-- T3-101: 정지 위험 여유 추이(최근 30분)·원인별 건수(오늘). 경보가 없어도 보이고, 높이는 작게 고정 -->
+    <LineMarginTrend />
+    <LineStopCauseBars />
 
     <div class="ov-sec-title sec-gap">
       <span

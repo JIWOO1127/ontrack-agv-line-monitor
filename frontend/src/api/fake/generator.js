@@ -1048,6 +1048,7 @@ export function createGenerator(sheets, opts = {}) {
       marginSec: 80,
       marginState: 'NUMBER',
       occupied: 1,
+      worstMarginS: 80,
       calc: { tNextS: 60, tFullS: 140, tBfFullS: 60, tClearS: 60, etaAgvS: 45, etaCellS: 0 },
     },
     critical: {
@@ -1055,6 +1056,7 @@ export function createGenerator(sheets, opts = {}) {
       marginSec: -20,
       marginState: 'NUMBER',
       occupied: 'full',
+      worstMarginS: -40,
       calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: 60, etaAgvS: 60, etaCellS: 0 },
     },
     acked: {
@@ -1063,6 +1065,7 @@ export function createGenerator(sheets, opts = {}) {
       marginSec: -20,
       marginState: 'NUMBER',
       occupied: 'full',
+      worstMarginS: -40,
       calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: 60, etaAgvS: 60, etaCellS: 0 },
     },
     cleared: {
@@ -1071,6 +1074,7 @@ export function createGenerator(sheets, opts = {}) {
       marginSec: 160,
       marginState: 'NUMBER',
       occupied: 1,
+      worstMarginS: 40,
       calc: { tNextS: 60, tFullS: 220, tBfFullS: 60, tClearS: 60, etaAgvS: 45, etaCellS: 0 },
     },
     // 서버가 계산 근거(calc)도 여유도 안 준 경우: 화면은 임의 숫자 없이 '확인 필요'
@@ -1088,6 +1092,7 @@ export function createGenerator(sheets, opts = {}) {
       marginSec: null,
       marginState: 'CANNOT_CLEAR',
       occupied: 'full',
+      worstMarginS: null,
       calc: { tNextS: 0, tFullS: 40, tBfFullS: 0, tClearS: null, etaAgvS: null, etaCellS: 0 },
     },
   }
@@ -1112,7 +1117,20 @@ export function createGenerator(sheets, opts = {}) {
               bfCapacity,
               taktS: 124,
               ...sc.calc,
+              // T3-101: 결정 원인·가장 위험했던 순간 (eta_agv > eta_cell 이라 AGV 쪽, alerts.md "결정 원인")
+              primaryCause: 'AGV_SHORTAGE',
+              worst: {
+                marginS: sc.worstMarginS,
+                primaryCause: 'AGV_SHORTAGE',
+                causes: [],
+                at: now, // 장면용 고정값: 열린 순간을 가장 위험했던 순간으로 둔다
+              },
             },
+        // 원인 줄 code (서버 causes[].code 와 같은 자리). 결정 원인 줄을 찾는 데 쓴다
+        causeNoteCodes:
+          unknown || sc.marginState === 'CANNOT_CLEAR'
+            ? ['BODY_AGV_SHORTAGE']
+            : ['BODY_AGV_SHORTAGE', 'CELL_FULL'],
         causes: unknown
           ? ['AGV-B01 통신 끊김']
           : sc.marginState === 'CANNOT_CLEAR'

@@ -372,6 +372,20 @@ function mapCalc(c) {
     tClearS: num(c.t_clear_s),
     etaAgvS: num(c.eta_agv_s),
     etaCellS: num(c.eta_cell_s),
+    // T3-100 결정 원인(T_clear를 정한 쪽 하나). 옛 경보·T_clear 0 이면 null → 화면은 예전처럼 그린다
+    primaryCause: typeof c.primary_cause === 'string' ? c.primary_cause : null,
+    worst: mapWorst(c.worst),
+  }
+}
+
+// 이 경보의 가장 위험했던 순간 {margin_s(null = 비움 불가), primary_cause, causes, at} (alerts.md calc.worst)
+function mapWorst(w) {
+  if (!w || typeof w !== 'object') return null
+  return {
+    marginS: num(w.margin_s),
+    primaryCause: typeof w.primary_cause === 'string' ? w.primary_cause : null,
+    causes: arr(w.causes).map(textOf),
+    at: toMs(w.at),
   }
 }
 
