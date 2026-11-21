@@ -5,6 +5,7 @@ import math
 import queue
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 from production.opcua_state import DEFAULT_ENDPOINT, OpcUaStateServer
 
@@ -72,28 +73,52 @@ class MqttInput:
 
 
 class OpcUaRunner:
-    def __init__(self, node, mqtt_input, endpoint=DEFAULT_ENDPOINT, server_factory=OpcUaStateServer):
+    def __init__(self, node, mqtt_input, endpoint=DEFAULT_ENDPOINT, server_factory=OpcUaStateServer, checkpoint=None):
         self.node, self.input = node, mqtt_input
         self.endpoint, self.server_factory = endpoint, server_factory
         self.ready = asyncio.Event()
+        self.checkpoint = checkpoint
 
     async def step(self, server, dt_wall):
         # paho callback에서는 큐 적재만. 입력/시계/사건 소비는 이 루프만 수행한다.
         for topic, payload in self.input.drain():
-            self.node.on_message(topic, payload)
+            if self.checkpoint:
+                self.checkpoint.accept_input(self.node, topic, payload)
+            else:
+                self.node.on_message(topic, payload)
         for topic, reason in self.node.ignored:
             log.warning("입력 거부 %s: %s", topic, reason)
         self.node.ignored.clear()
         events = self.node.advance(dt_wall, dt_wall)
-        await server.update(self.node.f.observation_snapshot())
-        await server.append_events(events, self.node.f.start)
+        if self.checkpoint:
+            # Commit state + stable event IDs before exposing either to external readers.
+            observed = datetime.now(timezone.utc)
+            event_start = observed - timedelta(seconds=self.node.f.now)
+            prepared = server.events.prepare(events, event_start)
+            self.checkpoint.save(self.node, prepared, max(server.revisions.values()) + 1)
+            await server.update(self.node.f.observation_snapshot(), observed_at=observed)
+            await server.append_events(events, event_start)
+        else:
+            await server.update(self.node.f.observation_snapshot())
+            await server.append_events(events, self.node.f.start)
         await server.heartbeat(dt_wall)
 
     async def run(self, stop_event=None, duration=None, connect_timeout=10):
         if duration is not None and (not math.isfinite(duration) or duration <= 0):
             raise ValueError("duration은 양의 실제 초여야 한다")
         stop_event = stop_event or threading.Event()
-        server = self.server_factory(self.node.f.observation_snapshot(), endpoint=self.endpoint, preview_only=False)
+        snapshot = self.node.f.observation_snapshot()
+        if self.checkpoint:
+            self.checkpoint.ensure_local_resume_safe(self.node)
+            # The logical clock freezes during downtime; observation freshness does not.
+            snapshot['timestamp'] = datetime.now(timezone.utc).isoformat()
+        server = self.server_factory(snapshot, endpoint=self.endpoint, preview_only=False)
+        if self.checkpoint:
+            if self.checkpoint.events is not None:
+                server.events = self.checkpoint.events
+            if self.checkpoint.restored:
+                server.revisions = {g: self.checkpoint.revision_floor + 1 for g in server.revisions}
+            self.checkpoint.save(self.node, server.events, max(server.revisions.values()) + 1)
         try:
             async with server:
                 self.input.start()

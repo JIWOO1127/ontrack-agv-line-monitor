@@ -140,13 +140,13 @@ class OpcUaStateServer:
         for group, fields in self.groups.items():
             for name, (value, kind) in fields.items():
                 await self._add(f"{group}/{name}", value, kind)
-            await self._add(f"{group}/Revision", 1, "UInt64")
+            await self._add(f"{group}/Revision", self.revisions[group], "UInt64")
             if group.startswith(("Equip/", "Line/")):
-                await self._add(f"{group}/Snapshot", self._snapshot_json(group, fields, 1, self.initial_time), "String")
-                await self._write(f"{group}/Snapshot", self._snapshot_json(group, fields, 1, self.initial_time), "String", self.initial_time)
+                await self._add(f"{group}/Snapshot", self._snapshot_json(group, fields, self.revisions[group], self.initial_time), "String")
+                await self._write(f"{group}/Snapshot", self._snapshot_json(group, fields, self.revisions[group], self.initial_time), "String", self.initial_time)
         await self._add("Events/RunId", self.events.run_id, "String")
-        await self._add("Events/LastSeq", 0, "UInt32")
-        await self._add("Events/Buffer", [], "String")
+        await self._add("Events/LastSeq", self.events.last_seq, "UInt32")
+        await self._add("Events/Buffer", self.events.rows, "String")
         await self._add("Server/Heartbeat", 0, "UInt32")
         await self._add("Server/PreviewOnly", self.preview_only, "Boolean")
         try:

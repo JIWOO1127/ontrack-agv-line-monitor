@@ -13,6 +13,7 @@ import os
 import signal
 import sys
 import threading
+from contextlib import nullcontext
 from datetime import datetime
 
 from common import masterdata
@@ -32,6 +33,8 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
     p.add_argument("--opcua-endpoint", default="opc.tcp://127.0.0.1:4840/ontrack/")
     p.add_argument("--mqtt-client-id", default="production-sim-opcua")
+    p.add_argument("--checkpoint", default=None, metavar="JSON_PATH",
+                   help="OPC UA 모드의 로컬 상태 저장·자동 복원. 기존 파일 오류는 시작 중단. BF/운송 경계는 FMS 대조 전 재개 보류")
     p.add_argument("--duration", type=float, default=None, help="실제 실행 초. 생략하면 종료 신호까지")
     p.add_argument("--master-data", default=None, help="기준정보 폴더(기본: docs/design/master-data)")
     p.add_argument("--seed", type=int, default=0, help="같은 seed 면 같은 결과")
@@ -48,6 +51,8 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     if a.dry_run:
+        if a.checkpoint:
+            p.error("checkpoint는 실제 OPC UA 실행에서만 지원한다")
         done = dryrun.run(a.spec, a.qty, a.seed, a.ng_rate, pickup_delay=a.pickup_delay, transit=a.transit)
         return 0 if done == a.qty else 1
     if not math.isfinite(a.time_scale) or a.time_scale <= 0:
@@ -56,6 +61,8 @@ def main(argv=None):
         p.error("실제 ts 계약을 사용하는 OPC UA 모드는 time-scale=1만 허용한다. 배속은 opcua_preview에서 시험한다")
     if a.duration is not None and (not math.isfinite(a.duration) or a.duration <= 0):
         p.error("duration은 양의 실제 초여야 한다")
+    if a.checkpoint and (a.output != 'opcua' or a.fault or a.supply or a.stock):
+        p.error("checkpoint는 OPC UA 모드만 지원하며 callback 고장·공급 예약·초기 재고 변경과 함께 사용할 수 없다")
     logging.getLogger("asyncua").setLevel(logging.WARNING)
     master = masterdata.load(a.master_data)
     factory = Factory(master, datetime.now(KST), seed=a.seed, ng_rate=a.ng_rate, enforce_stock=a.enforce_stock)
@@ -75,7 +82,19 @@ def main(argv=None):
             except ImportError as exc:
                 p.error(f"OPC UA 의존성 설치 필요: requirements.txt와 requirements-opcua.txt ({exc})")
             transport = MqttInput(node.subscriptions, a.host, a.port, client_id=a.mqtt_client_id)
-            asyncio.run(OpcUaRunner(node, transport, endpoint=a.opcua_endpoint).run(stop, a.duration))
+            from production.checkpoint import Checkpoint, CheckpointError
+            store = Checkpoint(a.checkpoint) if a.checkpoint else None
+            try:
+                with store if store else nullcontext():
+                    if store:
+                        restored = store.restore(node)
+                        logging.getLogger('production-opcua').info(
+                            "checkpoint %s: bodies=%s, sim_time=%s, path=%s",
+                            '자동 복원' if restored else '새 상태 저장', len(node.f.bodies), node.f.now, store.path)
+                    asyncio.run(OpcUaRunner(node, transport, endpoint=a.opcua_endpoint, checkpoint=store).run(stop, a.duration))
+            except CheckpointError as exc:
+                logging.getLogger('production-opcua').error('%s', exc)
+                return 2
         else:
             from production.app import ProductionRunner
             if a.duration is not None:
