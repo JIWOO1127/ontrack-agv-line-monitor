@@ -61,6 +61,22 @@ const REASON = {
   },
   CANCELLED: { severity: 'INFO', title: '주문 취소 (빈 차)', actions: ['다른 AGV가 대신함'] },
   BLOCKED_UNKNOWN: { severity: 'CRITICAL', title: '작업 막힘 · 이유 모름', checklist: true },
+  // 점유 대기(T3-42): FMS가 앞 AGV가 지나가면 자동으로 출발시킨다. 사람이 갈 일이 아니라 알림(T3-108)
+  TRAFFIC_WAIT: {
+    severity: 'INFO',
+    title: '점유 대기 (자동 처리)',
+    actions: ['앞 AGV가 지나가면 FMS가 자동 출발'],
+  },
+  TRAFFIC_DEADLOCK: {
+    severity: 'WARNING',
+    title: '교착 의심',
+    actions: ['FMS 담당에게 경로 확인 요청'],
+  },
+  TRAFFIC_ROUTE: {
+    severity: 'WARNING',
+    title: '경로 확인 필요',
+    actions: ['FMS 담당에게 경로 확인 요청'],
+  },
 }
 
 // 제목·고정 조치는 화면 언어로 바꾼다(한국어 화면은 그대로). 호출하는 쪽이 computed라 언어가 바뀌면 다시 계산된다
@@ -96,6 +112,10 @@ const BLOCK = {
   ORDER_CANCELLED_LOADED: 'CANCELLED_LOADED',
   ORDER_CANCELLED: 'CANCELLED',
   AGV_LOST: 'REASSIGN_WAIT',
+  INTERSECTION_OCCUPIED: 'TRAFFIC_WAIT',
+  EDGE_OCCUPIED: 'TRAFFIC_WAIT',
+  DEADLOCK_SUSPECTED: 'TRAFFIC_DEADLOCK',
+  ROUTE_BLOCKED: 'TRAFFIC_ROUTE',
 }
 function blockReason(t) {
   const code = BLOCK[t.blockCause] || 'BLOCKED_UNKNOWN'

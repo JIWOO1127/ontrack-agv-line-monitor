@@ -123,6 +123,9 @@ const labels = {
   '알 수 없는 AGV 오류': ['Unknown AGV error', '不明なAGVエラー', '未知AGV错误'],
   '적재한 채 주문 취소': ['Order cancelled while loaded', '積載したまま注文取消', '载货时订单取消'],
   '재배정 대기': ['Waiting for reassignment', '再割当て待ち', '等待重新分配'],
+  '점유 대기 (자동 처리)': ['Traffic wait (auto)', '占有待ち (自動処理)', '占用等待 (自动处理)'],
+  '교착 의심': ['Deadlock suspected', 'デッドロックの疑い', '疑似死锁'],
+  '경로 확인 필요': ['Check route', '経路確認が必要', '需要确认路线'],
   '주문 취소 (빈 차)': ['Order cancelled (empty)', '注文取消（空車）', '订单取消（空车）'],
   '작업 막힘 · 이유 모름': [
     'Task blocked · reason unknown',
@@ -151,6 +154,16 @@ const labels = {
     '与FMS负责人确定车身去向',
   ],
   '빈 AGV가 있는지 확인': ['Check for a free AGV', '空きAGVがあるか確認', '检查是否有空闲AGV'],
+  '앞 AGV가 지나가면 FMS가 자동 출발': [
+    'FMS restarts it after the AGV ahead passes',
+    '前のAGVが通過するとFMSが自動で出発させる',
+    '前方AGV通过后由FMS自动出发',
+  ],
+  'FMS 담당에게 경로 확인 요청': [
+    'Ask the FMS owner to check the route',
+    'FMS担当に経路確認を依頼',
+    '请FMS负责人确认路线',
+  ],
   '다른 AGV가 대신함': ['Another AGV takes over', '別のAGVが代行', '由其他AGV接替'],
   '앞 장애물·사람': ['Obstacles or people ahead', '前方の障害物・人', '前方障碍物或人员'],
   '비상정지 버튼': ['Emergency stop button', '非常停止ボタン', '急停按钮'],

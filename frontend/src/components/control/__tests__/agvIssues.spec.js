@@ -168,6 +168,23 @@ describe('task BLOCKED', () => {
     const i = one([], agvs(agv()), tasks(task({ blockCause: 'DOOR_CLOSED' })))
     expect(i.reasons[0].detail).toContain('DOOR_CLOSED')
   })
+  it('교차로·통로 점유 대기는 FMS가 자동 처리하므로 알림(사람 출동 아님), 위험으로 띄우지 않는다', () => {
+    for (const cause of ['INTERSECTION_OCCUPIED', 'EDGE_OCCUPIED']) {
+      const i = one([], agvs(agv()), tasks(task({ blockCause: cause })))
+      expect(i).toMatchObject({ severity: 'INFO', code: 'TRAFFIC_WAIT', taskId: 'T-1' })
+      expect(i.checklist).toBeFalsy()
+    }
+  })
+  it('교착 의심·경로 확인은 주의(FMS 담당 확인)', () => {
+    expect(one([], agvs(agv()), tasks(task({ blockCause: 'DEADLOCK_SUSPECTED' })))).toMatchObject({
+      severity: 'WARNING',
+      code: 'TRAFFIC_DEADLOCK',
+    })
+    expect(one([], agvs(agv()), tasks(task({ blockCause: 'ROUTE_BLOCKED' })))).toMatchObject({
+      severity: 'WARNING',
+      code: 'TRAFFIC_ROUTE',
+    })
+  })
   it('막히지 않은 task·AGV가 없는 task는 보지 않는다', () => {
     expect(agvIssues([], agvs(agv()), tasks(task({ status: 'TO_PICKUP' })))).toEqual([])
     expect(agvIssues([], {}, tasks(task({ agvId: null })))).toEqual([])
