@@ -1489,6 +1489,7 @@ public final class FmsMqttHandler {
                     s.releasedCount() - 1, gr.grantedCount(), s.actions(), s.firstSeq()));
             sentOrders.put(gr.agvId(), new SentOrder(s.taskId(), s.path(), s.actions(), gr.grantedCount(), s.charge(),
                     updateId, s.firstSeq()));
+            fleet.restartStallTimer(gr.agvId()); // 진행 없음은 update order 를 보낸 때부터 잰다(기다린 시간을 세지 않게)
         }
     }
 
@@ -1536,7 +1537,7 @@ public final class FmsMqttHandler {
                 continue;
             }
             if (had != null) {
-                board.resume(w.agvId(), had);
+                trafficResume(w.agvId(), had);
                 trafficBlocked.remove(w.agvId());
             }
             boolean running = board.activeTaskOf(w.agvId())
@@ -1550,10 +1551,16 @@ public final class FmsMqttHandler {
         while (it.hasNext()) {
             Map.Entry<String, String> e = it.next();
             if (!now.containsKey(e.getKey())) {
-                board.resume(e.getKey(), e.getValue());
+                trafficResume(e.getKey(), e.getValue());
                 it.remove();
             }
         }
+    }
+
+    /** 점유 대기로 막았던 task 를 원래 단계로 되돌리고, 진행 없음을 지금부터 다시 잰다(기다린 시간을 세지 않게). */
+    private void trafficResume(String agvId, String cause) {
+        board.resume(agvId, cause);
+        fleet.restartStallTimer(agvId);
     }
 
     /** 점유 대기 이유 → fms/task 의 block_cause(§3.7 제안 값, 팀 피드백으로 바뀔 수 있어 한 곳에 둔다). */
