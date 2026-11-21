@@ -24,7 +24,13 @@
   "calc": {
     "bf_occupied": 2, "bf_capacity": 2, "takt_s": 124,
     "t_next_s": 52, "t_full_s": 52, "t_clear_s": 88, "eta_agv_s": 88, "eta_cell_s": 0,
-    "t_bf_full_s": 0
+    "t_bf_full_s": 0,
+    "primary_cause": "AGV_SHORTAGE",
+    "worst": {
+      "margin_s": -40, "primary_cause": "AGV_SHORTAGE",
+      "causes": [{"code": "BODY_AGV_SHORTAGE", "message": "쉬는 차체 AGV가 BF에서 멂: AGV-B03 92초 (작업 중 2대)"}],
+      "at": "2026-11-16T18:02:30+09:00"
+    }
   },
   "causes": [
     {"code": "BODY_AGV_SHORTAGE", "message": "쉬는 차체 AGV가 BF에서 멂: AGV-B03 88초 (작업 중 2대, 통신 끊김 1대)"}
@@ -48,7 +54,7 @@
 | `target` / `target_kind` | 대상 ID와 종류: `ZONE`(zone_id), `EQUIPMENT`(equip_id), `AGV`(agv_id) |
 | `margin_s` | 정지 권고만. 여유(초, 정수로 내림) = `t_full_s − t_clear_s`. **`null`이면 무한대로 계산됐다.** 위험한 무한대인지 안전한 무한대인지는 `margin_state`로 본다. 기본 경보는 항상 `null` |
 | `margin_state` | 정지 권고만. 기본 경보는 `null`. `NUMBER`: `margin_s`에 값이 있다. `CANNOT_CLEAR`: `t_clear_s`가 무한대(쉬는 차체 AGV 없음, 목적 셀 고장 등). BF를 비울 수 없어 **위험**, `margin_s`는 `null`. `NO_RISK`: `t_full_s`가 무한대(메인 라인에 차가 없음). BF가 찰 일이 없어 **안전**, `margin_s`는 `null`. 둘 다 무한대면 `NO_RISK`. **`UNKNOWN`(T3-87 4번): 판단 불가.** `t_clear_s`가 무한대인데 AGV 쪽에 모르는 것(통신 끊김·받은 적 없음·작업 여부 모름·위치 모름·BF 픽업 담당 ETA 무효)이 섞이거나, 셀 쪽에 모르는 것(결품 셀의 키트 공급 ETA 무효, T3-93)이 섞여 "BF를 비울 수 없음"을 확정할 수 없다. `margin_s`는 `null`. 화면은 **"관리자 확인 필요"**로 보인다. 목적 셀이 모두 못 쓰는 상태면 AGV 쪽을 몰라도 `CANNOT_CLEAR`다(확정 근거가 먼저). 통신 끊김 AGV는 후보로 쓰지 않지만 그 한 대만으로 비움 불가를 확정하지도 않는다. 화면은 `margin_s`가 `null`일 때 이 값으로 문구를 고른다 |
-| `calc` | 정지 권고만. 계산에 쓴 값(초). 무한대인 값은 `null`. 기본 경보는 `null`. `t_full_s` = 빈 칸 수 × 택트 + `t_next_s`로, BF가 물리적으로 차는 시점이 아니라 **다음 차체를 받지 못하는(입고 차단) 시점**이다(예: BF 1/2, 다음 유입 52초, 택트 124초 → BF가 차는 것은 52초 뒤, 입고 차단은 176초 뒤이고 `t_full_s`는 176). 화면에 "BF 만차 예상"으로 쓰지 않는다(T3-87). `t_bf_full_s` = BF가 물리적으로 꽉 차는 시점 = 빈 칸이 없으면 0, 있으면 (빈 칸 수 − 1) × 택트 + `t_next_s`(위 예에서 52). 표시용이고 여유·단계 계산에는 쓰지 않는다. 다음 차가 없고 빈 칸이 있으면 `null`(T3-87 3번, 저장하지 않고 응답 때 계산). `eta_agv_s` = BF 픽업 담당 AGV의 슬롯 해제 ETA(`fms/task`의 `pickup_eta_s`), 유효한 담당 AGV가 없으면 가장 가까운 쉬는 차체 AGV의 이동 시간(아래 `BODY_AGV_SHORTAGE`) |
+| `calc` | 정지 권고만. 계산에 쓴 값(초). 무한대인 값은 `null`. 기본 경보는 `null`. `t_full_s` = 빈 칸 수 × 택트 + `t_next_s`로, BF가 물리적으로 차는 시점이 아니라 **다음 차체를 받지 못하는(입고 차단) 시점**이다(예: BF 1/2, 다음 유입 52초, 택트 124초 → BF가 차는 것은 52초 뒤, 입고 차단은 176초 뒤이고 `t_full_s`는 176). 화면에 "BF 만차 예상"으로 쓰지 않는다(T3-87). `t_bf_full_s` = BF가 물리적으로 꽉 차는 시점 = 빈 칸이 없으면 0, 있으면 (빈 칸 수 − 1) × 택트 + `t_next_s`(위 예에서 52). 표시용이고 여유·단계 계산에는 쓰지 않는다. 다음 차가 없고 빈 칸이 있으면 `null`(T3-87 3번, 저장하지 않고 응답 때 계산). `eta_agv_s` = BF 픽업 담당 AGV의 슬롯 해제 ETA(`fms/task`의 `pickup_eta_s`), 유효한 담당 AGV가 없으면 가장 가까운 쉬는 차체 AGV의 이동 시간(아래 `BODY_AGV_SHORTAGE`). **`primary_cause`(T3-100)** = 결정 원인 하나(아래 "결정 원인"), `T_clear`가 0이면 `null`. **`worst`(T3-100)** = 이 경보의 가장 위험했던 순간 `{margin_s, primary_cause, causes, at}`. 여유가 더 낮아질 때만 바뀐다. `margin_s`가 `null`이면 비움 불가(가장 낮음). 판단 불가(`UNKNOWN`)·만차 위험 없음은 바꾸지 않는다. 판단 불가로 연 경보는 숫자나 비움 불가가 나올 때까지 `null`. 해제 뒤·재시작 뒤에도 남는다. 원인별 집계(`docs/api/line-margins.md`)가 이 값으로 경보를 묶는다. 둘 다 `calc` jsonb에 저장하며 마이그레이션은 없다(예전 행은 `null`) |
 | `causes` | 원인 후보 `{code, message}`. 비어 있을 수 있다 |
 | `actions` | 조치 제안 `{code, message}`. 기본 경보는 보통 `[]` |
 | `opened_at` / `updated_at` | 처음 열린 시각 / 마지막으로 바뀐 시각(단계·원인·여유·여유 상태가 바뀔 때) |
@@ -67,6 +73,25 @@
 | `INV_TRIP` | 인버터 설비 (EQUIPMENT) | CRITICAL | 인버터 설비(지금은 `Q-CV1`)가 `FAULT`면 `EQUIP_FAULT` 대신 이것 |
 | `COMM_LOST` | 설비·구역·AGV | WARNING | M8이 통신 끊김으로 판정 → 열림, 다시 받으면 해제. AGV는 끊기기 직전 위치·작업·적재와 현장 확인 안내가 붙는다(아래 "AGV 통신 끊김 원인·조치") |
 | `AGV_STALLED` | AGV | WARNING | 작업 중인 AGV가 "AGV 진행 없음 판정 시간"(기본 20초) 동안 서 있음 → 열림, 조건이 하나라도 깨지면 해제(아래 "AGV 진행 없음 원인·조치", T3-75). 1초 판정에서 정지 권고보다 먼저 본다 |
+
+### 결정 원인 `calc.primary_cause` (T3-100)
+
+`T_clear = max(eta_agv_s, eta_cell_s)`를 정한 쪽의 원인 하나. **`eta_cell_s ≥ eta_agv_s`면 셀 쪽**(둘 다 무한대여도), 아니면 AGV 쪽. `T_clear`가 0이면 `null`.
+`causes`는 여유를 더 깎은 원인부터 놓고 같으면 셀 쪽을 먼저 두므로, **`causes[0]`은 결정 원인과 같은 쪽**이다(AGV 쪽은 항상 `BODY_AGV_SHORTAGE`).
+
+| 쪽 | 조건 (위에서부터 처음 맞는 것) | `primary_cause` | `causes[0].code` |
+| --- | --- | --- | --- |
+| 셀 | `eta_cell_s` 무한대이고 목적 셀 중 고장·통신 끊김 설비가 있음 | `CELL_FAULT` | `CELL_FAULT` |
+| 셀 | `eta_cell_s` 무한대이고 고장 없음(결품 셀만 못 씀) | `KIT_SHORTAGE` | `KIT_SHORTAGE` |
+| 셀 | 유한, 고른 셀이 결품(키트 기다림) | `KIT_SHORTAGE` | `KIT_SHORTAGE` |
+| 셀 | 유한, 고른 셀이 작업 중 | `CELL_FULL` | `CELL_FULL` |
+| AGV | BF 픽업 담당 AGV가 진행 없음으로 무효, 또는 진행 없음으로 뺀 차체 AGV가 계산에 쓴 AGV보다 BF까지 더 가까움 | `AGV_STALLED` | `BODY_AGV_SHORTAGE` |
+| AGV | BF 픽업 담당 AGV가 통신 끊김으로 무효, 또는 통신 끊김으로 뺀 차체 AGV가 계산에 쓴 AGV보다 더 가까움 | `AGV_COMM_LOST` | `BODY_AGV_SHORTAGE` |
+| AGV | `eta_agv_s` 무한대이고 모르는 AGV가 섞임(작업 여부·위치 모름, 받은 적 없음, 담당 ETA 값 없음·오래됨·상태 모름) | `UNKNOWN` | `BODY_AGV_SHORTAGE` |
+| AGV | 그 밖(오는 AGV가 늦음, 쉬는 AGV가 멂, 모두 작업 중·충전 필요, 멈춘·끊긴 AGV가 있지만 더 멂) | `AGV_SHORTAGE` | `BODY_AGV_SHORTAGE` |
+
+- AGV 쪽은 유한·무한 관계없이 위 순서로 본다(11/21 결정). "더 가까움"은 뺀 AGV의 마지막 노드에서 BF까지 시간(구간 거리표)이 계산에 쓴 AGV의 시간보다 작은 것이다. 계산에 쓴 AGV가 없으면(무한대) 위치를 아는 뺀 AGV는 모두 더 가깝다. 위치를 모르면(스테이션이 아닌 노드) 더 가깝다고 보지 않는다.
+- 결정 원인이나 `worst`만 바뀌어도 경보를 다시 저장하고 `/topic/alerts`로 보낸다. `alert_event`는 늘지 않는다(열림·단계 변경·확인·해제만).
 
 ### 원인·조치 코드 (정지 권고)
 

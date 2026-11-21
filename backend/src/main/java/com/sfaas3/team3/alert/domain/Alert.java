@@ -76,6 +76,8 @@ public record Alert(
         // 여유 상태도 비교한다: margin_s가 둘 다 null이어도 CANNOT_CLEAR(위험) → NO_RISK(안전)는 바뀐 것이다 (D-062)
         boolean same = newLevel == level && java.util.Objects.equals(newMargin, marginS)
                 && stateOf(newCalc) == stateOf(calc)
+                // 결정 원인·가장 위험했던 순간만 바뀌어도 저장한다: 원인별 집계가 이 값을 쓴다 (T3-100)
+                && causeOf(newCalc) == causeOf(calc) && java.util.Objects.equals(worstOf(newCalc), worstOf(calc))
                 && newCauses.equals(causes) && newActions.equals(actions);
         if (same && !escalated) {
             return this;
@@ -88,6 +90,14 @@ public record Alert(
     /** 기본 경보는 계산 값이 없어 null */
     private static MarginState stateOf(MarginCalc c) {
         return c == null ? null : c.state();
+    }
+
+    private static LineStopCause causeOf(MarginCalc c) {
+        return c == null ? null : c.primaryCause();
+    }
+
+    private static WorstMoment worstOf(MarginCalc c) {
+        return c == null ? null : c.worst();
     }
 
     public Alert acknowledge(String employeeNo, Instant now) {

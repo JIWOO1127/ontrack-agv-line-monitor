@@ -13,4 +13,11 @@ public class AlertWebTestConfig {
     InMemoryAlertRepository inMemoryAlertRepository() {
         return new InMemoryAlertRepository();
     }
+
+    /** 여유시간 이력 저장소도 메모리 가짜 (T3-100). 1초 판정이 쓰는 이력도 여기에 쌓인다 */
+    @Bean
+    @Primary
+    InMemoryLineMarginRepository inMemoryLineMarginRepository() {
+        return new InMemoryLineMarginRepository();
+    }
 }

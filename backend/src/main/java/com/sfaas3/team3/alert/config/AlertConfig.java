@@ -3,12 +3,16 @@ package com.sfaas3.team3.alert.config;
 import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.alert.repository.AlertRepository;
 import com.sfaas3.team3.alert.repository.JdbcAlertRepository;
+import com.sfaas3.team3.alert.repository.JdbcLineMarginRepository;
+import com.sfaas3.team3.alert.repository.LineMarginRepository;
 import com.sfaas3.team3.alert.repository.MasterDataAlertProvider;
 import com.sfaas3.team3.alert.service.AlertMasterDataReloader;
 import com.sfaas3.team3.alert.service.AlertService;
 import com.sfaas3.team3.alert.service.AlertTrackingListener;
 import com.sfaas3.team3.alert.service.AlertWorker;
 import com.sfaas3.team3.alert.service.KitStockSource;
+import com.sfaas3.team3.alert.service.LineMarginService;
+import com.sfaas3.team3.alert.service.LineStopCauseService;
 import com.sfaas3.team3.common.realtime.RealtimePublisher;
 import com.sfaas3.team3.masterdata.service.MasterDataQueryService;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
@@ -50,6 +54,23 @@ public class AlertConfig {
         return new JdbcAlertRepository(jdbcTemplate, jsonMapper);
     }
 
+    @Bean
+    LineMarginRepository lineMarginRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcLineMarginRepository(jdbcTemplate);
+    }
+
+    /** 여유시간 이력 (T3-100). 저장 스레드 하나 + 1시간 분량 대기열. 앱이 멈출 때 close()로 스레드를 정리한다 */
+    @Bean
+    LineMarginService lineMarginService(LineMarginRepository lineMarginRepository) {
+        return LineMarginService.create(lineMarginRepository, LineMarginService.DEFAULT_QUEUE_CAPACITY);
+    }
+
+    /** 정지 위험 원인별 집계 (T3-100). 열린 경보의 지속 시간은 판정과 같은 시계로 센다 */
+    @Bean
+    LineStopCauseService lineStopCauseService(AlertRepository alertRepository, Clock trackingClock) {
+        return new LineStopCauseService(alertRepository, trackingClock);
+    }
+
     /**
      * Spring이 프록시로 감싸 @Transactional이 동작한다.
      * 셀 키트 재고(T3-93)는 TrackingService를 ObjectProvider로 판정 때 꺼낸다: 바로 받으면
@@ -59,10 +80,10 @@ public class AlertConfig {
     AlertService alertService(AlertRepository alertRepository, RealtimePublisher realtimePublisher,
                               CurrentStateStore currentStateStore, AlertSettings alertSettings,
                               MasterDataAlertProvider provider, Clock trackingClock,
-                              ObjectProvider<TrackingService> trackingService) {
+                              ObjectProvider<TrackingService> trackingService, LineMarginService lineMarginService) {
         KitStockSource kitStocks = (zone, kit) -> trackingService.getObject().reportedKitStock(zone, kit);
         return AlertService.create(alertRepository, realtimePublisher, currentStateStore, alertSettings,
-                provider.master(), trackingClock, kitStocks);
+                provider.master(), trackingClock, kitStocks, lineMarginService);
     }
 
     @Bean

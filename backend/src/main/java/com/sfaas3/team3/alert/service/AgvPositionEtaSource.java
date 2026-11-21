@@ -57,6 +57,8 @@ public class AgvPositionEtaSource implements EtaSource {
         String bestAgv = null;
         boolean bestReturning = false;
         int noData = 0, lost = 0, busy = 0, unknownWork = 0, lowBattery = 0, unknownPlace = 0;
+        // 진행 없음·통신 끊김으로 뺀 AGV 중 BF에 가장 가까운 시간. 계산에 쓴 AGV보다 가까우면 그것이 원인 (T3-100)
+        double nearestStalled = Double.POSITIVE_INFINITY, nearestLost = Double.POSITIVE_INFINITY;
         List<String> stalled = new ArrayList<>();
         List<AlertNote> stalledActions = new ArrayList<>();
         for (String agvId : master.bodyAgvIds().stream().sorted().toList()) {
@@ -69,7 +71,9 @@ public class AgvPositionEtaSource implements EtaSource {
             Optional<Alert> stall = book.active(AgvStallJudge.key(agvId));
             if (agv.commLost()) {
                 lost++;
+                nearestLost = Math.min(nearestLost, lastKnownTime(agv));
             } else if (stall.isPresent()) {
+                nearestStalled = Math.min(nearestStalled, lastKnownTime(agv));
                 // 진행 없음: 쉬는 AGV로 세지 않는다. 시작 시각은 AGV_STALLED의 since_at (없으면 연 시각 − 판정 시간)
                 Instant since = stall.get().sinceAt() != null ? stall.get().sinceAt()
                         : stall.get().openedAt().minus(settings.agvStallAfter());
@@ -117,7 +121,13 @@ public class AgvPositionEtaSource implements EtaSource {
         return new AgvEta(best, bestAgv,
                 summary(bestAgv, best, bestReturning, busy, stalled, unknownWork, lowBattery, lost, unknownPlace,
                         noData),
-                stalledActions, bestAgv == null ? Kind.NONE : Kind.IDLE, unknown);
+                stalledActions, bestAgv == null ? Kind.NONE : Kind.IDLE, unknown,
+                nearestStalled < best, nearestLost < best); // best가 ∞면 위치를 아는 뺀 AGV는 모두 더 가깝다
+    }
+
+    /** 뺀 AGV가 마지막으로 서 있던 노드에서 BF까지 시간. 스테이션이 아니라 모르면 ∞(더 가깝다고 보지 않는다) */
+    private double lastKnownTime(AgvStatus agv) {
+        return master.timeToBfFrom(agv.lastNodeId()).orElse(Double.POSITIVE_INFINITY);
     }
 
     /** PARK- order이고, 그 AGV에 끝나지 않은 fms/task가 없고, 짐이 없다 */

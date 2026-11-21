@@ -6,6 +6,7 @@ import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.alert.domain.AlertType;
 import com.sfaas3.team3.alert.domain.MarginState;
 import com.sfaas3.team3.alert.domain.TargetKind;
+import com.sfaas3.team3.alert.domain.WorstMoment;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -50,6 +51,7 @@ public class LineStopRiskJudge {
             clearCandidateSince = null;
             return Optional.empty();
         }
+        result = withWorst(current, result, now); // 경보마다 가장 위험했던 순간을 이어서 들고 간다 (T3-100)
         if (result.calc().state() == MarginState.UNKNOWN) {
             return unknown(current, result, now);
         }
@@ -94,6 +96,16 @@ public class LineStopRiskJudge {
         }
         Alert next = current.update(current.level(), null, result.calc(), result.causes(), result.actions(), now);
         return next == current ? Optional.empty() : Optional.of(next);
+    }
+
+    /**
+     * 이번 계산 값에 가장 위험했던 순간을 붙인다. 열린 경보가 있으면 그 경보의 worst에서 이어 가고, 없으면 새로 시작한다.
+     * 경보를 열지 않는 계산이면 붙인 값은 버려진다. 해제(clear)는 마지막 calc를 그대로 두므로 worst가 남는다.
+     */
+    private static MarginResult withWorst(Alert current, MarginResult result, Instant now) {
+        WorstMoment before = current == null || current.calc() == null ? null : current.calc().worst();
+        WorstMoment after = WorstMoment.next(before, result.calc(), result.causes(), now);
+        return new MarginResult(result.calc().withWorst(after), result.causes(), result.actions());
     }
 
     private AlertLevel levelOf(double margin) {

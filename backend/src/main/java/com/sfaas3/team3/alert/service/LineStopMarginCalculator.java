@@ -3,6 +3,7 @@ package com.sfaas3.team3.alert.service;
 import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertSettings;
+import com.sfaas3.team3.alert.domain.LineStopCause;
 import com.sfaas3.team3.alert.domain.MarginCalc;
 import com.sfaas3.team3.tracking.domain.AgvStatus;
 import com.sfaas3.team3.tracking.domain.EquipState;
@@ -96,8 +97,40 @@ public class LineStopMarginCalculator {
         CellEta cell = cellEta(vehicles, now);
         double tClear = Math.max(agv.seconds(), cell.seconds());
         MarginCalc calc = new MarginCalc(occupied, capacity, takt, tNext, tFull, tClear, agv.seconds(), cell.seconds(),
-                agv.unknown(), cell.unknown()); // 모르는 것이 있으면 UNKNOWN 판단에 쓴다 (AGV T3-87 4번, 셀 결품 T3-93)
+                agv.unknown(), cell.unknown(), // 모르는 것이 있으면 UNKNOWN 판단에 쓴다 (AGV T3-87 4번, 셀 결품 T3-93)
+                primaryCause(agv, cell));
         return Optional.of(notes(calc, agv, cell));
+    }
+
+    // ---- 결정 원인 (T3-100) ----
+
+    /**
+     * T_clear를 정한 쪽의 원인 하나. etaCell ≥ etaAgv면 셀 쪽(둘 다 무한대여도 셀 쪽), 아니면 AGV 쪽.
+     * T_clear가 0이면 여유를 깎은 쪽이 없으므로 null. 기준표는 docs/api/alerts.md "결정 원인".
+     */
+    private static LineStopCause primaryCause(EtaSource.AgvEta agv, CellEta cell) {
+        if (Math.max(agv.seconds(), cell.seconds()) <= 0) {
+            return null;
+        }
+        if (cell.seconds() >= agv.seconds()) {
+            if (Double.isInfinite(cell.seconds())) {
+                // 목적 셀을 모두 못 쓴다: 고장 셀이 하나라도 있으면 고장, 없으면 결품 셀뿐이다
+                return cell.faults().isEmpty() ? LineStopCause.KIT_SHORTAGE : LineStopCause.CELL_FAULT;
+            }
+            return cell.shortageAt(cell.chosenCell()) ? LineStopCause.KIT_SHORTAGE : LineStopCause.CELL_FULL;
+        }
+        // AGV 쪽: 유한·무한 관계없이 진행 없음 → 통신 끊김 순(담당 AGV 무효 또는 뺀 AGV가 더 가까움, 11/21 조정).
+        // 모름은 무한대일 때만
+        if (agv.stalled()) {
+            return LineStopCause.AGV_STALLED;
+        }
+        if (agv.commLost()) {
+            return LineStopCause.AGV_COMM_LOST;
+        }
+        if (Double.isInfinite(agv.seconds()) && agv.unknown()) {
+            return LineStopCause.UNKNOWN;
+        }
+        return LineStopCause.AGV_SHORTAGE;
     }
 
     // ---- t_next ----
@@ -353,12 +386,17 @@ public class LineStopMarginCalculator {
     // ---- 원인 후보·조치 제안 ----
 
     private MarginResult notes(MarginCalc calc, EtaSource.AgvEta agv, CellEta cell) {
-        record Weighted(double weight, AlertNote note) {
+        /** cellSide: 같은 무게면 셀 쪽 줄을 먼저 둔다(결정 원인 규칙 etaCell ≥ etaAgv → 셀 쪽과 맞춤, T3-100) */
+        record Weighted(double weight, boolean cellSide, AlertNote note) {
+            Weighted(double weight, AlertNote note) {
+                this(weight, true, note);
+            }
         }
         List<Weighted> causes = new ArrayList<>();
         List<AlertNote> actions = new ArrayList<>();
         if (agv.seconds() > 0) {
-            causes.add(new Weighted(agv.seconds(), new AlertNote(AlertNote.BODY_AGV_SHORTAGE, agv.summary())));
+            causes.add(new Weighted(agv.seconds(), false,
+                    new AlertNote(AlertNote.BODY_AGV_SHORTAGE, agv.summary())));
             // 진행 없음 AGV의 사람 할 일만 권한다 (T3-75). 어떤 AGV를 BF로 보낼지는 FMS가 정하므로
             // "유휴 AGV 우선 배정"이나 "배정 불가" 안내는 내지 않는다. AGV 부족은 위 원인으로 보인다 (T3-88)
             actions.addAll(agv.stalledActions());
@@ -380,7 +418,9 @@ public class LineStopMarginCalculator {
         // 결품 셀 줄 (T3-93). 무게는 셀 쪽 시간: 다른 셀(S4)이 받을 수 있으면 여유를 깎지 않았으니 뒤로 간다
         cell.shortages().forEach(s -> causes.add(new Weighted(cell.seconds(), s.note())));
         overflowAction(cell.overflow()).ifPresent(actions::add);
-        causes.sort(Comparator.comparingDouble(Weighted::weight).reversed()); // 여유를 더 깎은 원인부터
+        // 여유를 더 깎은 원인부터. 같으면 셀 쪽 먼저(첫 줄 = 결정 원인). 셀 쪽끼리는 넣은 순서(안정 정렬)
+        causes.sort(Comparator.comparingDouble(Weighted::weight).reversed()
+                .thenComparing(Weighted::cellSide, Comparator.reverseOrder()));
         return new MarginResult(calc, causes.stream().map(Weighted::note).toList(), actions);
     }
 

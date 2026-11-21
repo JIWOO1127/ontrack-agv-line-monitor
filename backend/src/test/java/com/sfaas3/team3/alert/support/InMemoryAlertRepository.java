@@ -57,6 +57,15 @@ public class InMemoryAlertRepository implements AlertRepository {
         return result;
     }
 
+    @Override
+    public List<Alert> findLineStopRisksOpenedBetween(java.time.Instant from, java.time.Instant to) {
+        return rows.values().stream()
+                .filter(a -> a.type() == com.sfaas3.team3.alert.domain.AlertType.LINE_STOP_RISK)
+                .filter(a -> !a.openedAt().isBefore(from) && a.openedAt().isBefore(to)) // from 포함, to 제외
+                .sorted(Comparator.comparing(Alert::openedAt).thenComparing(Alert::id))
+                .toList();
+    }
+
     public List<Alert> rows() {
         return List.copyOf(rows.values());
     }

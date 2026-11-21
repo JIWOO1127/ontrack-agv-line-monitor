@@ -13,9 +13,33 @@ package com.sfaas3.team3.alert.domain;
  *                   섞였는지. 섞였으면 "올 AGV가 없다"를 확정할 수 없다 (T3-87 4번)
  * @param cellUnknown etaCell이 무한대일 때 모르는 셀(결품인데 키트 공급 ETA가 무효)이 섞였는지.
  *                    섞였으면 "목적 셀을 못 쓴다"를 확정할 수 없다 (T3-93)
+ * @param primaryCause 결정 원인(T3-100). T_clear가 0이면 null. calc jsonb의 primary_cause
+ * @param worst      이 계산 값을 가진 경보의 가장 위험했던 순간(T3-100, calc jsonb의 worst). 계산기는 null로 만들고
+ *                   판정기(LineStopRiskJudge)가 경보마다 채운다. 아직 없으면 null
  */
 public record MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,
-                         double etaAgv, double etaCell, boolean agvUnknown, boolean cellUnknown) {
+                         double etaAgv, double etaCell, boolean agvUnknown, boolean cellUnknown,
+                         LineStopCause primaryCause, WorstMoment worst) {
+
+    /** 계산기가 만드는 모양: 가장 위험했던 순간은 아직 없다 */
+    public MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,
+                      double etaAgv, double etaCell, boolean agvUnknown, boolean cellUnknown,
+                      LineStopCause primaryCause) {
+        this(bfOccupied, bfCapacity, takt, tNext, tFull, tClear, etaAgv, etaCell, agvUnknown, cellUnknown,
+                primaryCause, null);
+    }
+
+    /** 결정 원인 추가 전 호출부(시험·예전 저장 값)와의 호환 생성자. 결정 원인 없음 */
+    public MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,
+                      double etaAgv, double etaCell, boolean agvUnknown, boolean cellUnknown) {
+        this(bfOccupied, bfCapacity, takt, tNext, tFull, tClear, etaAgv, etaCell, agvUnknown, cellUnknown, null);
+    }
+
+    /** 가장 위험했던 순간만 바꾼 복사본 */
+    public MarginCalc withWorst(WorstMoment newWorst) {
+        return new MarginCalc(bfOccupied, bfCapacity, takt, tNext, tFull, tClear, etaAgv, etaCell, agvUnknown,
+                cellUnknown, primaryCause, newWorst);
+    }
 
     /** 셀 쪽 모름 추가 전 호출부(시험·예전 저장 값)와의 호환 생성자. 셀 쪽 모름 없음 */
     public MarginCalc(int bfOccupied, int bfCapacity, double takt, double tNext, double tFull, double tClear,

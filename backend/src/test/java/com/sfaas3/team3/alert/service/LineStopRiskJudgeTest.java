@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sfaas3.team3.alert.domain.Alert;
 import com.sfaas3.team3.alert.domain.AlertLevel;
+import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertStatus;
+import com.sfaas3.team3.alert.domain.LineStopCause;
 import com.sfaas3.team3.alert.domain.MarginCalc;
 import com.sfaas3.team3.alert.domain.MarginState;
+import com.sfaas3.team3.alert.domain.WorstMoment;
 import com.sfaas3.team3.alert.support.AlertFixtures;
 import java.time.Instant;
 import java.util.List;
@@ -210,6 +213,88 @@ class LineStopRiskJudgeTest {
         Alert cleared = tick(21, 200).orElseThrow(); // 모름 뒤 유효 데이터로 해제 기준 10초를 다시 채움
 
         assertThat(cleared.status()).isEqualTo(AlertStatus.CLEARED);
+    }
+
+    // ---- 가장 위험했던 순간 calc.worst (T3-100) ----
+
+    private static WorstMoment worst(Optional<Alert> saved) {
+        return saved.orElseThrow().calc().worst();
+    }
+
+    /** 결정 원인과 원인 줄이 있는 여유 margin초 */
+    private static MarginResult margin(double margin, LineStopCause cause) {
+        AlertNote note = new AlertNote(cause == LineStopCause.CELL_FULL ? AlertNote.CELL_FULL
+                : AlertNote.BODY_AGV_SHORTAGE, cause.name());
+        return new MarginResult(new MarginCalc(1, 2, 124, margin, margin, 0, 0, 0, false, false, cause),
+                List.of(note), List.of());
+    }
+
+    @Test
+    void 열면_가장_위험했던_순간을_그때_값으로_시작한다() {
+        WorstMoment w = worst(tick(0, margin(100, LineStopCause.CELL_FULL), false));
+
+        assertThat(w.marginS()).isEqualTo(100);
+        assertThat(w.primaryCause()).isEqualTo(LineStopCause.CELL_FULL);
+        assertThat(w.causes()).extracting(AlertNote::code).containsExactly(AlertNote.CELL_FULL);
+        assertThat(w.at()).isEqualTo(T0);
+    }
+
+    @Test
+    void 여유가_더_낮아질_때만_바꾸고_다시_올라가도_남는다() {
+        tick(0, margin(100, LineStopCause.CELL_FULL), false);
+        tick(1, margin(-20, LineStopCause.AGV_SHORTAGE), false);
+
+        WorstMoment w = worst(tick(2, margin(60, LineStopCause.CELL_FULL), false));
+
+        assertThat(w.marginS()).isEqualTo(-20);
+        assertThat(w.primaryCause()).isEqualTo(LineStopCause.AGV_SHORTAGE);
+        assertThat(w.at()).isEqualTo(T0.plusSeconds(1));
+    }
+
+    @Test
+    void 비움_불가는_어떤_숫자보다_낮다() {
+        tick(0, margin(-500, LineStopCause.CELL_FULL), false);
+        tick(1, cannotClear(), false);
+
+        WorstMoment w = worst(tick(2, margin(-9000, LineStopCause.CELL_FULL), false));
+
+        assertThat(w.marginS()).isNull(); // null = 비움 불가
+        assertThat(w.at()).isEqualTo(T0.plusSeconds(1));
+    }
+
+    @Test
+    void 판단_불가는_worst를_바꾸지_않고_판단_불가로_열면_worst가_없다() {
+        tick(0, margin(30, LineStopCause.CELL_FULL), false);
+        assertThat(worst(tick(1, unknown(), false)).marginS()).isEqualTo(30);
+
+        LineStopRiskJudge other = new LineStopRiskJudge(AlertFixtures.settings(), "BF");
+        assertThat(other.judge(null, unknown(), false, T0).orElseThrow().calc().worst()).isNull();
+    }
+
+    @Test
+    void 해제된_경보에도_worst가_남는다() {
+        tick(0, margin(10, LineStopCause.CELL_FULL), false);
+        Alert cleared = null;
+        for (int s = 1; s <= 11; s++) {
+            cleared = tick(s, 200).orElse(cleared);
+        }
+
+        assertThat(cleared.status()).isEqualTo(AlertStatus.CLEARED);
+        assertThat(cleared.calc().worst().marginS()).isEqualTo(10);
+        assertThat(cleared.calc().worst().at()).isEqualTo(T0);
+    }
+
+    @Test
+    void 여유와_원인_줄이_같아도_결정_원인이_바뀌면_갱신한다() {
+        AlertNote same = new AlertNote(AlertNote.BODY_AGV_SHORTAGE, "같은 문구");
+        tick(0, new MarginResult(new MarginCalc(1, 2, 124, 50, 50, 0, 0, 0, false, false,
+                LineStopCause.AGV_SHORTAGE), List.of(same), List.of()), false);
+
+        Optional<Alert> next = tick(1, new MarginResult(new MarginCalc(1, 2, 124, 50, 50, 0, 0, 0, false, false,
+                LineStopCause.AGV_STALLED), List.of(same), List.of()), false);
+
+        assertThat(next).isPresent(); // 안 바뀐 것으로 보면 저장·전송이 빠진다
+        assertThat(next.get().calc().primaryCause()).isEqualTo(LineStopCause.AGV_STALLED);
     }
 
     @Test

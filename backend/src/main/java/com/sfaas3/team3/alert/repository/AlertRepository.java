@@ -3,6 +3,7 @@ package com.sfaas3.team3.alert.repository;
 import com.sfaas3.team3.alert.domain.Alert;
 import com.sfaas3.team3.alert.domain.AlertEventType;
 import com.sfaas3.team3.alert.domain.AlertStatus;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,4 +28,7 @@ public interface AlertRepository {
      * @param status null이면 열린 것 전부 + 최근 해제 50건, 아니면 그 상태만(해제는 최근 100건). updated_at 최신순
      */
     List<Alert> findRecent(AlertStatus status);
+
+    /** opened_at이 from 이상 to 미만인 정지 위험(LINE_STOP_RISK) 경보. opened_at 순. 원인별 집계에 쓴다 (T3-100) */
+    List<Alert> findLineStopRisksOpenedBetween(Instant from, Instant to);
 }

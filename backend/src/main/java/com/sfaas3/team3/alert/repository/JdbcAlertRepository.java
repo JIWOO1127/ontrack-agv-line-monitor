@@ -6,8 +6,10 @@ import com.sfaas3.team3.alert.domain.AlertLevel;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertStatus;
 import com.sfaas3.team3.alert.domain.AlertType;
+import com.sfaas3.team3.alert.domain.LineStopCause;
 import com.sfaas3.team3.alert.domain.MarginCalc;
 import com.sfaas3.team3.alert.domain.TargetKind;
+import com.sfaas3.team3.alert.domain.WorstMoment;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -114,6 +116,13 @@ public class JdbcAlertRepository implements AlertRepository {
                 + "LIMIT ?", mapper(), status.name(), limit);
     }
 
+    @Override
+    public List<Alert> findLineStopRisksOpenedBetween(Instant from, Instant to) {
+        // 원인 집계용 (T3-100). uq_alert (type, target_kind, target, opened_at) 인덱스의 앞부분을 쓴다
+        return jdbc.query("SELECT " + COLUMNS + " FROM alert WHERE type = 'LINE_STOP_RISK' "
+                + "AND opened_at >= ? AND opened_at < ? ORDER BY opened_at, id", mapper(), ts(from), ts(to));
+    }
+
     // ---- 변환 ----
 
     private RowMapper<Alert> mapper() {
@@ -151,7 +160,34 @@ public class JdbcAlertRepository implements AlertRepository {
         m.put("eta_cell", finite(c.etaCell()));
         m.put("agv_unknown", c.agvUnknown()); // UNKNOWN 판정 복원용 (T3-87 4번). jsonb라 마이그레이션 없음
         m.put("cell_unknown", c.cellUnknown()); // 셀 쪽 모름 (T3-93 결품 공급 ETA 무효). jsonb라 마이그레이션 없음
+        m.put("primary_cause", c.primaryCause() == null ? null : c.primaryCause().name()); // 결정 원인 (T3-100)
+        m.put("worst", worstMap(c.worst())); // 가장 위험했던 순간 (T3-100). jsonb라 마이그레이션 없음
         return json.writeValueAsString(m);
+    }
+
+    /** worst → {margin_s(비움 불가 null), primary_cause, causes, at(ISO-8601 UTC)}. 없으면 null */
+    private static Map<String, Object> worstMap(WorstMoment w) {
+        if (w == null) {
+            return null;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("margin_s", w.marginS());
+        m.put("primary_cause", w.primaryCause() == null ? null : w.primaryCause().name());
+        m.put("causes", w.causes());
+        m.put("at", w.at().toString());
+        return m;
+    }
+
+    @SuppressWarnings("unchecked")
+    private WorstMoment worst(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return null; // T3-100 전 행·아직 없음
+        }
+        Map<String, Object> m = (Map<String, Object>) raw;
+        Object margin = m.get("margin_s");
+        List<AlertNote> causes = json.convertValue(m.get("causes"), NOTES);
+        return new WorstMoment(margin == null ? null : ((Number) margin).intValue(), cause(m.get("primary_cause")),
+                causes == null ? List.of() : causes, Instant.parse(m.get("at").toString()));
     }
 
     private MarginCalc calc(String text) {
@@ -162,7 +198,14 @@ public class JdbcAlertRepository implements AlertRepository {
         return new MarginCalc(((Number) m.get("bf_occupied")).intValue(), ((Number) m.get("bf_capacity")).intValue(),
                 num(m, "takt"), num(m, "t_next"), num(m, "t_full"), num(m, "t_clear"), num(m, "eta_agv"),
                 num(m, "eta_cell"), Boolean.TRUE.equals(m.get("agv_unknown")), // 예전 행은 키가 없어 false
-                Boolean.TRUE.equals(m.get("cell_unknown")));
+                Boolean.TRUE.equals(m.get("cell_unknown")),
+                cause(m.get("primary_cause")), // T3-100 전 행은 키가 없어 null
+                worst(m.get("worst")));
+    }
+
+    /** 결정 원인 문자열 → enum. 없거나 null이면 null */
+    private static LineStopCause cause(Object value) {
+        return value == null ? null : LineStopCause.valueOf(value.toString());
     }
 
     /** 무한대는 JSON에 쓸 수 없어 null */

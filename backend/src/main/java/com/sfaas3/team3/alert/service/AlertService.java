@@ -48,11 +48,14 @@ public class AlertService {
     private final AgvWarmup warmup;
     private final Clock clock;
     private final KitStockSource kitStocks; // 결품 판단용 셀 키트 재고 (T3-93). reload 때도 같은 것을 쓴다
+    private final LineMarginRecorder marginHistory; // 여유시간 이력 (T3-100). 바로 돌아온다(저장은 별도 스레드)
 
     public AlertService(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                         AlertBook book, BasicAlertRules rules, LineStopMarginCalculator calculator,
                         LineStopRiskJudge lineStopJudge, InspectionIdleJudge inspectionJudge,
-                        AgvStallJudge stallJudge, AgvWarmup warmup, Clock clock, KitStockSource kitStocks) {
+                        AgvStallJudge stallJudge, AgvWarmup warmup, Clock clock, KitStockSource kitStocks,
+                        LineMarginRecorder marginHistory) {
+        this.marginHistory = marginHistory;
         this.repository = repository;
         this.publisher = publisher;
         this.store = store;
@@ -77,11 +80,18 @@ public class AlertService {
     public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
                                       AlertSettings settings, AlertMasterData master, Clock clock,
                                       KitStockSource kitStocks) {
+        return create(repository, publisher, store, settings, master, clock, kitStocks, LineMarginRecorder.NONE);
+    }
+
+    /** @param marginHistory 1초 판정의 여유 계산 값을 받아 5초마다 이력으로 남긴다 (T3-100) */
+    public static AlertService create(AlertRepository repository, RealtimePublisher publisher, CurrentStateStore store,
+                                      AlertSettings settings, AlertMasterData master, Clock clock,
+                                      KitStockSource kitStocks, LineMarginRecorder marginHistory) {
         AlertBook book = new AlertBook();
         Judges j = Judges.of(book, store, settings, master, kitStocks);
         return new AlertService(repository, publisher, store, book, j.rules(), j.calculator(), j.lineStopJudge(),
                 j.inspectionJudge(), j.stallJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock,
-                kitStocks);
+                kitStocks, marginHistory);
     }
 
     /**
@@ -181,8 +191,11 @@ public class AlertService {
         // 진행 없음을 먼저 판정한다: 정지 권고 ETA가 열린 AGV_STALLED를 보고 그 AGV를 쉬는 AGV에서 뺀다 (T3-75)
         stallJudge.judge(now).forEach(after -> apply(after, null));
         Alert current = book.active(lineStopJudge.key()).orElse(null);
-        lineStopJudge.judge(current, calculator.calculate(now).orElse(null), calculator.lineBlocked(), now)
-                .ifPresent(after -> apply(after, null));
+        MarginResult result = calculator.calculate(now).orElse(null);
+        lineStopJudge.judge(current, result, calculator.lineBlocked(), now).ifPresent(after -> apply(after, null));
+        // 여유시간 이력: 판정 뒤 열린 단계와 함께 넘긴다. 5초에 1건만 대기열에 넣고 바로 돌아온다 (T3-100)
+        marginHistory.offer(now, result == null ? null : result.calc(),
+                book.active(lineStopJudge.key()).map(Alert::level).orElse(null));
         if (inspectionJudge != null) {
             inspectionJudge.judge(book.active(inspectionJudge.key()).orElse(null), now)
                     .ifPresent(after -> apply(after, null));

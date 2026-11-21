@@ -7,6 +7,7 @@ import static com.sfaas3.team3.alert.support.AlertFixtures.busyAgv;
 import static com.sfaas3.team3.alert.support.AlertFixtures.carInBf;
 import static com.sfaas3.team3.alert.support.AlertFixtures.carWorking;
 import static com.sfaas3.team3.alert.support.AlertFixtures.equipment;
+import static com.sfaas3.team3.alert.support.AlertFixtures.idleAgv;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -306,6 +307,117 @@ class AlertServiceTest {
         assertThat(alert.level()).isEqualTo(AlertLevel.CRITICAL);
         assertThat(alert.marginS()).isNull(); // 무한대
         assertThat(((AlertResponse) published.getFirst()).causes()).isNotEmpty();
+    }
+
+    @Test
+    void 재시작_복구_뒤에도_정지_권고의_가장_위험했던_순간이_이어진다() { // T3-100
+        bfFullNoAgv();
+        service.evaluate(); // 비움 불가(−∞)로 연다 → worst = 비움 불가, T0
+        AlertService restarted = AlertService.create(repository, (channel, message) -> { }, store,
+                AlertFixtures.settings(), AlertFixtures.master(), clock);
+        restarted.restore();
+        clock.advance(Duration.ofSeconds(30));
+        idleAgv(store, "AGV-B01", "D_S1"); // 이제 94초에 온다 → 여유 숫자(음수)
+        BODY_AGVS.forEach(id -> restarted.onTrackingChange(new TrackingChange(TrackingChange.Kind.AGV, id)));
+
+        restarted.evaluate();
+
+        Alert alert = repository.rows().getFirst();
+        assertThat(alert.status()).isNotEqualTo(AlertStatus.CLEARED);
+        assertThat(alert.marginS()).isNotNull(); // 지금은 숫자
+        assertThat(alert.calc().worst().marginS()).isNull(); // 가장 위험했던 순간은 복구 전 비움 불가 그대로
+        assertThat(alert.calc().worst().at()).isEqualTo(T0);
+    }
+
+    @Test
+    void worst나_결정_원인만_바뀌면_이력은_늘지_않고_정지_권고_전송은_판정마다_많아야_1번() { // T3-100 조정 2
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        carInBf(store, "PV5-261116-0009", "CARGO", clock.instant(), 60);
+        idleAgv(store, "AGV-B01", "D_S1"); // 94초 → 여유 52 − 94 = −42, CRITICAL
+        busyBodyAgvs("AGV-B02", "AGV-B03", "AGV-B04");
+        bf(store, LineCondition.RUN, 2);
+        int evaluations = 0;
+
+        service.evaluate(); // 열림
+        evaluations++;
+        for (int s = 1; s <= 10; s++) {
+            clock.advance(Duration.ofSeconds(1)); // t_next가 줄어 여유가 매초 낮아진다 → worst 갱신
+            if (s == 5) {
+                AlertFixtures.agv(store, "AGV-B02", "D_WB", "", List.of(), 80, true); // 더 가까운 AGV 끊김 → 원인 바뀜
+            }
+            service.evaluate();
+            evaluations++;
+        }
+
+        Alert alert = repository.rows().getFirst();
+        assertThat(alert.level()).isEqualTo(AlertLevel.CRITICAL);
+        assertThat(alert.calc().primaryCause()).isEqualTo(com.sfaas3.team3.alert.domain.LineStopCause.AGV_COMM_LOST);
+        assertThat(alert.calc().worst().marginS()).isEqualTo(-52); // 매초 낮아져 마지막 판정이 가장 낮다
+        assertThat(alert.calc().worst().at()).isEqualTo(T0.plusSeconds(10));
+        assertThat(repository.events()).extracting(InMemoryAlertRepository.Event::type)
+                .containsExactly(AlertEventType.OPENED); // 열림·단계 변경·확인·해제만 이력
+        long lineStopMessages = published.stream()
+                .filter(m -> "LINE_STOP_RISK".equals(((AlertResponse) m).type())).count();
+        assertThat(lineStopMessages).isLessThanOrEqualTo(evaluations);
+    }
+
+    // ---- 여유시간 이력 (T3-100 §3) ----
+
+    /** offer로 받은 것: 시각, 계산 값(없으면 null), 열린 정지 권고 단계(없으면 null) */
+    private record Offered(java.time.Instant at, com.sfaas3.team3.alert.domain.MarginCalc calc, AlertLevel level) {
+    }
+
+    private AlertService withRecorder(List<Offered> offered) {
+        return AlertService.create(repository, (channel, message) -> { }, store, AlertFixtures.settings(),
+                AlertFixtures.master(), clock, KitStockSource.NONE,
+                (now, calc, level) -> offered.add(new Offered(now, calc, level)));
+    }
+
+    @Test
+    void 판정마다_계산_값과_판정_뒤_열린_정지_권고_단계를_이력_저장에_넘긴다() {
+        List<Offered> offered = new ArrayList<>();
+        AlertService recording = withRecorder(offered);
+        bfFullNoAgv();
+
+        recording.evaluate();
+
+        assertThat(offered).singleElement().satisfies(o -> {
+            assertThat(o.at()).isEqualTo(T0);
+            assertThat(o.calc().state()).isEqualTo(MarginState.CANNOT_CLEAR);
+            assertThat(o.level()).isEqualTo(AlertLevel.CRITICAL); // 이번 판정에서 연 단계
+        });
+    }
+
+    @Test
+    void 정지_권고가_없으면_단계는_null_계산할_수_없으면_계산_값도_null() {
+        List<Offered> offered = new ArrayList<>();
+        AlertService recording = withRecorder(offered);
+        carWorking(store, "PV5-261116-0010", "CARGO", "M5", clock.instant(), 72);
+        idleAgv(store, "AGV-B01", "D_WB");
+        bf(store, LineCondition.RUN, 0); // 여유 282초: 정상
+
+        recording.evaluate();
+        store.putLine(new com.sfaas3.team3.tracking.domain.LineState("BF", LineCondition.COMM_LOST, 0, 2, null, T0,
+                T0)); // BF 상태 모름 → 계산하지 않음
+        clock.advance(Duration.ofSeconds(1));
+        recording.evaluate();
+
+        assertThat(offered).hasSize(2);
+        assertThat(offered.get(0).calc()).isNotNull();
+        assertThat(offered.get(0).level()).isNull();
+        assertThat(offered.get(1).calc()).isNull();
+    }
+
+    @Test
+    void 재시작_대기_중에는_이력_저장에_넘기지_않는다() {
+        List<Offered> offered = new ArrayList<>();
+        AlertService recording = withRecorder(offered);
+        restoredBfFullAgvsUnknown();
+        recording.restore();
+
+        recording.evaluate();
+
+        assertThat(offered).isEmpty();
     }
 
     // ---- 재시작 직후 (decision D-065) ----

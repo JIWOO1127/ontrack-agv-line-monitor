@@ -10,8 +10,10 @@ import com.sfaas3.team3.alert.domain.AlertLevel;
 import com.sfaas3.team3.alert.domain.AlertNote;
 import com.sfaas3.team3.alert.domain.AlertStatus;
 import com.sfaas3.team3.alert.domain.AlertType;
+import com.sfaas3.team3.alert.domain.LineStopCause;
 import com.sfaas3.team3.alert.domain.MarginCalc;
 import com.sfaas3.team3.alert.domain.TargetKind;
+import com.sfaas3.team3.alert.domain.WorstMoment;
 import com.sfaas3.team3.tracking.support.RequiresDocker;
 import com.sfaas3.team3.tracking.support.TrackingDb;
 import java.util.List;
@@ -79,6 +81,101 @@ class JdbcAlertRepositoryTest {
         assertThat(read.calc().cellUnknown()).isTrue();
         assertThat(read.calc().state()).isEqualTo(com.sfaas3.team3.alert.domain.MarginState.UNKNOWN);
         assertThat(read.causes()).extracting(AlertNote::code).containsExactly(AlertNote.KIT_SHORTAGE);
+    }
+
+    @Test
+    void 결정_원인을_calc에_저장하고_읽는다() { // T3-100, jsonb라 마이그레이션 없음
+        double inf = Double.POSITIVE_INFINITY;
+        Alert faulted = Alert.open(new Alert.Key(AlertType.LINE_STOP_RISK, TargetKind.ZONE, "BF"),
+                AlertLevel.CRITICAL, null, new MarginCalc(1, 2, 124, 52, 176, inf, 18, inf, false, false,
+                        LineStopCause.CELL_FAULT),
+                List.of(new AlertNote(AlertNote.CELL_FAULT, "BF 맨 앞의 목적 셀을 쓸 수 없음")), List.of(), T0);
+
+        Alert read = repository.findById(repository.save(faulted, AlertEventType.OPENED, null).id()).orElseThrow();
+
+        assertThat(read.calc().primaryCause()).isEqualTo(LineStopCause.CELL_FAULT);
+        assertThat(jdbc.queryForObject("SELECT calc->>'primary_cause' FROM alert", String.class))
+                .isEqualTo("CELL_FAULT");
+    }
+
+    @Test
+    void 가장_위험했던_순간을_calc_worst에_저장하고_읽는다_비움_불가는_null() { // T3-100
+        List<AlertNote> causes = List.of(new AlertNote(AlertNote.BODY_AGV_SHORTAGE, "쉬는 차체 AGV 없음"));
+        WorstMoment numberWorst = new WorstMoment(-36, LineStopCause.AGV_STALLED, causes, T0.plusSeconds(5));
+        WorstMoment infWorst = new WorstMoment(null, LineStopCause.AGV_SHORTAGE, causes, T0.plusSeconds(9));
+        Alert withNumber = risk();
+        withNumber = withNumber.update(withNumber.level(), withNumber.marginS(),
+                withNumber.calc().withWorst(numberWorst), withNumber.causes(), withNumber.actions(), T0);
+
+        long id = repository.save(withNumber, AlertEventType.OPENED, null).id();
+        WorstMoment readNumber = repository.findById(id).orElseThrow().calc().worst();
+        Alert read = repository.findById(id).orElseThrow();
+        repository.save(read.update(read.level(), null, read.calc().withWorst(infWorst), read.causes(),
+                read.actions(), T0.plusSeconds(9)), null, null);
+        WorstMoment readInf = repository.findById(id).orElseThrow().calc().worst();
+
+        assertThat(readNumber).isEqualTo(numberWorst); // 원인 줄·시각까지 그대로
+        assertThat(readInf).isEqualTo(infWorst);
+        assertThat(jdbc.queryForObject("SELECT calc->'worst'->>'at' FROM alert", String.class))
+                .isNotNull();
+    }
+
+    @Test
+    void worst_키가_없는_예전_행은_null로_읽고_열린_목록_복구에도_worst가_이어진다() {
+        WorstMoment w = new WorstMoment(12, LineStopCause.CELL_FULL,
+                List.of(new AlertNote(AlertNote.CELL_FULL, "S2 작업 중")), T0);
+        Alert open = risk();
+        open = open.update(open.level(), open.marginS(), open.calc().withWorst(w), open.causes(), open.actions(), T0);
+        long withWorst = repository.save(open, AlertEventType.OPENED, null).id();
+        long old = repository.save(Alert.open(new Alert.Key(AlertType.LINE_STOP_RISK, TargetKind.ZONE, "BF2"),
+                AlertLevel.WARNING, 10, new MarginCalc(1, 2, 124, 52, 176, 166, 166, 0), List.of(), List.of(), T0),
+                AlertEventType.OPENED, null).id();
+        jdbc.update("UPDATE alert SET calc = calc - 'worst' WHERE id = ?", old); // T3-100 전 행
+
+        assertThat(repository.findActive()).filteredOn(a -> a.id() == withWorst).singleElement()
+                .extracting(a -> a.calc().worst()).isEqualTo(w); // 재시작 복구(findActive) 뒤에도 그대로
+        assertThat(repository.findById(old).orElseThrow().calc().worst()).isNull();
+    }
+
+    @Test
+    void worst나_결정_원인만_바뀐_저장은_alert_event를_늘리지_않는다() { // T3-100 조정 2
+        Alert before = repository.save(risk(), AlertEventType.OPENED, null);
+        WorstMoment w = new WorstMoment(-50, LineStopCause.AGV_STALLED, before.causes(), T0.plusSeconds(3));
+        MarginCalc c = before.calc();
+        Alert after = before.update(before.level(), -50, new MarginCalc(c.bfOccupied(), c.bfCapacity(), c.takt(),
+                c.tNext(), c.tFull(), c.tClear(), c.etaAgv(), c.etaCell(), c.agvUnknown(), c.cellUnknown(),
+                LineStopCause.AGV_STALLED, w), before.causes(), before.actions(), T0.plusSeconds(3));
+
+        repository.save(after, AlertEventType.of(before, after), null); // 서비스와 같은 이력 판단
+
+        assertThat(count(jdbc, "alert_event")).isEqualTo(1); // OPENED만
+        assertThat(repository.findById(before.id()).orElseThrow().calc().worst()).isEqualTo(w);
+    }
+
+    @Test
+    void 기간_안에_열린_정지_위험_경보만_연_순서로_읽는다() { // T3-100 원인 집계
+        Alert.Key bf = new Alert.Key(AlertType.LINE_STOP_RISK, TargetKind.ZONE, "BF");
+        MarginCalc c = new MarginCalc(1, 2, 124, 52, 176, 120, 18, 120);
+        for (long s : List.of(-1L, 0L, 30L, 60L)) { // from 직전, from, 중간, to(제외)
+            Alert a = repository.save(Alert.open(bf, AlertLevel.WARNING, (int) s, c, List.of(), List.of(),
+                    T0.plusSeconds(s)), AlertEventType.OPENED, null);
+            repository.save(a.clear(T0.plusSeconds(s).plusMillis(500)), AlertEventType.CLEARED, null);
+        }
+        repository.save(Alert.open(new Alert.Key(AlertType.EQUIP_FAULT, TargetKind.EQUIPMENT, "S2-EQ1"),
+                AlertLevel.CRITICAL, null, null, List.of(), List.of(), T0.plusSeconds(10)), AlertEventType.OPENED, null);
+
+        List<Alert> found = repository.findLineStopRisksOpenedBetween(T0, T0.plusSeconds(60));
+
+        assertThat(found).extracting(Alert::marginS).containsExactly(0, 30);
+        assertThat(found).allMatch(a -> a.type() == AlertType.LINE_STOP_RISK);
+    }
+
+    @Test
+    void 결정_원인_키가_없는_예전_행은_null로_읽는다() {
+        long id = repository.save(risk(), AlertEventType.OPENED, null).id();
+        jdbc.update("UPDATE alert SET calc = calc - 'primary_cause' WHERE id = ?", id); // T3-100 전 행
+
+        assertThat(repository.findById(id).orElseThrow().calc().primaryCause()).isNull();
     }
 
     @Test

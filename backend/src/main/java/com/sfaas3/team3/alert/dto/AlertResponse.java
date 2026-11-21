@@ -2,7 +2,9 @@ package com.sfaas3.team3.alert.dto;
 
 import com.sfaas3.team3.alert.domain.Alert;
 import com.sfaas3.team3.alert.domain.AlertNote;
+import com.sfaas3.team3.alert.domain.LineStopCause;
 import com.sfaas3.team3.alert.domain.MarginCalc;
+import com.sfaas3.team3.alert.domain.WorstMoment;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -39,20 +41,35 @@ public record AlertResponse(
     /**
      * 정지 권고 계산 값(초, 반올림). 무한대는 null.
      * tFullS = 입고 차단 시점(여유 계산에 씀), tBfFullS = BF가 꽉 차는 시점(표시용, T3-87). 저장하지 않고 계산한다.
+     * primaryCause = 결정 원인(T3-100). T_clear가 0이면 null. worst = 이 경보의 가장 위험했던 순간(T3-100), 없으면 null.
      */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record CalcResponse(int bfOccupied, int bfCapacity, Long taktS, Long tNextS, Long tFullS, Long tClearS,
-                               Long etaAgvS, Long etaCellS, Long tBfFullS) {
+                               Long etaAgvS, Long etaCellS, Long tBfFullS, String primaryCause, WorstResponse worst) {
 
         static CalcResponse from(MarginCalc c) {
             return c == null ? null : new CalcResponse(c.bfOccupied(), c.bfCapacity(), seconds(c.takt()),
                     seconds(c.tNext()), seconds(c.tFull()), seconds(c.tClear()), seconds(c.etaAgv()),
-                    seconds(c.etaCell()), seconds(c.tBfFull()));
+                    seconds(c.etaCell()), seconds(c.tBfFull()), name(c.primaryCause()), WorstResponse.from(c.worst()));
         }
 
         private static Long seconds(double value) {
             return Double.isInfinite(value) ? null : Math.round(value);
         }
+    }
+
+    /** 가장 위험했던 순간 (T3-100). marginS가 null이면 비움 불가. at은 +09:00 */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record WorstResponse(Integer marginS, String primaryCause, List<NoteResponse> causes, OffsetDateTime at) {
+
+        static WorstResponse from(WorstMoment w) {
+            return w == null ? null
+                    : new WorstResponse(w.marginS(), name(w.primaryCause()), NoteResponse.from(w.causes()), kst(w.at()));
+        }
+    }
+
+    private static String name(LineStopCause cause) {
+        return cause == null ? null : cause.name();
     }
 
     public record NoteResponse(String code, String message) {

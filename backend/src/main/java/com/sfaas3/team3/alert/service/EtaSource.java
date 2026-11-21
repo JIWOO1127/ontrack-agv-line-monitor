@@ -22,12 +22,22 @@ public interface EtaSource {
      * @param unknown 모르는 AGV(통신 끊김·받은 적 없음·작업 여부 모름·위치 모름·담당 ETA 무효)가 있는지.
      *                seconds가 무한대인데 이것이 true면 "올 AGV가 없다"를 확정할 수 없다 (T3-87 4번 UNKNOWN).
      *                통신 끊김 AGV는 후보로 쓰지 않지만 확정 불가 근거도 아니다(승재 11/20)
+     * @param stalled 진행 없음이 이 시간의 원인이다: BF 픽업 담당 AGV가 진행 없음으로 무효이거나, 진행 없음으로 뺀
+     *                차체 AGV가 실제로 계산에 쓴 AGV보다 BF까지 더 가까웠다. 결정 원인 AGV_STALLED (T3-100)
+     * @param commLost 통신 끊김이 이 시간의 원인이다: BF 픽업 담당 AGV가 통신 끊김으로 무효이거나, 통신 끊김으로 뺀
+     *                 차체 AGV가 실제로 계산에 쓴 AGV보다 BF까지 더 가까웠다. 결정 원인 AGV_COMM_LOST (T3-100)
      */
     record AgvEta(double seconds, String agvId, String summary, List<AlertNote> stalledActions, Kind kind,
-                  boolean unknown) {
+                  boolean unknown, boolean stalled, boolean commLost) {
 
         public AgvEta {
             stalledActions = List.copyOf(stalledActions);
+        }
+
+        /** 결정 원인 표시 추가 전 호출부와의 호환 생성자. 진행 없음·담당 통신 끊김 없음 */
+        public AgvEta(double seconds, String agvId, String summary, List<AlertNote> stalledActions, Kind kind,
+                      boolean unknown) {
+            this(seconds, agvId, summary, stalledActions, kind, unknown, false, false);
         }
 
         public AgvEta(double seconds, String agvId, String summary, List<AlertNote> stalledActions, Kind kind) {

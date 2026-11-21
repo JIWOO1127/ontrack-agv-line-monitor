@@ -297,6 +297,7 @@ Vue는 REST로 처음 화면을 채우고, 그 뒤 변화는 WebSocket으로 받
 | POST | `/api/tasks/{task_id}/assignments` | 수동 재배정 `{"agv_id":"AGV-B02"}`. OnTrack이 §3.10 `fms/reassign-request`로 FMS에 전달(동결(11/20) 뒤 후속, 제안) | OPERATOR |
 | GET | `/api/recommendations`, `/api/recommendations/{id}` | 정지 권고·경보 목록·상세(`?status=`, `type`으로 구분. `docs/api/alerts.md`) | OPERATOR |
 | POST | `/api/recommendations/{id}/acknowledgements` | 권고·경보 확인. 이미 확인·해제면 409 `CONFLICT` | OPERATOR |
+| GET | `/api/line-margins`, `/api/line-stop-causes` | 정지 위험 여유시간 이력(5초 간격, `?from=&to=` 24시간 이하)·원인별 집계(`calc.worst.primary_cause`, 31일 이하). `docs/api/line-margins.md` (T3-100) | OPERATOR |
 | POST | `/api/plans` | 투입 계획 CSV 업로드 → 검증 결과 반환, 발행 전 상태 | OPERATOR |
 | POST | `/api/plans/{plan_id}/releases` | 검증된 계획 발행 → MQTT `plan/released` | OPERATOR |
 | GET | `/api/plans` | 계획 목록과 진행률 | OPERATOR |

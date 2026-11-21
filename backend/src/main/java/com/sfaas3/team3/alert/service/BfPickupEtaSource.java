@@ -36,6 +36,8 @@ public class BfPickupEtaSource implements EtaSource {
     private static final String BODY_TRANSFER = "BODY_TRANSFER";
     /** 아직 BF 슬롯을 차지하고 있는 픽업 단계. TO_DROPOFF부터는 슬롯이 비었다 */
     private static final Set<String> BEFORE_PICKUP = Set.of("ASSIGNED", "TO_PICKUP", "LOADING");
+    /** 무효 이유: 담당 AGV 통신 끊김. 원인 줄 문구이자 결정 원인 AGV_COMM_LOST 판단에 쓴다 */
+    private static final String COMM_LOST = "통신 끊김";
 
     private final CurrentStateStore store;
     private final AlertMasterData master;
@@ -68,12 +70,14 @@ public class BfPickupEtaSource implements EtaSource {
         FmsTask best = null;
         List<String> unknown = new ArrayList<>();
         List<Alert> stalls = new ArrayList<>();
+        boolean commLost = false; // 담당 AGV가 통신 끊김으로 무효 → 결정 원인 AGV_COMM_LOST (T3-100)
         for (FmsTask t : pickups) {
             Optional<Alert> stall = book.active(AgvStallJudge.key(t.agvId()));
             String reason = invalidReason(t, now, stall.isPresent());
             if (reason != null) {
                 unknown.add(t.agvId() + " ETA 확인 필요(" + reason + ")");
                 stall.ifPresent(stalls::add);
+                commLost |= COMM_LOST.equals(reason);
             } else if (best == null || t.pickupEtaS() < best.pickupEtaS()) {
                 best = t;
             }
@@ -82,7 +86,9 @@ public class BfPickupEtaSource implements EtaSource {
         if (best != null) {
             String summary = "BF 픽업 담당 " + best.agvId() + " " + best.pickupEtaS() + "초"
                     + (unknown.isEmpty() ? "" : " · " + String.join(", ", unknown));
-            return new AgvEta(best.pickupEtaS(), best.agvId(), summary, List.of(), Kind.PICKUP);
+            // 다른 담당 AGV가 진행 없음·통신 끊김으로 무효면 그 AGV 대신 이 AGV를 쓰는 것이다(대체, T3-100)
+            return new AgvEta(best.pickupEtaS(), best.agvId(), summary, List.of(), Kind.PICKUP, false,
+                    !stalls.isEmpty(), commLost);
         }
 
         // 담당 AGV가 모두 무효: 오고 있다고 볼 근거가 없다. 쉬는 AGV 계산으로 대체 (결정 (b))
@@ -96,7 +102,7 @@ public class BfPickupEtaSource implements EtaSource {
         boolean pickupUnknown = unknown.size() > stalls.size();
         return new AgvEta(idle.seconds(), idle.agvId(),
                 "BF 픽업 담당 " + String.join(", ", unknown) + " · " + idle.summary(), actions, idle.kind(),
-                pickupUnknown || idle.unknown());
+                pickupUnknown || idle.unknown(), !stalls.isEmpty() || idle.stalled(), commLost || idle.commLost());
     }
 
     /** @return 무효 이유. 유효하면 null */
@@ -113,7 +119,7 @@ public class BfPickupEtaSource implements EtaSource {
             return "AGV 상태 모름";
         }
         if (agv.get().commLost()) {
-            return "통신 끊김";
+            return COMM_LOST;
         }
         if (stalled) {
             return "진행 없음";
