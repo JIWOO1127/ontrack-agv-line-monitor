@@ -59,12 +59,7 @@ function chooseFakeStart(id) {
 const siteName = computed(
   () =>
     import.meta.env.VITE_SITE_NAME ||
-    t(
-      'EVO East 의장 · PV5',
-      'EVO East Assembly · PV5',
-      'EVO East 組立 · PV5',
-      'EVO East 总装 · PV5',
-    ),
+    t('HMGMA 의장 · PV5', 'HMGMA Assembly · PV5', 'HMGMA 組立 · PV5', 'HMGMA 总装 · PV5'),
 )
 
 // 지금 적용된 기준정보 버전: 버전 목록 API가 ADMIN 전용이라 ADMIN일 때만 읽는다(모르면 배지를 숨긴다)
