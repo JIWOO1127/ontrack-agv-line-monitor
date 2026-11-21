@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { strFromU8, unzipSync } from 'fflate'
@@ -60,6 +60,16 @@ async function downloadDocx(w) {
   const text = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')
   return { name: grabbed.name, xml, text }
 }
+
+// 교대 보고서의 기본 기간(주간조 08~16시)은 KST 0~8시에는 아직 시작 전이라 보고서가 나오지 않는다.
+// 시험이 도는 시각(밤 CI)에 따라 결과가 바뀌지 않게 Date 만 낮 12시(KST)로 고정한다(타이머는 진짜 그대로).
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-21T12:00:00+09:00'))
+})
+afterAll(() => {
+  vi.useRealTimers()
+})
 
 describe('보고서 종류 4종 (가짜 모드 렌더)', () => {
   beforeEach(() => {
