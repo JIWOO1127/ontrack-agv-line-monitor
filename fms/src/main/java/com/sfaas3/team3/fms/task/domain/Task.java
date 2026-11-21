@@ -145,6 +145,7 @@ public final class Task {
     void setBlockCause(String v) { blockCause = v; }
     void bump() { revision++; }
     void setReassignable(boolean v) { reassignable = v; }
+    void bumpOrderUpdate() { orderUpdateId++; } // T3-42: horizon 갱신마다 올린다(재배정과 같은 하나의 증가 값)
     void setLoadingStartedAt(Instant v) { loadingStartedAt = v; }
     void reassignTo(String agvId) {
         prevAgvId = this.agvId;
