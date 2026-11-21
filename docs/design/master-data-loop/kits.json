@@ -1,0 +1,41 @@
+{
+  "sheet": "키트",
+  "columns": [
+    "kit_code",
+    "kit_name",
+    "spec_code",
+    "cells",
+    "per_vehicle",
+    "supply_route",
+    "tbd"
+  ],
+  "rows": [
+    {
+      "kit_code": "KIT-S1",
+      "kit_name": "시트 세트",
+      "spec_code": "PASSENGER",
+      "cells": "S1, S4",
+      "per_vehicle": 1,
+      "supply_route": "WH → KT → 부품 AGV → 셀 남쪽 도킹",
+      "tbd": "가정: 차 1대당 1키트"
+    },
+    {
+      "kit_code": "KIT-S2",
+      "kit_name": "내장재·파티션 세트",
+      "spec_code": "CARGO",
+      "cells": "S2, S4",
+      "per_vehicle": 1,
+      "supply_route": "WH → KT → 부품 AGV → 셀 남쪽 도킹",
+      "tbd": null
+    },
+    {
+      "kit_code": "KIT-S3",
+      "kit_name": "램프·고정장치 세트",
+      "spec_code": "WAV",
+      "cells": "S3, S4",
+      "per_vehicle": 1,
+      "supply_route": "WH → KT → 부품 AGV → 셀 남쪽 도킹",
+      "tbd": null
+    }
+  ]
+}

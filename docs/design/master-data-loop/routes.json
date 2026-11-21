@@ -1,0 +1,165 @@
+{
+  "sheet": "운반 구간",
+  "columns": [
+    "route_id",
+    "from_station",
+    "to_station",
+    "purpose",
+    "agv_kind",
+    "length_m",
+    "direction",
+    "note"
+  ],
+  "rows": [
+    {
+      "route_id": "R-B01",
+      "from_station": "ST-BF-OUT",
+      "to_station": "ST-S1-N",
+      "purpose": "차체: BF → 셀",
+      "agv_kind": "차체",
+      "length_m": 110.7,
+      "direction": "단방향 순환",
+      "note": "길이 = 단방향 순환로를 따라 잰 거리(T3-109 생성기, 3D 레이아웃 좌표)"
+    },
+    {
+      "route_id": "R-B02",
+      "from_station": "ST-BF-OUT",
+      "to_station": "ST-S2-N",
+      "purpose": "차체: BF → 셀",
+      "agv_kind": "차체",
+      "length_m": 91.8,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B03",
+      "from_station": "ST-BF-OUT",
+      "to_station": "ST-S3-N",
+      "purpose": "차체: BF → 셀",
+      "agv_kind": "차체",
+      "length_m": 72.9,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B04",
+      "from_station": "ST-BF-OUT",
+      "to_station": "ST-S4-N",
+      "purpose": "차체: BF → 셀",
+      "agv_kind": "차체",
+      "length_m": 53.9,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B05",
+      "from_station": "ST-S1-N",
+      "to_station": "ST-Q1-IN",
+      "purpose": "차체: 셀 → 검사",
+      "agv_kind": "차체",
+      "length_m": 84.6,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B06",
+      "from_station": "ST-S2-N",
+      "to_station": "ST-Q1-IN",
+      "purpose": "차체: 셀 → 검사",
+      "agv_kind": "차체",
+      "length_m": 65.7,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B07",
+      "from_station": "ST-S3-N",
+      "to_station": "ST-Q1-IN",
+      "purpose": "차체: 셀 → 검사",
+      "agv_kind": "차체",
+      "length_m": 46.8,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B08",
+      "from_station": "ST-S4-N",
+      "to_station": "ST-Q1-IN",
+      "purpose": "차체: 셀 → 검사",
+      "agv_kind": "차체",
+      "length_m": 27.8,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-B09",
+      "from_station": "ST-BF-OUT",
+      "to_station": "ST-Q1-IN",
+      "purpose": "차체: BF → 검사",
+      "agv_kind": "차체",
+      "length_m": 47.1,
+      "direction": "단방향 순환",
+      "note": "샤시캡 (셀 단계 없음)"
+    },
+    {
+      "route_id": "R-P01",
+      "from_station": "ST-KT",
+      "to_station": "ST-S1-S",
+      "purpose": "키트 공급",
+      "agv_kind": "부품",
+      "length_m": 34.7,
+      "direction": "단방향 순환",
+      "note": "단방향 순환로: 키팅대에서 남쪽 차선(서쪽으로) → S1S 건너 들어가기 (T3-109)"
+    },
+    {
+      "route_id": "R-P02",
+      "from_station": "ST-KT",
+      "to_station": "ST-S2-S",
+      "purpose": "키트 공급",
+      "agv_kind": "부품",
+      "length_m": 15.8,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-P03",
+      "from_station": "ST-KT",
+      "to_station": "ST-S3-S",
+      "purpose": "키트 공급",
+      "agv_kind": "부품",
+      "length_m": 34.7,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-P04",
+      "from_station": "ST-KT",
+      "to_station": "ST-S4-S",
+      "purpose": "키트 공급",
+      "agv_kind": "부품",
+      "length_m": 53.7,
+      "direction": "단방향 순환",
+      "note": null
+    },
+    {
+      "route_id": "R-C01",
+      "from_station": "(차체 AGV 위치)",
+      "to_station": "ST-CHB-1 / ST-CHB-2",
+      "purpose": "충전 이동",
+      "agv_kind": "차체",
+      "length_m": "경로 계산",
+      "direction": "단방향",
+      "note": "노드·간선 그래프로 계산 (가정). 현재 위치에서 충전소까지 최단 경로"
+    },
+    {
+      "route_id": "R-C02",
+      "from_station": "(부품 AGV 위치)",
+      "to_station": "ST-CHA-1",
+      "purpose": "충전 이동",
+      "agv_kind": "부품",
+      "length_m": "경로 계산",
+      "direction": "단방향",
+      "note": null
+    }
+  ]
+}

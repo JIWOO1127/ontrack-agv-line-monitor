@@ -1,0 +1,55 @@
+{
+  "sheet": "사양",
+  "columns": [
+    "spec_code",
+    "spec_name",
+    "ratio",
+    "units_per_hour_at_29",
+    "default_cell",
+    "overflow_cell",
+    "step_count",
+    "note"
+  ],
+  "rows": [
+    {
+      "spec_code": "CARGO",
+      "spec_name": "카고",
+      "ratio": 0.75,
+      "units_per_hour_at_29": 21.8,
+      "default_cell": "S2",
+      "overflow_cell": "S4",
+      "step_count": 12,
+      "note": "S2는 약 16.4대/h라 혼자 처리 불가, 남는 약 5.4대/h는 S4"
+    },
+    {
+      "spec_code": "PASSENGER",
+      "spec_name": "패신저",
+      "ratio": 0.15,
+      "units_per_hour_at_29": 4.4,
+      "default_cell": "S1",
+      "overflow_cell": "S4",
+      "step_count": 12,
+      "note": "S1 15대/h (가동률 약 29%)"
+    },
+    {
+      "spec_code": "WAV",
+      "spec_name": "WAV",
+      "ratio": 0.05,
+      "units_per_hour_at_29": 1.5,
+      "default_cell": "S3",
+      "overflow_cell": "S4",
+      "step_count": 12,
+      "note": "S3 6대/h (가동률 약 24%)"
+    },
+    {
+      "spec_code": "CHASSIS",
+      "spec_name": "샤시캡",
+      "ratio": 0.05,
+      "units_per_hour_at_29": 1.5,
+      "default_cell": "없음",
+      "overflow_cell": "없음",
+      "step_count": 11,
+      "note": "셀 단계 없음 (BF → Q1)"
+    }
+  ]
+}

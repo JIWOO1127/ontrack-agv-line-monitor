@@ -1,0 +1,1346 @@
+{
+  "sheet": "노드",
+  "columns": [
+    "node_id",
+    "x",
+    "y",
+    "kind",
+    "network",
+    "label",
+    "station_id"
+  ],
+  "rows": [
+    {
+      "node_id": "V_S1",
+      "x": 11.1,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "S1 셀 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "VS0158",
+      "x": 15.82,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0206",
+      "x": 20.55,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0253",
+      "x": 25.27,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_S2",
+      "x": 30,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "S2 셀 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "VS0347",
+      "x": 34.73,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0394",
+      "x": 39.45,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0442",
+      "x": 44.17,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_S3",
+      "x": 48.9,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "S3 셀 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "VS0536",
+      "x": 53.65,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0584",
+      "x": 58.4,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0632",
+      "x": 63.15,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_S4",
+      "x": 67.9,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "S4 셀 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "VS0724",
+      "x": 72.4,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0769",
+      "x": 76.9,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_Q1D",
+      "x": 81.4,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "Q1 측선 갈림",
+      "station_id": null
+    },
+    {
+      "node_id": "VS0859",
+      "x": 85.9,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0904",
+      "x": 90.4,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS0949",
+      "x": 94.9,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_Q1M",
+      "x": 99.4,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "Q1 측선 합류",
+      "station_id": null
+    },
+    {
+      "node_id": "VS1043",
+      "x": 104.32,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS1092",
+      "x": 109.24,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS1142",
+      "x": 114.16,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS1191",
+      "x": 119.08,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_UP",
+      "x": 124,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "북쪽으로 올라가는 길",
+      "station_id": null
+    },
+    {
+      "node_id": "V_CB1",
+      "x": 128,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_CB2",
+      "x": 131,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VS1360",
+      "x": 136,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "V_EAST",
+      "x": 141,
+      "y": 20,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "동쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "VN_S1",
+      "x": 11.1,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "서쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "VN0158",
+      "x": 15.82,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0206",
+      "x": 20.55,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0253",
+      "x": 25.27,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_S2",
+      "x": 30,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0347",
+      "x": 34.73,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0394",
+      "x": 39.45,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0442",
+      "x": 44.17,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_S3",
+      "x": 48.9,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0536",
+      "x": 53.65,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0584",
+      "x": 58.4,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0632",
+      "x": 63.15,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_S4",
+      "x": 67.9,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0724",
+      "x": 72.4,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0769",
+      "x": 76.9,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_Q1",
+      "x": 81.4,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0869",
+      "x": 86.93,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0924",
+      "x": 92.45,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN0980",
+      "x": 97.97,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_BFM",
+      "x": 103.5,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "BF 측선 합류",
+      "station_id": null
+    },
+    {
+      "node_id": "VN1080",
+      "x": 108,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN1125",
+      "x": 112.5,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN1170",
+      "x": 117,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_BFD",
+      "x": 121.5,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "BF 측선 갈림",
+      "station_id": null
+    },
+    {
+      "node_id": "VN_UP",
+      "x": 124,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_WB1",
+      "x": 127,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_WB2",
+      "x": 130,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_WB3",
+      "x": 133,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_WB4",
+      "x": 136,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "VN_EAST",
+      "x": 141,
+      "y": 16,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "동쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "D_S1",
+      "x": 11.1,
+      "y": 23.8,
+      "kind": "dock",
+      "network": "차체",
+      "label": "S1 북쪽 차체 도킹",
+      "station_id": "ST-S1-N"
+    },
+    {
+      "node_id": "D_S2",
+      "x": 30,
+      "y": 23.8,
+      "kind": "dock",
+      "network": "차체",
+      "label": "S2 북쪽 차체 도킹",
+      "station_id": "ST-S2-N"
+    },
+    {
+      "node_id": "D_S3",
+      "x": 48.9,
+      "y": 23.8,
+      "kind": "dock",
+      "network": "차체",
+      "label": "S3 북쪽 차체 도킹",
+      "station_id": "ST-S3-N"
+    },
+    {
+      "node_id": "D_S4",
+      "x": 67.9,
+      "y": 23.8,
+      "kind": "dock",
+      "network": "차체",
+      "label": "S4 북쪽 차체 도킹",
+      "station_id": "ST-S4-N"
+    },
+    {
+      "node_id": "W_Q1",
+      "x": 85.4,
+      "y": 23.8,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "Q1 측선 대기",
+      "station_id": null
+    },
+    {
+      "node_id": "D_Q1",
+      "x": 90.4,
+      "y": 23.8,
+      "kind": "dock",
+      "network": "차체",
+      "label": "Q1 검사 투입",
+      "station_id": "ST-Q1-IN"
+    },
+    {
+      "node_id": "E_Q1",
+      "x": 95.4,
+      "y": 23.8,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "Q1 측선 출구",
+      "station_id": null
+    },
+    {
+      "node_id": "W_BF",
+      "x": 117.5,
+      "y": 12.2,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "BF 측선 대기",
+      "station_id": null
+    },
+    {
+      "node_id": "D_BF",
+      "x": 112.5,
+      "y": 12.2,
+      "kind": "dock",
+      "network": "차체",
+      "label": "BF 차체 인수",
+      "station_id": "ST-BF-OUT"
+    },
+    {
+      "node_id": "E_BF",
+      "x": 107.5,
+      "y": 12.2,
+      "kind": "aisle",
+      "network": "차체",
+      "label": "BF 측선 출구",
+      "station_id": null
+    },
+    {
+      "node_id": "D_WB",
+      "x": 127,
+      "y": 12.2,
+      "kind": "park",
+      "network": "차체",
+      "label": "차체 AGV 대기 1번",
+      "station_id": "ST-WAIT-B1"
+    },
+    {
+      "node_id": "D_WB2",
+      "x": 130,
+      "y": 12.2,
+      "kind": "park",
+      "network": "차체",
+      "label": "차체 AGV 대기 2번",
+      "station_id": "ST-WAIT-B2"
+    },
+    {
+      "node_id": "D_WB3",
+      "x": 133,
+      "y": 12.2,
+      "kind": "park",
+      "network": "차체",
+      "label": "차체 AGV 대기 3번",
+      "station_id": "ST-WAIT-B3"
+    },
+    {
+      "node_id": "D_WB4",
+      "x": 136,
+      "y": 12.2,
+      "kind": "park",
+      "network": "차체",
+      "label": "차체 AGV 대기 4번",
+      "station_id": "ST-WAIT-B4"
+    },
+    {
+      "node_id": "D_CHB1",
+      "x": 128,
+      "y": 23.8,
+      "kind": "charge",
+      "network": "차체",
+      "label": "충전소 B 1번",
+      "station_id": "ST-CHB-1"
+    },
+    {
+      "node_id": "D_CHB2",
+      "x": 131,
+      "y": 23.8,
+      "kind": "charge",
+      "network": "차체",
+      "label": "충전소 B 2번",
+      "station_id": "ST-CHB-2"
+    },
+    {
+      "node_id": "PN_W",
+      "x": 5,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "서쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "PN0080",
+      "x": 8.05,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "P_S1",
+      "x": 11.1,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0142",
+      "x": 14.25,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0174",
+      "x": 17.4,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0206",
+      "x": 20.55,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0237",
+      "x": 23.7,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0268",
+      "x": 26.85,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "P_S2",
+      "x": 30,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0330",
+      "x": 33,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0360",
+      "x": 36,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0390",
+      "x": 39,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN_KTD",
+      "x": 42,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0454",
+      "x": 45.45,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "P_S3",
+      "x": 48.9,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN_S3D",
+      "x": 52,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0552",
+      "x": 55.18,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0584",
+      "x": 58.36,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0615",
+      "x": 61.54,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0647",
+      "x": 64.72,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "P_S4",
+      "x": 67.9,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN_S4D",
+      "x": 71,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0740",
+      "x": 74.04,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0771",
+      "x": 77.08,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0801",
+      "x": 80.12,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0832",
+      "x": 83.16,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0862",
+      "x": 86.2,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0892",
+      "x": 89.24,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0923",
+      "x": 92.28,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0953",
+      "x": 95.32,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN0984",
+      "x": 98.36,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PN_EAST",
+      "x": 101.4,
+      "y": 39.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "동쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "PS_W",
+      "x": 5,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "서쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "PS_WH",
+      "x": 8,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_S1",
+      "x": 11.1,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "S1S 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "PS0142",
+      "x": 14.25,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0174",
+      "x": 17.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0206",
+      "x": 20.55,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0237",
+      "x": 23.7,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0268",
+      "x": 26.85,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_S2",
+      "x": 30,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "S2S 진입 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "PS0330",
+      "x": 33,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_KT",
+      "x": 36,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "INT-01 키팅 출구 교차로",
+      "station_id": null
+    },
+    {
+      "node_id": "PS0390",
+      "x": 39,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_KTD",
+      "x": 42,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0453",
+      "x": 45.33,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0487",
+      "x": 48.67,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_S3D",
+      "x": 52,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0552",
+      "x": 55.17,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0583",
+      "x": 58.33,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0615",
+      "x": 61.5,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0647",
+      "x": 64.67,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0678",
+      "x": 67.83,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_S4D",
+      "x": 71,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0742",
+      "x": 74.2,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0774",
+      "x": 77.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0806",
+      "x": 80.6,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS0838",
+      "x": 83.8,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_CH1",
+      "x": 87,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_CH2",
+      "x": 92.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_WP1",
+      "x": 95.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_WP2",
+      "x": 98.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": null,
+      "station_id": null
+    },
+    {
+      "node_id": "PS_EAST",
+      "x": 101.4,
+      "y": 42.4,
+      "kind": "aisle",
+      "network": "부품",
+      "label": "동쪽 끝 회전",
+      "station_id": null
+    },
+    {
+      "node_id": "D_S1S",
+      "x": 11.1,
+      "y": 36,
+      "kind": "dock",
+      "network": "부품",
+      "label": "S1 남쪽 키트 도킹",
+      "station_id": "ST-S1-S"
+    },
+    {
+      "node_id": "D_S2S",
+      "x": 30,
+      "y": 36,
+      "kind": "dock",
+      "network": "부품",
+      "label": "S2 남쪽 키트 도킹",
+      "station_id": "ST-S2-S"
+    },
+    {
+      "node_id": "D_S3S",
+      "x": 48.9,
+      "y": 36,
+      "kind": "dock",
+      "network": "부품",
+      "label": "S3 남쪽 키트 도킹",
+      "station_id": "ST-S3-S"
+    },
+    {
+      "node_id": "D_S4S",
+      "x": 67.9,
+      "y": 36,
+      "kind": "dock",
+      "network": "부품",
+      "label": "S4 남쪽 키트 도킹",
+      "station_id": "ST-S4-S"
+    },
+    {
+      "node_id": "D_WH",
+      "x": 8,
+      "y": 45.8,
+      "kind": "dock",
+      "network": "부품",
+      "label": "WH 부품창고 출고",
+      "station_id": "ST-WH"
+    },
+    {
+      "node_id": "D_KT",
+      "x": 36,
+      "y": 45.8,
+      "kind": "dock",
+      "network": "부품",
+      "label": "KT 키트 적재",
+      "station_id": "ST-KT"
+    },
+    {
+      "node_id": "D_CHA1",
+      "x": 87,
+      "y": 45.8,
+      "kind": "charge",
+      "network": "부품",
+      "label": "충전소 A 1번",
+      "station_id": "ST-CHA-1"
+    },
+    {
+      "node_id": "D_CHA2",
+      "x": 92.4,
+      "y": 45.8,
+      "kind": "charge",
+      "network": "부품",
+      "label": "충전소 A 2번",
+      "station_id": "ST-CHA-2"
+    },
+    {
+      "node_id": "D_WP1",
+      "x": 95.4,
+      "y": 45.8,
+      "kind": "park",
+      "network": "부품",
+      "label": "부품 AGV 대기 1번",
+      "station_id": "ST-WAIT-P1"
+    },
+    {
+      "node_id": "D_WP2",
+      "x": 98.4,
+      "y": 45.8,
+      "kind": "park",
+      "network": "부품",
+      "label": "부품 AGV 대기 2번",
+      "station_id": "ST-WAIT-P2"
+    }
+  ]
+}

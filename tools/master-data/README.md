@@ -58,3 +58,22 @@ python -m unittest discover -s tools/master-data -v
 - 스테이션 → 구역·노드·설비, 간선 → 노드(같은 통로망), 구간 거리표의 경로 → 실제 간선, AGV → 대기 스테이션·충전 구역, 키트·재고·투입 계획 → 사양·키트를 가리킨다.
 - 사양 비율의 합이 1이다. 재고는 재주문점 ≤ 초기 ≤ 최대다.
 - 시트에서 아직 정리하지 않은 칸(범위 표기 `Q1~Q3`, 설명 문장 등)은 시험 파일의 `KNOWN_GAPS`에 적어 두었다. 시트를 고치면 목록에서도 지운다. 목록에 없는 빈틈이 새로 생기면 시험이 실패한다.
+
+## 단방향 순환로 지도 (T3-109)
+
+`gen_loop_layout.py`는 지금 기준정보를 읽어, 차체·부품 통로망만 단방향 순환로로 바꾼 한 벌을 `docs/design/master-data-loop/`에 쓴다.
+옛 폴더는 바꾸지 않는다. 배치와 교통 규칙은 [ADR-0023](../../docs/adr/0023-one-way-loop-traffic.md)에 있다.
+
+```bash
+python tools/master-data/gen_loop_layout.py               # 새 지도 쓰기
+python tools/master-data/gen_loop_layout.py --check       # 저장된 파일이 생성 결과와 같은지
+python tools/master-data/gen_loop_layout.py --keep-parts  # 부품 통로망만 옛 배치로
+```
+
+`test_gen_loop_layout.py`가 보는 것
+
+- 생성 결과와 저장 파일이 같다. 기존 형식·참조 시험을 새 폴더에도 그대로 적용한다.
+- 차선 간선은 모두 단방향이고, 양방향은 막다른 도크·충전·대기 곁가지뿐이다.
+- 같은 통로망의 모든 스테이션끼리 갈 수 있다. 구간 거리표 경로는 간선 방향과 길이를 따르고, 다른 정차 지점을 지나지 않는다.
+- 교착 불가능 조건: 실제 경로 위 가장 작은 원의 정지 가능 노드 수 > 그 통로망 AGV 대수(agvs.json).
+- 같은 차선 위 정지 칸 간격 ≥ AGV 길이. 키팅대 입구는 교차로 INT-01이다.

@@ -1,0 +1,122 @@
+{
+  "sheet": "라우팅",
+  "columns": [
+    "seq",
+    "zone_id",
+    "task_name",
+    "has_start_time",
+    "has_result",
+    "applies_to",
+    "note"
+  ],
+  "rows": [
+    {
+      "seq": 1,
+      "zone_id": "IN",
+      "task_name": "바디번호 등록",
+      "has_start_time": "아니오",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 2,
+      "zone_id": "M1",
+      "task_name": "도어 탈거",
+      "has_start_time": "예",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 3,
+      "zone_id": "M2",
+      "task_name": "와이어링",
+      "has_start_time": "예",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 4,
+      "zone_id": "M3",
+      "task_name": "크래시패드·헤드라이닝",
+      "has_start_time": "예",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 5,
+      "zone_id": "M4",
+      "task_name": "섀시 모듈·배터리 체결",
+      "has_start_time": "예",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 6,
+      "zone_id": "M5",
+      "task_name": "도어 재장착·후드·엠블럼",
+      "has_start_time": "예",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 7,
+      "zone_id": "BF",
+      "task_name": "차체 AGV 대기",
+      "has_start_time": "아니오",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": "기다린 시간 = ended_at − arrived_at"
+    },
+    {
+      "seq": 8,
+      "zone_id": "사양 시트의 셀 (S1~S4)",
+      "task_name": "사양별 장착 → 체결·시험",
+      "has_start_time": "예",
+      "has_result": "예 (OK/NG)",
+      "applies_to": "CHASSIS 제외",
+      "note": "S4로 배차되면 zone_id를 S4로 바꿈"
+    },
+    {
+      "seq": 9,
+      "zone_id": "Q1",
+      "task_name": "갭·단차 측정",
+      "has_start_time": "예",
+      "has_result": "예 (OK/NG)",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 10,
+      "zone_id": "Q2",
+      "task_name": "외관 비전 (부품 24종 사양 확인)",
+      "has_start_time": "예",
+      "has_result": "예 (OK/NG)",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 11,
+      "zone_id": "Q3",
+      "task_name": "최종 육안 검사",
+      "has_start_time": "예",
+      "has_result": "예 (OK/NG)",
+      "applies_to": "전체",
+      "note": null
+    },
+    {
+      "seq": 12,
+      "zone_id": "OUT",
+      "task_name": "출고",
+      "has_start_time": "아니오",
+      "has_result": "아니오",
+      "applies_to": "전체",
+      "note": "status = DONE"
+    }
+  ]
+}
