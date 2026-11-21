@@ -6,6 +6,14 @@ const MAIN_LINE = ['IN', 'M1', 'M2', 'M3', 'M4', 'M5']
  * 바디번호 찾기: 전체 번호(대소문자 무시)가 먼저, 아니면 끝이 같은 번호(예: '0003', '261116-0003').
  * 돌려주는 값: { bodyNo } 하나로 정해짐 | { candidates: [...] } 여러 개 | { bodyNo: null } 없음
  */
+/**
+ * 차체 번호 전체(예 PV5-261118-0003)인가. 바코드 스캐너가 "번호 + Enter"로 넣는 값을 알아보는 데 쓴다 (T3-102).
+ * 뒷자리만(0003) 넣은 검색은 해당하지 않는다.
+ */
+export function isFullBodyNo(text) {
+  return /^[A-Za-z0-9]+-\d{6}-\d{4,}$/.test(String(text ?? '').trim())
+}
+
 export function findVehicle(vehicles, text) {
   const q = String(text ?? '')
     .trim()

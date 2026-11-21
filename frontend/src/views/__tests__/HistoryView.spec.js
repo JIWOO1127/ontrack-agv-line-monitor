@@ -343,6 +343,53 @@ describe('HistoryView 후속 (T3-49)', () => {
     expect(cardText).toContain('차체 번호,PV5-261116-0001')
     expect(cardText).toMatch(/M1,.*,124,/)
   })
+
+  it('태그 출력(T3-102): 상세에서 열고 바코드·운반 줄을 보이고, 닫으면 사라진다', async () => {
+    const steps = [
+      {
+        seq: 1,
+        stepId: 'IN',
+        label: 'IN',
+        hasResult: false,
+        attempts: [{ round: 1, arrivedAt: T, startedAt: null, endedAt: T + 5000 }],
+      },
+    ]
+    plantApi.fetchVehicles.mockResolvedValue([vehicle({ steps })])
+    plantApi.fetchVehicle.mockImplementation(async (no) => vehicle({ bodyNo: no, steps }))
+    const { w } = await mountAt('/history?tab=vehicles')
+    expect(w.find('[data-test="tag-open"]').exists()).toBe(false) // 차량을 고르기 전
+
+    await w.findAll('[data-test="vehicle-row"]')[0].trigger('click')
+    await flushPromises()
+    await w.get('[data-test="tag-open"]').trigger('click')
+    await flushPromises()
+    const sheet = document.querySelector('[data-test="tag-sheet"]')
+    expect(sheet).not.toBeNull()
+    expect(sheet.querySelector('[data-test="tag-body"]').textContent).toBe('PV5-261116-0001')
+    expect(sheet.querySelector('[data-test="tag-barcode"] svg')).not.toBeNull()
+    expect(sheet.querySelector('[data-test="tag-verdict"]').textContent.trim()).toBe('진행 중')
+    expect(sheet.querySelector('[data-test="tag-finished"]').textContent).toBe('—')
+
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    document.querySelector('[data-test="tag-print"]').click()
+    expect(print).toHaveBeenCalledTimes(1)
+
+    document.querySelector('[data-test="tag-close"]').click()
+    await flushPromises()
+    expect(document.querySelector('[data-test="tag-sheet"]')).toBeNull()
+    w.unmount()
+  })
+
+  it('태그 출력: 운송 작업을 못 읽어도 공정 이력만으로 열린다', async () => {
+    plantApi.fetchVehicles.mockResolvedValue([vehicle({})])
+    plantApi.fetchVehicle.mockImplementation(async (no) => vehicle({ bodyNo: no }))
+    plantApi.fetchTasks.mockRejectedValueOnce(new Error('서버 오류'))
+    const { w } = await mountAt('/history?tab=vehicles&body=PV5-261116-0001')
+    await w.get('[data-test="tag-open"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-test="tag-sheet"]')).not.toBeNull()
+    w.unmount()
+  })
 })
 
 describe('HistoryView 운송 작업 탭 (T3-51)', () => {

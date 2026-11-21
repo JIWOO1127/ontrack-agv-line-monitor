@@ -11,6 +11,7 @@ import * as auth from '@/api/auth'
 vi.mock('@/views/ControlView.vue', () => ({ default: { template: '<div>control</div>' } }))
 vi.mock('@/views/PlansView.vue', () => ({ default: { template: '<div>plans</div>' } }))
 vi.mock('@/views/AdminView.vue', () => ({ default: { template: '<div>admin</div>' } }))
+vi.mock('@/views/HistoryView.vue', () => ({ default: { template: '<div>history</div>' } }))
 
 async function setup(path = '/') {
   const pinia = createPinia()
@@ -186,6 +187,41 @@ describe('AppHeader', () => {
     expect(router.currentRoute.value.name).toBe('control')
     expect(plant.selected).toEqual({ kind: 'vehicle', id: 'PV5-261116-0013' })
     expect(wrapper.find('[data-test="search-msg"]').exists()).toBe(false)
+  })
+
+  it('바코드 스캔(번호 전체 + Enter): 이력 화면 ?body= 로 바로 이동 (T3-102)', async () => {
+    const { wrapper, router } = await setup('/plans')
+    const plant = usePlantStore()
+    plant.vehicles = { 'PV5-261116-0003': { bodyNo: 'PV5-261116-0003' } }
+    const input = wrapper.get('[data-test="search"]')
+    await input.setValue('PV5-261116-0003')
+    await wrapper.get('form.search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('history')
+    expect(router.currentRoute.value.query).toEqual({ tab: 'vehicles', body: 'PV5-261116-0003' })
+    expect(plant.selected).toBeNull() // 관제 카드는 열지 않는다
+    expect(input.element.value).toBe('') // 다음 스캔을 위해 비운다
+  })
+
+  it('바코드 스캔: 관제 목록에 없는 번호도 이력으로 보낸다(이력 화면이 없음을 안내), 대소문자는 맞춘다', async () => {
+    const { wrapper, router } = await setup('/plans')
+    const plant = usePlantStore()
+    expect(Object.keys(plant.vehicles || {})).toHaveLength(0)
+    await wrapper.get('[data-test="search"]').setValue('pv5-261001-0999')
+    await wrapper.get('form.search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('history')
+    expect(router.currentRoute.value.query.body).toBe('PV5-261001-0999')
+  })
+
+  it('뒷자리만 넣은 검색은 그대로 관제 카드 (스캔과 구분)', async () => {
+    const { wrapper, router } = await setup('/plans')
+    const plant = usePlantStore()
+    plant.vehicles = { 'PV5-261116-0003': { bodyNo: 'PV5-261116-0003' } }
+    await wrapper.get('[data-test="search"]').setValue('0003')
+    await wrapper.get('form.search').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('control')
   })
 
   it('차량 목록이 비었으면 관제 화면이 목록을 받은 뒤 찾는다', async () => {

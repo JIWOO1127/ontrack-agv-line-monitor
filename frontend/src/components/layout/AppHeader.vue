@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiMode } from '@/api/mode'
 import { ROLE_LABEL, useSessionStore } from '@/stores/session'
 import { usePlantStore } from '@/stores/plant'
-import { findVehicle, lineSummary, uphSummary } from '@/domain/headerSummary'
+import { findVehicle, isFullBodyNo, lineSummary, uphSummary } from '@/domain/headerSummary'
 import { hms } from '@/components/control/format'
 import { agvFeed, ageText, equipFeed } from '@/domain/feedStatus'
 import { useControlLocale } from '@/domain/controlLocale'
@@ -162,9 +162,18 @@ function resolve(text) {
     searchResult.value = { query: text }
   }
 }
+// 바코드 스캔(T3-102): 스캐너는 키보드처럼 "차체 번호 + Enter"를 넣는다. 번호 전체면 그 차의 이력 화면을 연다.
+// 관제 목록에 없는 차(오래전에 출고)도 이력에는 있으므로 목록 확인 없이 보낸다. 없는 번호면 이력 화면이 안내한다.
+function openHistory(text) {
+  const known = findVehicle(plant.vehicles, text).bodyNo
+  searchResult.value = null
+  query.value = ''
+  router.push({ name: 'history', query: { tab: 'vehicles', body: known || text.toUpperCase() } })
+}
 function onSearch() {
   const text = query.value.trim()
   if (!text) return
+  if (isFullBodyNo(text)) return openHistory(text)
   if (!Object.keys(plant.vehicles || {}).length) {
     pending.value = text
     searchResult.value = null

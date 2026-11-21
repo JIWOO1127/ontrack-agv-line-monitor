@@ -7,7 +7,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { csvName, vehicleCsv } from '@/domain/historyExport'
 import { cardFileName, vehicleCardCsv, vehicleStepsCsv } from '@/domain/vehicleExport'
 import { downloadText } from '@/components/plans/planTemplate'
-import { fetchVehicle, fetchVehicles } from '@/api/plant'
+import { vehicleTag } from '@/domain/vehicleTag'
+import VehicleTagDialog from './VehicleTagDialog.vue'
+import { fetchTasks, fetchVehicle, fetchVehicles } from '@/api/plant'
 import { fetchMasterSheets } from '@/api/masterData'
 import { buildLayout } from '@/domain/master/adapter'
 import { withRouteSteps } from '@/domain/plantItems'
@@ -129,6 +131,25 @@ const exportSteps = () =>
 const exportCard = () =>
   detail.value &&
   downloadText(cardFileName(detail.value.bodyNo), vehicleCardCsv(detail.value, layout.value))
+
+// 품질 이력 태그 (T3-102): 운반 줄은 FMS 운송 작업에서. 작업을 못 읽어도 공정 이력만으로 연다(운반 줄은 —)
+const tag = ref(null)
+const tagBusy = ref(false)
+async function openTag() {
+  if (!detail.value || tagBusy.value) return
+  tagBusy.value = true
+  try {
+    let tasks = []
+    try {
+      tasks = await fetchTasks()
+    } catch {
+      tasks = []
+    }
+    tag.value = vehicleTag(detail.value, layout.value, tasks, Date.now())
+  } finally {
+    tagBusy.value = false
+  }
+}
 
 const rows = computed(() => filterVehicles(list.value, filter.value))
 const specs = computed(() => [...new Set(list.value.map((v) => v.spec).filter(Boolean))])
@@ -359,7 +380,26 @@ const stepText = (v) =>
             )
           }}
         </button>
+        <button
+          type="button"
+          class="pv-btn small"
+          :disabled="tagBusy"
+          data-test="tag-open"
+          :title="
+            t(
+              '차체에 붙이는 한 장짜리 품질 이력 태그 (바코드 포함)',
+              'One-page quality history tag to attach to the body (with barcode)',
+              '車体に貼る1枚の品質履歴タグ（バーコード付き）',
+              '粘贴在车身上的单页质量履历标签（含条码）',
+              'Nhãn lịch sử chất lượng một trang dán lên thân xe (kèm mã vạch)',
+            )
+          "
+          @click="openTag"
+        >
+          {{ t('태그 출력', 'Print tag', 'タグ出力', '打印标签', 'In nhãn') }}
+        </button>
       </div>
+      <VehicleTagDialog v-if="tag" :tag="tag" @close="tag = null" />
       <VehicleCard v-if="card" :vehicle="card" @close="close" />
       <aside v-else class="ov-panel hs-panel">
         <header class="pv-card-head">
