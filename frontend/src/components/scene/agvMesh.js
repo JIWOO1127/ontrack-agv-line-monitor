@@ -4,7 +4,15 @@
 
 import * as THREE from 'three'
 import { COLORS, agvColor, grayOf } from './colors'
-import { startTrack, nextTrack, poseAt, hold, laneShift, stepLane } from './interpolate'
+import {
+  startTrack,
+  nextTrack,
+  poseAt,
+  hold,
+  laneShift,
+  stepLane,
+  onOneWayEdge,
+} from './interpolate'
 import { makeLabel, disposeObject, setText, setClass } from './sceneUtil'
 import { uiText } from '@/components/control/displayText'
 import { specBodyGroup } from './specBodies'
@@ -223,7 +231,7 @@ export function createAgvView(agv, onSelect) {
 }
 
 // 매 프레임 호출. ctx = { now(ms), toWorld, cargo(cargoOf 결과|null), tag({text,cls}), hovered, selected,
-//   ring({tone:'critical'|'warning', pulse}|null, AGV 이상 고리) }
+//   ring({tone:'critical'|'warning', pulse}|null, AGV 이상 고리), edgeSegs(그 통로망 간선 선분, 없으면 []) }
 export function updateAgvView(v, agv, ctx) {
   // 받은 적 없는 AGV(NONE)도 끊김처럼 회색으로 홈 스테이션에 둔다
   const lost = agv.comm === 'LOST' || agv.comm === 'NONE'
@@ -233,10 +241,12 @@ export function updateAgvView(v, agv, ctx) {
   else if (lost && !v.lost) v.track = hold(v.track, ctx.now)
   else if (!lost) v.track = nextTrack(v.track, agv, ctx.now)
   const p = poseAt(v.track, ctx.now)
-  // 차선: 달리는 중(driving, 또는 보간 중 위치가 바뀜)이면 오른쪽으로 비켜 서고, 서면 노드 위로 돌아온다
+  // 차선: 달리는 중(driving, 또는 보간 중 위치가 바뀜)이면 오른쪽으로 비켜 서고, 서면 노드 위로 돌아온다.
+  // 단방향 간선 위는 차선이 따로 있어 비키지 않는다 (T3-109)
   const sliding =
     !p.settled && Math.hypot(v.track.to.x - v.track.from.x, v.track.to.y - v.track.from.y) > 0.01
-  const target = lost ? v.lane : agv.driving || sliding ? 1 : 0
+  const oneWay = onOneWayEdge(ctx.edgeSegs, p.x, p.y)
+  const target = lost ? v.lane : !oneWay && (agv.driving || sliding) ? 1 : 0
   v.lane = stepLane(v.lane, target, v.laneAt == null ? 0 : (ctx.now - v.laneAt) / 1000)
   v.laneAt = ctx.now
   const off = laneShift(p.theta, v.lane * LANE_OFFSET[v.kind])

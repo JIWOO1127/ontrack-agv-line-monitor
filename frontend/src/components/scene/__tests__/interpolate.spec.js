@@ -11,6 +11,7 @@ import {
   laneShift,
   stepLane,
   LANE_EASE_SEC,
+  onOneWayEdge,
 } from '../interpolate'
 import {
   AGV_SIZE,
@@ -134,5 +135,38 @@ describe('차선 (화면에서만 비켜 그리기)', () => {
   it('마주 오는 두 대 사이는 LANE_GAP만큼 빈다', () => {
     for (const k of ['PART', 'BODY'])
       expect(LANE_OFFSET[k] * 2 - AGV_SIZE[k].W).toBeCloseTo(LANE_GAP)
+  })
+})
+
+describe('단방향 간선 위 차선 (T3-109)', () => {
+  // y=5는 단방향(차선이 따로 있음), y=10은 양방향
+  const segs = [
+    { ax: 0, ay: 5, bx: 20, by: 5, oneWay: true },
+    { ax: 0, ay: 10, bx: 20, by: 10, oneWay: false },
+  ]
+  it('가장 가까운 간선이 단방향이면 true', () => {
+    expect(onOneWayEdge(segs, 10, 5)).toBe(true)
+    expect(onOneWayEdge(segs, 10, 5.4)).toBe(true)
+    expect(onOneWayEdge(segs, 10, 10)).toBe(false)
+    expect(onOneWayEdge(segs, 10, 30)).toBe(false) // 간선에서 멀면 모름 → 지금처럼
+    expect(onOneWayEdge([], 10, 5)).toBe(false)
+    expect(onOneWayEdge(undefined, 10, 5)).toBe(false)
+  })
+  it('AGV 뷰: 단방향 간선 위에서는 달려도 오프셋 0, 양방향이면 지금처럼', () => {
+    const toWorld = (x, y) => ({ x, y: 0, z: y })
+    const ctx = (now) => ({ now, toWorld, cargo: null, tag: { text: '', cls: '' }, edgeSegs: segs })
+    const a = { agvId: 'AGV-B01', kind: 'BODY', comm: 'OK', x: 10, y: 5, theta: 0, updatedAt: 1 }
+    const v = createAgvView(a, () => {})
+    updateAgvView(v, { ...a, driving: true }, ctx(0))
+    updateAgvView(v, { ...a, driving: true }, ctx(LANE_EASE_SEC * 1000))
+    expect(v.y).toBeCloseTo(5)
+    expect(v.x).toBeCloseTo(10)
+    const b = { ...a, agvId: 'AGV-B02', y: 10 }
+    const w = createAgvView(b, () => {})
+    updateAgvView(w, { ...b, driving: true }, ctx(0))
+    updateAgvView(w, { ...b, driving: true }, ctx(LANE_EASE_SEC * 1000))
+    expect(w.y).toBeCloseTo(10 + LANE_OFFSET.BODY)
+    disposeAgvView(v)
+    disposeAgvView(w)
   })
 })

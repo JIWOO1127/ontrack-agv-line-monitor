@@ -128,6 +128,24 @@ function flatMesh(arr, mat) {
 
 // ---------- 바닥·통로·충전 패드 ----------
 
+// 단방향 간선마다 가운데에 진행 방향 화살표 하나 (T3-109). → [{ p: {x,y}, u: {x,y}, size }] (레이아웃 좌표)
+export function oneWayArrows(S) {
+  const out = []
+  for (const [p, q, oneWay] of S.EDGES) {
+    const P = S.nodeById[p]
+    const Q = S.nodeById[q]
+    if (!oneWay || !P || !Q) continue
+    const len = Math.hypot(Q.x - P.x, Q.y - P.y)
+    if (len < 1e-4) continue
+    out.push({
+      p: { x: (P.x + Q.x) / 2, y: (P.y + Q.y) / 2 },
+      u: { x: (Q.x - P.x) / len, y: (Q.y - P.y) / len },
+      size: Math.min(1.2, len * 0.4), // 작게: 간선이 짧아도 이웃 화살표와 붙지 않게
+    })
+  }
+  return out
+}
+
 function buildFloor(S, group, M, paint) {
   const tw = S.toWorld
   const F = S.FACTORY
@@ -139,12 +157,15 @@ function buildFloor(S, group, M, paint) {
   group.add(slab)
 
   const a = F.aisleWidth / 2
-  for (const [p, q] of S.EDGES) {
+  for (const [p, q, oneWay] of S.EDGES) {
     const P = S.nodeById[p]
     const Q = S.nodeById[q]
     if (!P || !Q) continue
-    // 통로 양쪽 가장자리 실선 (통로 노드끼리의 간선만)
-    if (P.kind === 'aisle' && Q.kind === 'aisle') {
+    // 통로 양쪽 가장자리 실선 (통로 노드끼리의 간선만).
+    // 단방향 지도의 차선 사이 연결(가로가 아닌 단방향 간선)은 생략: 선이 두 차선을 가로지르지 않게 (T3-109).
+    // 차선은 가로로 놓인다고 본다 (BODY_AISLE_Y·PART_AISLE_Y와 같은 가정)
+    const laneLink = oneWay && Math.abs(Q.y - P.y) > 1e-6
+    if (P.kind === 'aisle' && Q.kind === 'aisle' && !laneLink) {
       const len = Math.hypot(Q.x - P.x, Q.y - P.y)
       if (len > 1e-4) {
         const nx = (-(Q.y - P.y) / len) * a
@@ -172,6 +193,7 @@ function buildFloor(S, group, M, paint) {
     // 가운데 점선: 모든 간선 (통로 + 정차 지점 연결)
     dashedLine(tw, paint, P, Q, 0.1)
   }
+  for (const r of oneWayArrows(S)) arrow(tw, paint, r.p, r.u, r.size, LINE_Y)
 
   // 정차·대기 지점 표시: 작은 네모 테두리
   for (const n of S.NODES) {

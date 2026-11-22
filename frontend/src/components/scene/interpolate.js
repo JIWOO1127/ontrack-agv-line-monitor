@@ -94,3 +94,26 @@ export function stepLane(w, target, dtSec) {
   const step = Math.max(0, dtSec) / LANE_EASE_SEC
   return target > w ? Math.min(target, w + step) : Math.max(target, w - step)
 }
+
+// 단방향 간선 위인지 (T3-109). 단방향 지도는 차선이 따로 있어 비켜 그리지 않는다.
+// segs = [{ ax, ay, bx, by, oneWay }] (레이아웃 좌표). 가장 가까운 간선이 tol(m) 안에 있고 단방향이면 true.
+// 노드처럼 거리가 같으면 단방향을 앞세운다. 간선에서 멀면 false(지금처럼 비켜 그림)
+export const ONE_WAY_TOL_M = 1
+
+export function onOneWayEdge(segs, x, y, tol = ONE_WAY_TOL_M) {
+  if (!segs?.length) return false
+  let best = Infinity
+  let oneWay = false
+  for (const g of segs) {
+    const dx = g.bx - g.ax
+    const dy = g.by - g.ay
+    const len2 = dx * dx + dy * dy
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - g.ax) * dx + (y - g.ay) * dy) / len2)) : 0
+    const d = Math.hypot(x - (g.ax + dx * t), y - (g.ay + dy * t))
+    if (d < best - 1e-6 || (Math.abs(d - best) <= 1e-6 && g.oneWay)) {
+      best = d
+      oneWay = !!g.oneWay
+    }
+  }
+  return best <= tol && oneWay
+}

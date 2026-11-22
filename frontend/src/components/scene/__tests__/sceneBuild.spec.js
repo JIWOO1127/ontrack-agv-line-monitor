@@ -2,9 +2,9 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
 import { buildLayout } from '@/domain/master/adapter'
-import { loadGithubSheets } from '@/domain/master/__tests__/loadMaster'
+import { loadGithubSheets, loadLoopSheets } from '@/domain/master/__tests__/loadMaster'
 import { createSceneLayout, zoneStates, alertMarks, agvRoute } from '../sceneLayout'
-import { buildFactory } from '../buildFactory'
+import { buildFactory, oneWayArrows } from '../buildFactory'
 import { createZoneStatus } from '../zoneStatus'
 import { createBodies } from '../bodies'
 import { createOverlays } from '../overlays'
@@ -232,6 +232,34 @@ describe('3D 장면 만들기 (jsdom)', () => {
     expect(Object.keys(k.factory.userData.zoneMats)).toEqual([])
     k.zs.update(new Map(), null)
     k.bodies.update(k.S, {}, {}, k.views, null, 0.016)
+    disposeAll(k)
+  })
+})
+
+describe('단방향 통로 화살표 (T3-109)', () => {
+  const LL = buildLayout(loadLoopSheets())
+  const SL = createSceneLayout(LL)
+
+  it('단방향 간선마다 가운데에 진행 방향(from → to) 화살표 하나', () => {
+    const arrows = oneWayArrows(SL)
+    const oneWay = LL.EDGES.filter((e) => e[2])
+    expect(arrows).toHaveLength(oneWay.length)
+    const [a, b] = oneWay[0]
+    const A = LL.nodeById[a]
+    const B = LL.nodeById[b]
+    expect(arrows[0].p).toEqual({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 })
+    // 방향 = from → to
+    expect(arrows[0].u.x * (B.x - A.x) + arrows[0].u.y * (B.y - A.y)).toBeGreaterThan(0)
+    expect(arrows.every((r) => r.size > 0 && r.size <= 1.2)).toBe(true)
+  })
+
+  it('옛 지도(전부 양방향)는 화살표 없음', () => {
+    expect(oneWayArrows(createSceneLayout(L))).toEqual([])
+  })
+
+  it('새 지도로 공장을 만든다', () => {
+    const k = buildAll(LL)
+    expect(k.factory.userData.zoneHits.length).toBeGreaterThan(0)
     disposeAll(k)
   })
 })

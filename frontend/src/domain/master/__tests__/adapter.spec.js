@@ -8,7 +8,7 @@ import {
   zonesOfEquipment,
 } from '../adapter'
 import { networkComponents, shortestPath, nearestNode } from '../graph'
-import { loadGithubSheets, clone } from './loadMaster'
+import { loadGithubSheets, loadLoopSheets, clone } from './loadMaster'
 
 const gh = loadGithubSheets()
 
@@ -202,5 +202,46 @@ describe('agvBatteryLow — 배터리 주의 기준 하나로', () => {
     ).toBe(35)
     expect(agvBatteryLow({ AGV_FLEET: [], SETTINGS: { batteryLow: 25 } }, 'X')).toBe(25)
     expect(agvBatteryLow(null, 'X')).toBe(20)
+  })
+})
+
+describe('buildLayout — 단방향 순환로 지도 (T3-109)', () => {
+  const loop = loadLoopSheets()
+  const L = buildLayout(loop)
+  const rows = loop.edges.rows
+
+  it('EDGES = [from, to, 단방향 여부]. 방향을 버리지 않는다', () => {
+    expect(L.EDGES).toHaveLength(rows.length)
+    expect(L.EDGES.filter((e) => e[2] === true)).toHaveLength(
+      rows.filter((r) => r.direction === '단방향').length,
+    )
+    expect(L.EDGES).toContainEqual(['V_S1', 'VS0158', true])
+    expect(L.EDGES.every((e) => typeof e[2] === 'boolean')).toBe(true)
+  })
+
+  it('옛 지도(전부 양방향)는 모두 false', () => {
+    expect(buildLayout(gh).EDGES.every((e) => e[2] === false)).toBe(true)
+  })
+
+  it('최단 경로가 거리표(route_matrix) node_path와 같다 (방향 있는 그래프)', () => {
+    const nodeOf = Object.fromEntries(loop.stations.rows.map((s) => [s.station_id, s.node_id]))
+    for (const r of loop.route_matrix.rows) {
+      const want = r.node_path.split('→').map((p) => p.trim())
+      expect(shortestPath(L.NODES, L.EDGES, nodeOf[r.from_station], nodeOf[r.to_station])).toEqual(
+        want,
+      )
+    }
+  })
+
+  it('대기 자리·통로 덩어리·교통 구역이 깨지지 않는다', () => {
+    expect(L.FLEET_SITES.BODY.parks.length).toBeGreaterThan(0)
+    expect(L.FLEET_SITES.PART.parks.length).toBeGreaterThan(0)
+    const comps = networkComponents(L.NODES, L.EDGES)
+    expect(comps.BODY).toHaveLength(1)
+    expect(comps.PART).toHaveLength(1)
+    expect(
+      L.TRAFFIC_ZONES.every((z) => z.edges.every(([a, b]) => L.nodeById[a] && L.nodeById[b])),
+    ).toBe(true)
+    expect(L.AISLE_SEGMENTS.length).toBeGreaterThan(0)
   })
 })

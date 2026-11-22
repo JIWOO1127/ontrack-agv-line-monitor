@@ -64,12 +64,22 @@ export function createSceneLayout(layout) {
   const units = {}
   for (const z of L?.ZONES || []) units[z.id] = unitsOfZone(L, z.id)
 
+  // 통로망별 간선 선분 (AGV 차선 판정용, T3-109). 한 번만 만든다
+  const EDGE_SEGS = { BODY: [], PART: [] }
+  for (const [a, b, oneWay] of L?.EDGES || []) {
+    const A = nodeById[a]
+    const B = nodeById[b]
+    if (!A || !B || !EDGE_SEGS[A.network]) continue
+    EDGE_SEGS[A.network].push({ ax: A.x, ay: A.y, bx: B.x, by: B.y, oneWay: !!oneWay })
+  }
+
   return {
     layout: L,
     FACTORY,
     ZONES: L?.ZONES || [],
     NODES: L?.NODES || [],
     EDGES: L?.EDGES || [],
+    EDGE_SEGS,
     TRAFFIC_ZONES: L?.TRAFFIC_ZONES || [],
     CELL_KIT_DOCK: L?.CELL_KIT_DOCK || {},
     MAIN_FLOW,
@@ -380,6 +390,7 @@ export function agvRoute(S, agv, task, pos = agv) {
   const startNode =
     (agv.lastNodeId && S.nodeById[agv.lastNodeId]?.network === net && agv.lastNodeId) ||
     nearestNode(S.NODES, pos.x, pos.y, net)?.id
+  // 방향 있는 최단 경로: 단방향 간선은 화살표 방향으로만 (T3-109, graph.buildAdj)
   let path = startNode ? shortestPath(S.NODES, S.EDGES, startNode, destNodeId) : []
   // 이미 첫 노드를 지나 다음 노드 쪽에 있으면 첫 노드는 뺀다 (뒤로 가는 선 방지)
   if (path.length > 1) {

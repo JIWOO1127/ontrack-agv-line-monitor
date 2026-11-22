@@ -385,7 +385,8 @@ export function buildLayout(sheets) {
       warn('edges', `간선 ${a} - ${b}: 없는 노드라 뺌`)
       continue
     }
-    EDGES.push([a, b])
+    // 방향을 버리지 않는다: [from, to, 단방향 여부]. 양방향은 false (T3-109)
+    EDGES.push([a, b, str(e.direction) === '단방향'])
     edgeTz.push(str(e.traffic_zone))
   }
 

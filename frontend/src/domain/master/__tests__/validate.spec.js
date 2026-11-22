@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { validateMaster } from '../validate'
-import { loadGithubSheets, clone } from './loadMaster'
+import { loadGithubSheets, loadLoopSheets, clone } from './loadMaster'
 
 const gh = loadGithubSheets()
 
@@ -119,6 +119,7 @@ const BROKEN = [
     (s) => (s.route_matrix.rows[0].node_path = 'D_BF → V_S1 → D_CHB1'),
     /간선 없음|경로/,
   ],
+  ['간선 방향 값 다름', (s) => (s.edges.rows[0].direction = '왕복'), /양방향.*단방향/],
   ['상용 제품명 남음', (s) => (s.tags.rows[1].access = 'SMWP 쓰기'), /상용 제품명/],
   ['구역 크기 0', (s) => (s.zones.rows[0].w = 0), /0보다 커야/],
 ]
@@ -137,5 +138,28 @@ describe('validateMaster — 망가뜨린 세트', () => {
     s.edges.rows[0].to_node = 'N_NOPE'
     const e = validateMaster(s).errors.find((x) => /없는 노드/.test(x.message))
     expect(e).toMatchObject({ sheet: 'edges', row: 2, field: 'to_node' })
+  })
+})
+
+describe('validateMaster — 단방향 순환로 지도 (T3-109)', () => {
+  const loop = loadLoopSheets()
+
+  it('오류 0건', () => {
+    expect(validateMaster(loop).errors).toEqual([])
+  })
+
+  it('거리표 경로가 단방향 간선을 거꾸로 지나면 오류', () => {
+    const s = clone(loop)
+    // 첫 행 경로를 뒤집고 출발·도착도 바꾼다 → 시작·끝은 맞고 간선만 거꾸로
+    const r = s.route_matrix.rows[0]
+    r.node_path = r.node_path
+      .split('→')
+      .map((p) => p.trim())
+      .reverse()
+      .join(' → ')
+    ;[r.from_station, r.to_station] = [r.to_station, r.from_station]
+    const errs = validateMaster(s).errors
+    expect(errs.some((e) => e.sheet === 'route_matrix' && /거꾸로/.test(e.message))).toBe(true)
+    expect(errs.some((e) => /경로 시작|경로 끝/.test(e.message))).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildLayout } from '@/domain/master/adapter'
-import { loadGithubSheets } from '@/domain/master/__tests__/loadMaster'
+import { loadGithubSheets, loadLoopSheets } from '@/domain/master/__tests__/loadMaster'
 import {
   createSceneLayout,
   unitLocalX,
@@ -433,5 +433,33 @@ describe('경보 표시', () => {
       2: { id: '2', level: 'WARNING', state: 'OPEN', target: 'M1', kind: 'NEW_KIND' },
     })
     expect(marks[0].rows).toEqual(['통신 끊김 · M1', 'NEW_KIND · M1'])
+  })
+})
+
+describe('단방향 순환로 지도 (T3-109)', () => {
+  const LL = buildLayout(loadLoopSheets())
+  const SL = createSceneLayout(LL)
+  const nodeAt = (p) => LL.NODES.find((n) => Math.hypot(n.x - p.x, n.y - p.y) < 1e-6)
+
+  it('선택 AGV 경로가 화살표 방향대로 돌아간다 (역주행 없음)', () => {
+    // V_S2(남쪽 차선, 동쪽으로만) → S1 도킹(서쪽). 거꾸로 가면 짧지만, 동쪽 끝으로 돌아 북쪽 차선으로 와야 한다
+    const from = LL.nodeById.V_S2
+    const agv = { agvId: 'AGV-B01', x: from.x, y: from.y, lastNodeId: 'V_S2' }
+    const r = agvRoute(SL, agv, { toStation: 'ST-S1-N' })
+    expect(r.destNodeId).toBe('D_S1')
+    const ids = r.points.slice(1).map((p) => nodeAt(p)?.id)
+    expect(ids[0]).toBe('V_S2')
+    expect(ids).toContain('VN_UP')
+    expect(ids).toContain('VN_S1')
+    const fwd = new Set(
+      LL.EDGES.flatMap(([a, b, one]) => (one ? [a + '>' + b] : [a + '>' + b, b + '>' + a])),
+    )
+    for (let i = 1; i < ids.length; i++) expect(fwd.has(ids[i - 1] + '>' + ids[i])).toBe(true)
+  })
+
+  it('통로망별 간선 선분에 단방향 여부가 남는다', () => {
+    expect(SL.EDGE_SEGS.BODY.some((g) => g.oneWay)).toBe(true)
+    expect(SL.EDGE_SEGS.PART.some((g) => g.oneWay)).toBe(true)
+    expect(S.EDGE_SEGS.BODY.some((g) => g.oneWay)).toBe(false) // 옛 지도는 전부 양방향
   })
 })

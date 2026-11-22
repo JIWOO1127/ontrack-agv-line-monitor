@@ -64,6 +64,7 @@ const NEED = {
 }
 
 const str = (v) => (v == null ? '' : String(v).trim())
+const DIRECTIONS = new Set(['양방향', '단방향']) // 간선 방향 (ADR-0023)
 
 // opts.optional: 없어도 되는 시트 키 (없으면 경고). opts.strict = false면 열 순서·꼭 필요한 열 검사를 경고로 낮춘다
 // (서버 응답 {items}처럼 열 목록을 행 키에서 만든 경우. 화면 표시용 확인에 씀)
@@ -215,10 +216,17 @@ export function validateMaster(sheets, opts = {}) {
       err('edges', R(i), 'network', `${e.to_node}의 통로망(${b.network})과 다릅니다`)
     if (!(num(e.length_m) > 0))
       err('edges', R(i), 'length_m', `길이는 0보다 커야 합니다: ${e.length_m}`)
+    if (!DIRECTIONS.has(str(e.direction)))
+      err('edges', R(i), 'direction', `방향은 양방향/단방향만 됩니다: ${e.direction}`)
   })
   {
+    // 갈 수 있는 방향 'a|b'. 단방향은 from→to만 넣는다 (T3-109)
     const edgeSet = new Set(
-      rows('edges').map((e) => [str(e.from_node), str(e.to_node)].sort().join('|')),
+      rows('edges').flatMap((e) => {
+        const a = str(e.from_node)
+        const b = str(e.to_node)
+        return str(e.direction) === '단방향' ? [`${a}|${b}`] : [`${a}|${b}`, `${b}|${a}`]
+      }),
     )
     rows('route_matrix').forEach((r, i) => {
       const path = str(r.node_path)
@@ -246,8 +254,15 @@ export function validateMaster(sheets, opts = {}) {
         )
       }
       for (let j = 0; j + 1 < path.length; j++) {
-        if (!edgeSet.has([path[j], path[j + 1]].sort().join('|')))
-          err('route_matrix', R(i), 'node_path', `${path[j]} - ${path[j + 1]} 간선 없음`)
+        if (edgeSet.has(`${path[j]}|${path[j + 1]}`)) continue
+        if (edgeSet.has(`${path[j + 1]}|${path[j]}`))
+          err(
+            'route_matrix',
+            R(i),
+            'node_path',
+            `${path[j]} → ${path[j + 1]}: 단방향 간선을 거꾸로 지납니다`,
+          )
+        else err('route_matrix', R(i), 'node_path', `${path[j]} - ${path[j + 1]} 간선 없음`)
       }
     })
   }

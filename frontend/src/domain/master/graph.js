@@ -1,13 +1,14 @@
-// AGV 통로 그래프 도우미 (순수 함수). nodes = [{ id, x, y, ... }], edges = [[a, b], ...] (양방향)
+// AGV 통로 그래프 도우미 (순수 함수). nodes = [{ id, x, y, ... }], edges = [[a, b, oneWay], ...]
+// oneWay가 true면 a→b만 갈 수 있다(단방향, ADR-0023). 없거나 false면 양방향
 
 export function buildAdj(nodes, edges) {
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]))
   const adj = Object.fromEntries(nodes.map((n) => [n.id, []]))
-  for (const [a, b] of edges) {
+  for (const [a, b, oneWay] of edges) {
     if (!byId[a] || !byId[b]) continue
     const w = Math.hypot(byId[a].x - byId[b].x, byId[a].y - byId[b].y)
     adj[a].push({ to: b, w })
-    adj[b].push({ to: a, w })
+    if (!oneWay) adj[b].push({ to: a, w })
   }
   return { byId, adj }
 }
@@ -64,9 +65,13 @@ export function nearestNode(nodes, x, y, network = null) {
   return best
 }
 
-// 통로망별 연결 덩어리 (덩어리 수가 1이면 모두 이어짐)
+// 통로망별 연결 덩어리 (덩어리 수가 1이면 모두 이어짐). 끊김 검사라 방향은 보지 않는다
 export function networkComponents(nodes, edges) {
-  const { adj } = buildAdj(nodes, edges)
+  // 세 번째 값(단방향)을 빼고 양방향으로 본다
+  const { adj } = buildAdj(
+    nodes,
+    edges.map(([a, b]) => [a, b]),
+  )
   const out = {}
   for (const net of new Set(nodes.map((n) => n.network))) {
     const ids = nodes.filter((n) => n.network === net).map((n) => n.id)

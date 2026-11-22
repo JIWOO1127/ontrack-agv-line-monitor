@@ -407,6 +407,7 @@ function syncAgvs(now) {
       hovered: hoveredId === agv.agvId,
       selected: sel?.kind === 'agv' && sel.id === agv.agvId,
       ring: issueRing(issues[agv.agvId]),
+      edgeSegs: S.EDGE_SEGS[v.kind], // 단방향 간선 위면 차선 오프셋 0 (T3-109)
     })
     seen.add(agv.agvId)
   }
