@@ -21,6 +21,12 @@ import com.sfaas3.team3.fms.kit.domain.KitInventory;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.AgvType;
 import com.sfaas3.team3.fms.masterdata.domain.MasterData.KitPolicy;
 import com.sfaas3.team3.fms.park.domain.ParkPolicy;
+import com.sfaas3.team3.fms.park.domain.PreStagePolicy;
+import com.sfaas3.team3.fms.park.domain.PreStagePolicy.Candidate;
+import com.sfaas3.team3.fms.park.domain.PreStagePolicy.Released;
+import com.sfaas3.team3.fms.park.domain.PreStagePolicy.Send;
+import com.sfaas3.team3.fms.park.domain.PreStageRoutes;
+import com.sfaas3.team3.fms.route.domain.Route;
 import com.sfaas3.team3.fms.common.JsonSupport;
 import com.sfaas3.team3.fms.reassign.domain.CellFaultPolicy;
 import com.sfaas3.team3.fms.reassign.domain.ManualReassignRequest;
@@ -165,6 +171,15 @@ public final class FmsMqttHandler {
     private ParkPolicy park;
     /** 새 task 에 쓰려고 복귀 order 를 취소하는 중인 AGV → cancelOrder 의 actionId. */
     private final Map<String, String> parkCancels = new HashMap<>();
+
+    // ---- 2구간 선행 대기(T3-ZZZ): 켜지 않으면 null 이고 기존과 똑같이 동작한다 ----
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(FmsMqttHandler.class);
+    /** PARK-STAGE order ID 접두어. OnTrack(T3-98)이 "PARK-" 접두어로 복귀 중(취소해서 쓸 수 있는) AGV 로 센다. */
+    public static final String PRESTAGE_ORDER_PREFIX = "PARK-STAGE-";
+    private PreStagePolicy preStage;
+    private PreStageRoutes preStageRoutes;
+    /** 셀 → 마지막으로 푼 선행 대기("AGV 이유"). leg 2 가 다른 AGV 에 붙을 때 이유를 로그로 남기는 데만 쓴다. */
+    private final Map<String, String> preStageReleaseOfCell = new java.util.concurrent.ConcurrentHashMap<>();
     private int duplicates = 0;
     private int malformed = 0;
     private int ignored = 0;
@@ -251,6 +266,24 @@ public final class FmsMqttHandler {
 
     public synchronized boolean parkEnabled() {
         return park != null;
+    }
+
+    /**
+     * 2구간 선행 대기를 켠다(T3-ZZZ). 셀 START 로 예상 끝을 알고, 끝나기 직전에 쉬는 차체 AGV 를 그 셀 도킹으로 PARK-STAGE order
+     * 로 보낸다. 도킹으로 가는 동안 END+OK 가 오면 그 셀의 leg 2 를 그 AGV 몫으로 잡아 둔다(Dispatcher.reservedFor).
+     * 정책이 꺼짐이면 아무것도 붙이지 않는다(기존 동작 그대로).
+     */
+    public synchronized void enablePreStage(PreStagePolicy policy, PreStageRoutes routes) {
+        if (policy == null || !policy.enabled() || routes == null) {
+            return;
+        }
+        this.preStage = policy;
+        this.preStageRoutes = routes;
+        dispatcher.reservedFor(this::heldAgvForLeg2);
+    }
+
+    public synchronized boolean preStageEnabled() {
+        return preStage != null;
     }
 
     /**
@@ -500,6 +533,7 @@ public final class FmsMqttHandler {
     /** `vehicle/event` 의 STEP 의미. 출발 조건이 충족되면 곧바로 배차한다. */
     public synchronized void onStep(String vehicleNo, String stepId, String phase, String result) {
         board.onStep(vehicleNo, stepId, phase, result);
+        notifyPreStage(vehicleNo, stepId, phase, result); // T3-ZZZ: 셀 START·END 를 선행 대기 정책에 알린다(꺼짐이면 아무것도 안 함)
         afterChange();
     }
 
@@ -1097,6 +1131,7 @@ public final class FmsMqttHandler {
 
     private void afterChange() {
         issueChargeOrders();
+        reconcilePreStage(); // T3-ZZZ 배차 전에: 잡아 둔 leg 2 가 아직 유효한 선행 대기 AGV 만 기다리게
         Round round = dispatcher.dispatch(board, fleet, this::effectiveCell);
         for (Assignment a : round.assignments()) {
             if (a.reason() == Dispatcher.AssignmentReason.REASSIGN_AGV_LOST && a.task().prevAgvId() != null) {
@@ -1111,6 +1146,7 @@ public final class FmsMqttHandler {
                 stallHolds.put(prev, fleet.lastReport(prev).map(AgvReport::lastNodeId).orElse(null));
             }
             fleet.restartStallTimer(a.agvId()); // 진행 없음은 order 를 보낸 때부터 잰다
+            preStageAfterAssignment(a);         // T3-ZZZ: 선행 대기 AGV 가 일을 받았으면 끝낸다(배정은 기존 Dispatcher 그대로)
             publishOrder(a);
             RemainingTime rt = messages.remaining(a);
             remainingByTask.put(a.task().taskId(), rt);
@@ -1120,6 +1156,7 @@ public final class FmsMqttHandler {
         syncTrafficWaits();
         evictIdleBlockers();   // 점유 켬: 남의 길을 막는 쉬는 AGV 는 대기 시간 없이 바로 대기 자리로
         preemptParking(round); // 쉬는 AGV 가 없어 기다리는 task 가 있으면 복귀 중 AGV 를 멈춘다
+        issuePreStageOrders(); // T3-ZZZ 복귀보다 먼저: 선행 대기로 고른 AGV 가 같은 순간 대기 자리로 가지 않게
         issueParkOrders();     // 충전·배차 다음: 같은 순간에 일이나 충전이 있으면 복귀하지 않는다
         publishChanges();
     }
@@ -1148,6 +1185,21 @@ public final class FmsMqttHandler {
      * 이미 복귀 중 아님 / 집이 아님.
      */
     private boolean parkEligible(FleetRegistry.AgvSnapshot s) {
+        if (!freeForIdleMove(s)) {
+            return false;
+        }
+        if (preStage != null && preStage.isStaged(s.agvId())) {
+            return false; // T3-ZZZ: 선행 대기 중에는 대기 자리로 돌아가지 않는다(풀리면 다시 이 규칙을 따른다)
+        }
+        Optional<String> home = park.homeOf(s.agvId());
+        return home.isPresent() && !home.get().equals(s.lastNodeId());
+    }
+
+    /**
+     * 일 없는 이동(대기 자리 복귀 T3-92, 선행 대기 T3-ZZZ)을 시켜도 되는가. parkEligible 에서 뽑았고 검사는 그대로다.
+     * 통신 정상·오류 없음·멈춤·위치 앎 / task 없음 / 충전 관련 없음 / 재배정·즉시 명령 정리 중 아님 / PARK order 없음.
+     */
+    private boolean freeForIdleMove(FleetRegistry.AgvSnapshot s) {
         String agv = s.agvId();
         if (!s.idle() || board.activeTaskOf(agv).isPresent() || board.busyAgvs().contains(agv)) {
             return false;
@@ -1164,11 +1216,7 @@ public final class FmsMqttHandler {
                 return false; // 일시정지·재개·취소 결과를 기다리는 중
             }
         }
-        if (parkOrders.containsKey(agv)) {
-            return false;
-        }
-        Optional<String> home = park.homeOf(agv);
-        return home.isPresent() && !home.get().equals(s.lastNodeId());
+        return !parkOrders.containsKey(agv);
     }
 
     /** 조건이 대기 시간 동안 이어진 AGV 에게 자기 대기 자리로 가는 order 를 낸다. AGV ID 순(결정적). */
@@ -1225,7 +1273,7 @@ public final class FmsMqttHandler {
      * 쉬는 AGV 가 있으면 그 AGV 가 배정되므로 여기까지 오지 않는다(가정: 복귀 중 AGV 를 일부러 고르지 않음).
      */
     private void preemptParking(Round round) {
-        if (park == null || parkOrders.isEmpty()) {
+        if ((park == null && preStage == null) || parkOrders.isEmpty()) { // T3-ZZZ: 선행 대기만 켜도 동작
             return;
         }
         Map<AgvType, Integer> waiting = new java.util.EnumMap<>(AgvType.class);
@@ -1235,15 +1283,16 @@ public final class FmsMqttHandler {
             }
         }
         for (Map.Entry<AgvType, Integer> e : waiting.entrySet()) {
-            long cancelling = parkCancels.keySet().stream().filter(a -> park.typeOf(a).orElse(null) == e.getKey()).count();
+            long cancelling = parkCancels.keySet().stream().filter(a -> typeOfAgv(a).orElse(null) == e.getKey()).count();
             long need = e.getValue() - cancelling;
             for (String agv : new java.util.TreeSet<>(parkOrders.keySet())) {
                 if (need <= 0) {
                     break;
                 }
                 boolean online = fleet.snapshot(agv).map(s -> s.link() == Link.ONLINE).orElse(false);
-                if (parkCancels.containsKey(agv) || park.typeOf(agv).orElse(null) != e.getKey() || !online
-                        || actions.openCancel(agv).isPresent()) {
+                if (parkCancels.containsKey(agv) || typeOfAgv(agv).orElse(null) != e.getKey() || !online
+                        || actions.openCancel(agv).isPresent()
+                        || waitedForByReadyLeg2(agv)) { // T3-ZZZ: leg 2 가 이 AGV 를 기다리면 멈추지 않는다
                     continue;
                 }
                 Command c = actions.issue(agv, ActionType.CANCEL_ORDER, parkOrders.get(agv), clock());
@@ -1253,6 +1302,229 @@ public final class FmsMqttHandler {
                 need--;
             }
         }
+    }
+
+    /** AGV 종류. 복귀 정책이 있으면 그것, 없으면 선행 대기 정책에서 읽는다(둘 다 기준정보의 AGV 종류). */
+    private Optional<AgvType> typeOfAgv(String agv) {
+        Optional<AgvType> t = park == null ? Optional.empty() : park.typeOf(agv);
+        return t.isPresent() || preStage == null ? t : preStage.typeOf(agv);
+    }
+
+    // ------------------------------------------------------------------ 2구간 선행 대기 (T3-ZZZ)
+    // 판단은 PreStagePolicy(순수 Java)가 하고, 여기서는 상태를 모아 알려 주고 order 를 보내기만 한다.
+
+    /** 셀 START·END 를 알린다. 그 차가 배정된 셀(leg 1 목적지)의 단계만 본다. */
+    private void notifyPreStage(String vehicleNo, String stepId, String phase, String result) {
+        if (preStage == null || vehicleNo == null || stepId == null) {
+            return;
+        }
+        Optional<Task> leg1 = board.tasks().stream().filter(t -> t.type() == TaskType.BODY_TRANSFER && t.leg() == 1
+                && vehicleNo.equals(t.vehicleNo())).findFirst();
+        if (leg1.isEmpty() || !stepId.equals(leg1.get().destination())) {
+            return;
+        }
+        if ("START".equals(phase)) {
+            // 시작 시각 = FMS 가 START 를 받은 시각(이벤트 ts 는 읽지 않는다, 계획 D3)
+            if (preStage.onStart(stepId, vehicleNo, leg1.get().spec(), clock())) {
+                LOG.info("prestage start cell={} vehicle={} expectedEnd={}", stepId, vehicleNo,
+                        preStage.expectedEnd(stepId).map(Object::toString).orElse("unknown(cycle)"));
+            }
+        } else if ("END".equals(phase)) {
+            preStage.onEnd(stepId, vehicleNo, "OK".equals(result)).ifPresent(this::logReleased);
+        }
+    }
+
+    /** Dispatcher.reservedFor: END+OK 로 준비된 leg 2 는 그 셀의 선행 대기 AGV 몫이다. 없으면 null(기존 규칙). */
+    private String heldAgvForLeg2(String taskId) {
+        if (preStage == null) {
+            return null;
+        }
+        Task t = board.task(taskId).orElse(null);
+        if (t == null || t.type() != TaskType.BODY_TRANSFER || t.leg() != 2 || t.status() != TaskStatus.PLANNED
+                || t.source() == null) {
+            return null;
+        }
+        return preStage.stagedAgvOf(t.source()).orElse(null);
+    }
+
+    /** 이 AGV 가 선행 대기 중인 셀의 leg 2 가 준비돼 이 AGV 를 기다리는가(복귀 중 끊기에서 빼려고). */
+    private boolean waitedForByReadyLeg2(String agv) {
+        if (preStage == null) {
+            return false;
+        }
+        Optional<String> cell = preStage.cellOf(agv);
+        return cell.isPresent() && board.readyTasks().stream().anyMatch(t -> t.type() == TaskType.BODY_TRANSFER
+                && t.leg() == 2 && cell.get().equals(t.source()));
+    }
+
+    /**
+     * 선행 대기가 아직 유효한지 본다. 시간이 지났거나(도착 한도·작업 제한 시간), 그 AGV 가 후보에서 빠지는 상태(통신 끊김·task·
+     * 충전·재배정 정리)이거나, PARK-STAGE order 가 도킹이 아닌 곳에서 끝났으면(거절·취소) 푼다. 도킹에서 끝났으면 도착으로 표시한다.
+     */
+    private void reconcilePreStage() {
+        if (preStage == null) {
+            return;
+        }
+        preStage.expire(clock()).forEach(this::logReleased);
+        for (String agv : preStage.stagedAgvs()) {
+            String reason = stagedInvalidReason(agv);
+            if (reason != null) {
+                preStage.release(agv, reason).ifPresent(this::logReleased);
+            } else if (!parkOrders.containsKey(agv) && !preStage.hasArrived(agv)) {
+                preStage.arrived(agv); // stagedInvalidReason 이 null 이고 order 가 닫혔다 = 도킹에 있다
+                LOG.info("prestage arrived agv={} cell={}", agv, preStage.cellOf(agv).orElse(null));
+            }
+        }
+    }
+
+    /** 선행 대기를 풀어야 하는 이유. 유효하면 null. */
+    private String stagedInvalidReason(String agv) {
+        Optional<FleetRegistry.AgvSnapshot> snap = fleet.snapshot(agv);
+        if (snap.isEmpty() || snap.get().link() != Link.ONLINE) {
+            return "LINK_LOST";
+        }
+        if (board.activeTaskOf(agv).isPresent() || board.busyAgvs().contains(agv)) {
+            return "TASK_ASSIGNED";
+        }
+        if ((charge != null && charge.state(agv) != ChargeState.NONE) || chargeOrderByAgv.containsKey(agv)) {
+            return "CHARGE";
+        }
+        if (fleet.isQuarantined(agv) || staleAgvs.containsKey(agv) || stallHolds.containsKey(agv)
+                || manualPending.values().stream().anyMatch(m -> agv.equals(m.newAgv()))) {
+            return "REASSIGN";
+        }
+        String open = parkOrders.get(agv);
+        if (open != null && !open.equals(preStage.orderOf(agv).orElse(null))) {
+            return "OTHER_PARK_ORDER"; // 치우기(#139) 등 다른 PARK order 가 나갔다
+        }
+        if (open == null && !atStagedDock(agv, snap.get())) {
+            return "ORDER_ENDED_OFF_DOCK"; // 거절·취소·도킹 밖에서 끝남
+        }
+        return null;
+    }
+
+    private boolean atStagedDock(String agv, FleetRegistry.AgvSnapshot snap) {
+        Optional<String> dock = preStage.cellOf(agv).flatMap(preStageRoutes::dockOf);
+        return dock.isPresent() && dock.get().equals(snap.lastNodeId());
+    }
+
+    /** 배정 뒤: 선행 대기 AGV 가 일을 받았으면 끝낸다. leg 2 가 다른 AGV 에 붙으면 이유를 로그로 남긴다(배정은 바꾸지 않음). */
+    private void preStageAfterAssignment(Assignment a) {
+        if (preStage == null) {
+            return;
+        }
+        Task t = a.task();
+        boolean leg2 = t.type() == TaskType.BODY_TRANSFER && t.leg() == 2 && t.source() != null;
+        Optional<String> stagedCell = preStage.cellOf(a.agvId());
+        if (stagedCell.isPresent()) {
+            boolean own = leg2 && stagedCell.get().equals(t.source());
+            preStage.release(a.agvId(), own ? "LEG2_ASSIGNED" : "OTHER_TASK").ifPresent(r -> {
+                if (own) {
+                    LOG.info("prestage leg2 task={} cell={} -> staged agv={} pickupM={}", t.taskId(), r.cellId(),
+                            a.agvId(), a.pickupDistanceM());
+                } else {
+                    logReleased(r);
+                }
+            });
+            if (own) {
+                preStageReleaseOfCell.remove(t.source());
+                return;
+            }
+        }
+        if (!leg2) {
+            return;
+        }
+        Optional<String> staged = preStage.stagedAgvOf(t.source());
+        if (staged.isPresent()) { // 잡아 둔 AGV 를 Dispatcher 가 쓸 수 없다고 봤다(통신 끊김·격리)
+            LOG.info("prestage leg2 task={} cell={} -> agv={} instead of staged agv={} (reserved agv not usable)",
+                    t.taskId(), t.source(), a.agvId(), staged.get());
+            preStage.release(staged.get(), "LEG2_TO_OTHER").ifPresent(this::logReleased);
+        } else {
+            String released = preStageReleaseOfCell.remove(t.source());
+            if (released != null) {
+                LOG.info("prestage leg2 task={} cell={} -> agv={} (staged released earlier: {})", t.taskId(),
+                        t.source(), a.agvId(), released);
+            }
+        }
+    }
+
+    private void logReleased(Released r) {
+        LOG.info("prestage release agv={} cell={} reason={}", r.agvId(), r.cellId(), r.reason());
+        preStageReleaseOfCell.put(r.cellId(), r.agvId() + " " + r.reason());
+    }
+
+    /** 정책이 고른 AGV 에게 그 셀 도킹으로 가는 PARK-STAGE order 를 낸다. 보내는 곳은 기존 PARK order 와 같다(점유 허가 포함). */
+    private void issuePreStageOrders() {
+        if (preStage == null) {
+            return;
+        }
+        Map<String, List<String>> paths = new HashMap<>(); // "셀|AGV" → 도킹까지 경로(이번 판단에서만 쓴다)
+        List<Send> sends = preStage.decide(clock(), this::leg2ReadyOf, this::dockOccupied,
+                cell -> preStageCandidates(cell, paths));
+        for (Send s : sends) {
+            List<String> path = paths.get(s.cellId() + "|" + s.agvId());
+            if (path == null || path.size() < 2) {
+                continue;
+            }
+            String orderId = PRESTAGE_ORDER_PREFIX + s.cellId() + "-" + s.agvId() + "-" + clock().toEpochMilli() + "-"
+                    + (++parkSeq);
+            if (sendParkOrder(s.agvId(), orderId, path)) {
+                preStage.sent(s.cellId(), s.agvId(), orderId, s.travel(), clock());
+                preStageReleaseOfCell.remove(s.cellId());
+                LOG.info("prestage send agv={} cell={} order={} travelS={} expectedEnd={}", s.agvId(), s.cellId(),
+                        orderId, s.travel().toSeconds(), preStage.expectedEnd(s.cellId()).orElse(null));
+            }
+        }
+    }
+
+    /** 그 셀 도킹으로 보낼 수 있는 차체 AGV 와 거리. 복귀와 같은 조건(freeForIdleMove) + 이미 선행 대기가 아님. */
+    private List<Candidate> preStageCandidates(String cell, Map<String, List<String>> paths) {
+        Optional<String> dock = preStageRoutes.dockOf(cell);
+        if (dock.isEmpty()) {
+            return List.of();
+        }
+        List<Candidate> out = new java.util.ArrayList<>();
+        for (FleetRegistry.AgvSnapshot s : fleet.snapshots()) {
+            String agv = s.agvId();
+            if (preStage.typeOf(agv).orElse(null) != AgvType.BODY || preStage.isStaged(agv) || !freeForIdleMove(s)) {
+                continue;
+            }
+            Optional<Route> r = preStageRoutes.find(agv, s.lastNodeId(), dock.get());
+            if (r.isEmpty() || r.get().nodePath().size() < 2) {
+                continue;
+            }
+            paths.put(cell + "|" + agv, r.get().nodePath());
+            out.add(new Candidate(agv, r.get().lengthM()));
+        }
+        return out;
+    }
+
+    /** 그 차의 leg 2 가 이미 ready 이거나 그 뒤 단계인가. */
+    private boolean leg2ReadyOf(String vehicleNo) {
+        return board.tasks().stream().anyMatch(t -> t.type() == TaskType.BODY_TRANSFER && t.leg() == 2
+                && vehicleNo.equals(t.vehicleNo()) && (t.ready() || t.status() != TaskStatus.PLANNED));
+    }
+
+    /** 도킹이 찼다: 어떤 AGV 가 그 도킹 노드에 있거나, AGV 를 잡은 task 의 출발지·도착지가 그 도킹이다. 모르면 찬 것으로 본다. */
+    private boolean dockOccupied(String cell) {
+        Optional<String> dock = preStageRoutes.dockOf(cell);
+        if (dock.isEmpty()) {
+            return true;
+        }
+        String d = dock.get();
+        for (FleetRegistry.AgvSnapshot s : fleet.snapshots()) {
+            if (d.equals(s.lastNodeId())) {
+                return true;
+            }
+        }
+        for (String agv : board.busyAgvs()) {
+            Optional<Task> t = board.activeTaskOf(agv);
+            if (t.isPresent() && (d.equals(board.pickupNodeOf(t.get()).orElse(null))
+                    || d.equals(board.dropoffNodeOf(t.get()).orElse(null)))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Dispatcher 와 같은 규칙: 키트 공급은 부품 AGV, 나머지는 차체 AGV. */

@@ -155,6 +155,29 @@ public final class MasterDataLoader {
                 List.copyOf(kits), charge, Map.copyOf(chargeZones), Map.copyOf(homes));
     }
 
+    /**
+     * T3-ZZZ: 셀 → 사이클(구역 시트 zones.json 의 cycle_sec). zone_type 이 "셀"이고 값이 양수인 숫자만 넣는다.
+     * S4 처럼 문자열("사양별 셀과 같음")이면 넣지 않는다(선행 대기 정책이 사양의 기본 셀 사이클을 쓴다).
+     * 파일이 없거나 읽을 수 없으면 빈 맵: 선행 대기만 못 할 뿐 FMS 시작은 막지 않는다(선행 대기는 선택 기능).
+     */
+    public static Map<String, Duration> cellCycles(Path dir) {
+        JsonNode zones;
+        try {
+            zones = rows(dir, "zones");
+        } catch (RuntimeException e) { // 없음·빈 시트·JSON 형식 오류
+            return Map.of();
+        }
+        Map<String, Duration> out = new LinkedHashMap<>();
+        for (JsonNode z : zones) {
+            JsonNode cycle = z.get("cycle_sec");
+            if ("셀".equals(JsonSupport.textOrNull(z, "zone_type")) && cycle != null && cycle.isNumber()
+                    && cycle.asDouble() > 0) {
+                out.put(JsonSupport.text(z, "zone_id"), Duration.ofSeconds(Math.round(cycle.asDouble())));
+            }
+        }
+        return Map.copyOf(out);
+    }
+
     /** "없음" 은 셀이 없다는 뜻(CHASSIS). */
     private static String cell(JsonNode row, String field) {
         String v = JsonSupport.textOrNull(row, field);

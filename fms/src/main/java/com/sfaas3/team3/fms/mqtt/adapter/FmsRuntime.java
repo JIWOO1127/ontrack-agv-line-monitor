@@ -15,6 +15,9 @@ import com.sfaas3.team3.fms.mqtt.FmsMessages;
 import com.sfaas3.team3.fms.mqtt.FmsMqttHandler;
 import com.sfaas3.team3.fms.mqtt.VdaOrderBuilder;
 import com.sfaas3.team3.fms.park.domain.ParkPolicy;
+import com.sfaas3.team3.fms.park.domain.PreStagePolicy;
+import com.sfaas3.team3.fms.park.domain.PreStageRoutes;
+import com.sfaas3.team3.fms.route.domain.Route;
 import com.sfaas3.team3.fms.route.domain.RouteException;
 import com.sfaas3.team3.fms.route.domain.RouteFinder;
 import com.sfaas3.team3.fms.task.domain.TaskBoard;
@@ -62,6 +65,19 @@ public final class FmsRuntime {
         }
     }
 
+    /**
+     * 2구간 선행 대기(T3-ZZZ) 설정. 기본은 꺼짐. 기준정보는 바꾸지 않고 환경 변수로만 켠다(계획 D1).
+     *
+     * @param margin  예상 끝보다 이만큼 먼저 도킹에 닿게 보낸다(기본 20초: 도킹 접근·교차로 저속을 계산하지 않아 크게)
+     * @param timeout 예상 끝(또는 예상 도착) + 이 시간이 지나면 선행 대기를 푼다(기본 60초)
+     */
+    public record PreStageConfig(boolean enabled, Duration margin, Duration timeout) {
+        public static PreStageConfig off() {
+            return new PreStageConfig(false, PreStagePolicy.Settings.DEFAULT_MARGIN,
+                    PreStagePolicy.Settings.DEFAULT_TIMEOUT);
+        }
+    }
+
     private final Config cfg;
     private final MasterData masterData;
     private final PahoMessageBus bus;
@@ -90,9 +106,15 @@ public final class FmsRuntime {
         this(cfg, clock, TrafficConfig.off(), journal, retention);
     }
 
-    /** 전체 조립: 점유(T3-42) 설정 + 배차 기록 보관(T3-73). 다른 생성자는 모두 여기로 온다. */
+    /** 점유(T3-42) 설정 + 배차 기록 보관(T3-73). 선행 대기는 꺼짐. */
     public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic, FmsJournal journal, Duration retention)
             throws org.eclipse.paho.client.mqttv3.MqttException {
+        this(cfg, clock, traffic, journal, retention, PreStageConfig.off());
+    }
+
+    /** 전체 조립: 점유(T3-42) + 배차 기록 보관(T3-73) + 선행 대기(T3-ZZZ). 다른 생성자는 모두 여기로 온다. */
+    public FmsRuntime(Config cfg, Clock clock, TrafficConfig traffic, FmsJournal journal, Duration retention,
+            PreStageConfig preStage) throws org.eclipse.paho.client.mqttv3.MqttException {
         this.cfg = cfg;
         this.journal = journal;
         this.retention = retention;
@@ -133,7 +155,47 @@ public final class FmsRuntime {
             handler.enablePark(new ParkPolicy(masterData.settings().parkReturnAfter(), masterData.homeNodeOfAgv(), types),
                     (agv, from) -> pathHome(routes, agv, from));
         }
+        if (preStage.enabled()) { // T3-ZZZ: FMS_PRESTAGE_ENABLED=true 일 때만(기본 꺼짐)
+            enablePreStage(routes, preStage);
+        }
         this.resync = new ResyncResponder(bus, journal); // 다시 보낼 때는 원래 bus(또 남기지 않게)
+    }
+
+    /** 선행 대기 정책을 기준정보로 만들어 핸들러에 붙인다. 사이클은 구역 시트(zones.json)를 읽기만 한다. */
+    private void enablePreStage(RouteFinder routes, PreStageConfig cfgPreStage) {
+        java.util.Map<String, MasterData.AgvType> types = new java.util.LinkedHashMap<>();
+        masterData.agvs().forEach((id, p) -> types.put(id, p.type()));
+        java.util.Map<String, String> defaultCellOfSpec = new java.util.LinkedHashMap<>();
+        masterData.specs().forEach((spec, rule) -> {
+            if (rule.defaultCell() != null) {
+                defaultCellOfSpec.put(spec, rule.defaultCell());
+            }
+        });
+        java.util.Map<String, Duration> cycles = MasterDataLoader.cellCycles(cfg.masterDataDir());
+        PreStagePolicy policy = new PreStagePolicy(
+                new PreStagePolicy.Settings(true, cfgPreStage.margin(), cfgPreStage.timeout()),
+                masterData.settings().emptySpeedMps(), cycles, defaultCellOfSpec, types);
+        handler.enablePreStage(policy, new PreStageRoutes() {
+            @Override
+            public java.util.Optional<Route> find(String agvId, String from, String to) {
+                MasterData.AgvProfile profile = masterData.agvs().get(agvId);
+                if (profile == null || from == null || to == null) {
+                    return java.util.Optional.empty();
+                }
+                try {
+                    return java.util.Optional.of(routes.find(from, to, profile.network()));
+                } catch (RouteException e) {
+                    return java.util.Optional.empty();
+                }
+            }
+
+            @Override
+            public java.util.Optional<String> dockOf(String cellId) {
+                return masterData.nodeOfStation(cellId); // 구역 ID(S2) → 차체 도킹 노드(D_S2)
+            }
+        });
+        LOG.info("FMS prestage on: margin={}s timeout={}s cycles={}", cfgPreStage.margin().toSeconds(),
+                cfgPreStage.timeout().toSeconds(), cycles);
     }
 
     public boolean trafficEnabled() {

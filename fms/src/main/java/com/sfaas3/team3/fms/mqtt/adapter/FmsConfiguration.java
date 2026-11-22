@@ -15,7 +15,9 @@ import org.springframework.context.annotation.Configuration;
  * {@code FMS_MQTT_URL}, {@code FMS_MQTT_CLIENT_ID}, {@code FMS_MASTER_DATA_DIR}, {@code FMS_TICK_MS},
  * {@code FMS_MQTT_CONNECT_ATTEMPTS}. 점유(T3-42)는 기본 꺼짐: {@code FMS_TRAFFIC_ENABLED}, {@code FMS_TRAFFIC_LOOKAHEAD_STEPS},
  * {@code FMS_TRAFFIC_REPORT_AFTER_SECONDS}. 배차 기록 보관(T3-73)은 기본 꺼짐: {@code FMS_JOURNAL_ENABLED},
- * {@code FMS_JOURNAL_REDIS_URL}, {@code FMS_JOURNAL_RETENTION}. client_id 는 `프로그램-노트북번호` 형식(interface.md §1, 예: `fms-1`).
+ * {@code FMS_JOURNAL_REDIS_URL}, {@code FMS_JOURNAL_RETENTION}. 2구간 선행 대기(T3-ZZZ)는 기본 꺼짐: {@code FMS_PRESTAGE_ENABLED},
+ * {@code FMS_PRESTAGE_MARGIN_SECONDS}(20), {@code FMS_PRESTAGE_TIMEOUT_SECONDS}(60).
+ * client_id 는 `프로그램-노트북번호` 형식(interface.md §1, 예: `fms-1`).
  */
 @Configuration
 public class FmsConfiguration {
@@ -46,11 +48,17 @@ public class FmsConfiguration {
             @Value("${fms.mqtt.connect-attempts:30}") int connectAttempts,
             @Value("${fms.traffic.enabled:false}") boolean trafficEnabled,
             @Value("${fms.traffic.lookahead-steps:2}") int trafficLookaheadSteps,
-            @Value("${fms.traffic.report-after-seconds:3}") long trafficReportAfterSeconds) throws MqttException {
+            @Value("${fms.traffic.report-after-seconds:3}") long trafficReportAfterSeconds,
+            // T3-ZZZ 2구간 선행 대기: FMS_PRESTAGE_ENABLED, FMS_PRESTAGE_MARGIN_SECONDS, FMS_PRESTAGE_TIMEOUT_SECONDS (기본 꺼짐·20·60)
+            @Value("${fms.prestage.enabled:false}") boolean preStageEnabled,
+            @Value("${fms.prestage.margin-seconds:20}") long preStageMarginSeconds,
+            @Value("${fms.prestage.timeout-seconds:60}") long preStageTimeoutSeconds) throws MqttException {
         return new FmsRuntime(new FmsRuntime.Config(mqttUrl, clientId, Path.of(masterDataDir),
                 Duration.ofMillis(tickMs), connectAttempts), clock,
                 new FmsRuntime.TrafficConfig(trafficEnabled, trafficLookaheadSteps,
                         Duration.ofSeconds(trafficReportAfterSeconds)),
-                fmsJournal, journalRetention);
+                fmsJournal, journalRetention,
+                new FmsRuntime.PreStageConfig(preStageEnabled, Duration.ofSeconds(preStageMarginSeconds),
+                        Duration.ofSeconds(preStageTimeoutSeconds)));
     }
 }

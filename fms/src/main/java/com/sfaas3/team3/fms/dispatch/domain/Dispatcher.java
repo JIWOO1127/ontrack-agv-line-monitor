@@ -18,8 +18,10 @@ import com.sfaas3.team3.fms.task.domain.TaskBoard;
 import com.sfaas3.team3.fms.task.domain.TaskStatus;
 import com.sfaas3.team3.fms.task.domain.TaskType;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -58,6 +60,8 @@ public final class Dispatcher {
     public static final String NO_SOURCE = "NO_SOURCE";
     /** 한 task 를 처리하다 예외가 났다. 그 task 만 대기로 남기고 나머지는 계속 배정한다. */
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
+    /** 잡아 둔 AGV(T3-ZZZ 선행 대기)가 아직 받을 수 없다(가는 중). NO_IDLE_AGV 와 달리 복귀 중 AGV 를 멈추지 않는다. */
+    public static final String RESERVED_AGV_NOT_READY = "RESERVED_AGV_NOT_READY";
 
     public record Waiting(String taskId, String reason) {}
 
@@ -82,6 +86,18 @@ public final class Dispatcher {
         this.stalled = stalled == null ? (taskId, agvId) -> false : stalled;
     }
 
+    /** task_id → 그 task 를 잡아 둔 AGV(없으면 null). 기본은 아무것도 잡지 않는다(T3-ZZZ). */
+    private Function<String, String> reservedFor = taskId -> null;
+
+    /**
+     * task 를 한 AGV 몫으로 잡아 둔다(T3-ZZZ: 도킹으로 가는 선행 대기 AGV 가 그 셀의 leg 2 를 맡게). 가장 가까운 AGV 를 고르는
+     * 규칙은 그대로이고, 잡아 둔 task 의 후보를 그 AGV 하나로 줄이고 그 AGV 를 다른 task 에 주지 않을 뿐이다.
+     * 잡아 둔 AGV 를 모르거나, 통신이 정상이 아니거나, 격리 중이면 잡지 않은 것으로 보고 기존 규칙대로 고른다.
+     */
+    public void reservedFor(Function<String, String> reservedFor) {
+        this.reservedFor = reservedFor == null ? taskId -> null : reservedFor;
+    }
+
     public Dispatcher(MasterData md, RouteFinder routes, CellSelector cells) {
         this.md = md;
         this.routes = routes;
@@ -101,6 +117,16 @@ public final class Dispatcher {
 
         List<Task> queue = new ArrayList<>(board.reassignableTasks()); // 끊긴 AGV 의 task 를 먼저
         queue.addAll(board.readyTasks());
+        // 잡아 둔 task ↔ AGV(T3-ZZZ). 쓸 수 있는 AGV 만 잡는다: 못 쓰게 되면 기존 규칙대로
+        Map<String, String> heldAgvOfTask = new HashMap<>();
+        Map<String, String> heldTaskOfAgv = new HashMap<>();
+        for (Task t : queue) {
+            String agv = reservedOrNull(t.taskId());
+            if (agv != null && usableForReservation(agv, fleet) && !heldTaskOfAgv.containsKey(agv)) {
+                heldAgvOfTask.put(t.taskId(), agv);
+                heldTaskOfAgv.put(agv, t.taskId());
+            }
+        }
         for (Task t : queue) {
             try {
                 // 키트 공급은 부품 AGV 만, 차체 운반은 차체 AGV 만 맡는다(섞지 않는다)
@@ -149,10 +175,16 @@ public final class Dispatcher {
                 AgvProfile bestProfile = null;
                 boolean sawIdle = false;
                 boolean sawUnknownNode = false;
+                String held = heldAgvOfTask.get(t.taskId()); // 잡아 둔 task 면 그 AGV 만 본다
                 for (AgvProfile profile : md.agvs().values()) {
                     if (profile.type() != wantedAgv || busy.contains(profile.agvId())
                             || fleet.isQuarantined(profile.agvId()) || excluded.test(profile.agvId())) {
                         continue;
+                    }
+                    String heldFor = heldTaskOfAgv.get(profile.agvId());
+                    if ((held != null && !held.equals(profile.agvId()))
+                            || (heldFor != null && !heldFor.equals(t.taskId()))) {
+                        continue; // 다른 AGV 몫으로 잡힌 task, 또는 다른 task 몫으로 잡힌 AGV
                     }
                     Optional<AgvSnapshot> snap = fleet.snapshot(profile.agvId());
                     if (snap.isEmpty() || !snap.get().idle()) {
@@ -175,7 +207,8 @@ public final class Dispatcher {
                     }
                 }
                 if (best == null) {
-                    waiting.add(new Waiting(t.taskId(), !sawIdle ? NO_IDLE_AGV : sawUnknownNode ? UNKNOWN_NODE : NO_ROUTE));
+                    waiting.add(new Waiting(t.taskId(), held != null ? RESERVED_AGV_NOT_READY
+                            : !sawIdle ? NO_IDLE_AGV : sawUnknownNode ? UNKNOWN_NODE : NO_ROUTE));
                     continue;
                 }
                 Route toDrop;
@@ -206,6 +239,20 @@ public final class Dispatcher {
             }
         }
         return new Round(assignments, waiting);
+    }
+
+    private String reservedOrNull(String taskId) {
+        try {
+            return reservedFor.apply(taskId);
+        } catch (RuntimeException e) {
+            return null; // 잡아 두기를 판단하지 못하면 잡지 않는다(기존 규칙)
+        }
+    }
+
+    /** 잡아 둘 수 있는 AGV: 기준정보에 있고, 격리 중이 아니고, 통신이 정상. (가는 중·PARK order 열림은 잡아 둔다) */
+    private boolean usableForReservation(String agvId, FleetRegistry fleet) {
+        return md.agvs().containsKey(agvId) && !fleet.isQuarantined(agvId)
+                && fleet.snapshot(agvId).map(s -> s.link() == FleetRegistry.Link.ONLINE).orElse(false);
     }
 
     /**
