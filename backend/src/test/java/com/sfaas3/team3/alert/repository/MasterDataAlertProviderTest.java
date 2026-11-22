@@ -213,6 +213,52 @@ class MasterDataAlertProviderTest {
         assertThat(m.edgeTimeEmpty()).isNotEmpty();
     }
 
+    // ---- T3-109 단방향 간선: 노드 → BF 시간은 간선 방향을 따른다 ----
+
+    @Test
+    void 단방향_간선은_정방향으로만_BF까지_시간을_센다() {
+        // 작은 순환로: V_Q1 → V_BF → D_BF → V_S4 → V_Q1 (모두 단방향), V_S4 – V_S3 양방향
+        reader.put("edges.json", List.of(
+                edge("V_Q1", "V_BF", 12, "단방향"),
+                edge("V_BF", "D_BF", 6, "단방향"),
+                edge("D_BF", "V_S4", 6, "단방향"),
+                edge("V_S4", "V_Q1", 12, "단방향"),
+                edge("V_S4", "V_S3", 6, "양방향")));
+
+        AlertMasterData m = provider().master();
+
+        assertThat(m.timeToBfAt("V_BF")).contains(5.0);  // 6 m ÷ 1.2 = 5
+        assertThat(m.timeToBfAt("V_Q1")).contains(15.0); // 12 + 6 = 18 m ÷ 1.2 = 15
+        assertThat(m.timeToBfAt("V_S4")).contains(25.0); // 12 + 12 + 6 = 30 m ÷ 1.2 = 25 (D_BF → V_S4 를 거꾸로 6 m 로 가지 않는다)
+        assertThat(m.timeToBfAt("V_S3")).contains(30.0); // 양방향 6 m + 30 m = 36 m ÷ 1.2 = 30
+        assertThat(m.timeToBfVia("V_S4", "V_Q1")).contains(25.0); // V_Q1 15 + 간선 12 m ÷ 1.2 = 10 (간선 시간 키는 그대로)
+    }
+
+    @Test
+    void 새_단방향_지도에서_BF_출구_뒤_노드는_순환로를_돌아야_BF에_닿는다() {
+        MasterDataAlertProvider loop = new MasterDataAlertProvider(new MasterDataQueryService(
+                FakeMasterDataReader.of(java.nio.file.Path.of("..", "docs", "design", "master-data-loop"))),
+                Duration.ofSeconds(10), Set.of("Q-CV1"));
+
+        AlertMasterData m = loop.master();
+
+        assertThat(m.timeToBfAt("W_BF")).contains(5.0);    // 측선 대기 → D_BF 5 m (정방향)
+        assertThat(m.timeToBfAt("VN_BFD")).contains(9.0);  // 측선 갈림: 5.52 + 5 = 10.52 m ÷ 1.2 = 8.8 → 9
+        assertThat(m.timeToBfAt("E_BF")).contains(77.0);   // 측선 출구: 한 바퀴 91.24 m ÷ 1.2 = 76.03 → 77 (양방향이면 5 m)
+        assertThat(m.timeToBfAt("VN_BFM")).contains(72.0); // 북쪽 차선 BF 서쪽: 85.72 m → 72 (양방향이면 10.52 m)
+    }
+
+    private static Map<String, Object> edge(String from, String to, double lengthM, String direction) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("from_node", from);
+        row.put("to_node", to);
+        row.put("network", "차체");
+        row.put("length_m", lengthM);
+        row.put("direction", direction);
+        row.put("traffic_zone", null);
+        return row;
+    }
+
     /** 거리표의 모든 행에서 시간 열 이름을 바꾼다(값은 그대로) */
     private void renameTimeColumn(String from, String to) {
         List<Map<String, Object>> rows = new ArrayList<>();

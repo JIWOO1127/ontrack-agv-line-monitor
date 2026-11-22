@@ -42,7 +42,7 @@ public class MasterDataValidator {
             Map.entry("zones.json", List.of("zone_id")),
             Map.entry("stations.json", List.of("station_id", "zone_id", "node_id", "equip_id")),
             Map.entry("nodes.json", List.of("node_id", "network", "station_id")),
-            Map.entry("edges.json", List.of("from_node", "to_node", "network", "length_m")),
+            Map.entry("edges.json", List.of("from_node", "to_node", "network", "length_m", "direction")),
             Map.entry("route_matrix.json", List.of("from_station", "to_station", "node_path")),
             Map.entry("equipment.json", List.of("equip_id", "zone_id")),
             Map.entry("tags.json", List.of("equip_id", "item")),
@@ -55,6 +55,10 @@ public class MasterDataValidator {
             Map.entry("codes.json", List.of("code_group", "code")),
             Map.entry("settings.json", List.of("item", "value", "unit")),
             Map.entry("production_plan.json", List.of("plan_id", "seq", "spec", "qty")));
+
+    /** 간선 방향 허용값 (T3-109). 단방향은 from_node → to_node 로만 다닌다 */
+    static final String ONE_WAY = "단방향";
+    static final Set<String> DIRECTIONS = Set.of("양방향", ONE_WAY);
 
     /** 라우팅의 예·아니오 칸 허용값. M8이 START 유무·판정 유무로 읽는다(T3-8 D-020, StepDef). */
     static final Set<String> HAS_START_TIME = Set.of("예", "아니오");
@@ -243,13 +247,20 @@ public class MasterDataValidator {
                 if (len != null && len <= 0) {
                     at.error("length_m", "0보다 커야 한다: " + len);
                 }
+                oneOf(at, row, "direction", DIRECTIONS); // T3-109
             });
         }
 
         private void routeMatrix() {
-            Set<String> edgeSet = new HashSet<>();
+            Set<String> edgeSet = new HashSet<>();    // 모든 간선, 순서 무관
+            Set<String> oneWayPairs = new HashSet<>(); // 단방향 간선, 순서 무관
+            Set<String> oneWayForward = new HashSet<>(); // 단방향 간선이 허용하는 방향 "from→to"
             for (Map<String, Object> e : data.rows("edges.json")) {
                 edgeSet.add(pair(e.get("from_node"), e.get("to_node")));
+                if (ONE_WAY.equals(e.get("direction"))) {
+                    oneWayPairs.add(pair(e.get("from_node"), e.get("to_node")));
+                    oneWayForward.add(e.get("from_node") + "→" + e.get("to_node"));
+                }
             }
             forEachRow("route_matrix.json", (row, at) -> {
                 Map<String, Object> from = ref(at, row, "from_station", stations, "stations.json");
@@ -266,8 +277,13 @@ public class MasterDataValidator {
                     at.error("node_path", "끝 노드 " + path.get(path.size() - 1) + "가 도착 스테이션의 노드(" + to.get("node_id") + ")가 아니다");
                 }
                 for (int i = 0; i + 1 < path.size(); i++) {
-                    if (!edgeSet.contains(pair(path.get(i), path.get(i + 1)))) {
-                        at.error("node_path", path.get(i) + " - " + path.get(i + 1) + " 간선이 없다(edges.json)");
+                    String a = path.get(i);
+                    String b = path.get(i + 1);
+                    if (!edgeSet.contains(pair(a, b))) {
+                        at.error("node_path", a + " - " + b + " 간선이 없다(edges.json)");
+                    } else if (oneWayPairs.contains(pair(a, b)) && !oneWayForward.contains(a + "→" + b)) {
+                        // 양방향은 순서 무관(지금처럼), 단방향은 from→to 로만 지날 수 있다 (T3-109)
+                        at.error("node_path", a + " → " + b + "가 단방향 간선(" + b + " → " + a + ")을 거꾸로 지난다(edges.json)");
                     }
                 }
             });

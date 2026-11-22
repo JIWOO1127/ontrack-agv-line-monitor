@@ -27,9 +27,14 @@ public class FakeMasterDataReader implements MasterDataReader {
 
     /** 저장소의 실제 기준정보 JSON(검사 통과본) 16개 시트 */
     public static FakeMasterDataReader real() {
-        MasterDataCheck check = new MasterDataValidator(new MasterDataFileReader()).check(MasterDataFixture.REAL_DIR);
+        return of(MasterDataFixture.REAL_DIR);
+    }
+
+    /** 폴더의 기준정보 JSON(검사 통과본). 새 단방향 지도(master-data-loop) 시험용 (T3-109) */
+    public static FakeMasterDataReader of(java.nio.file.Path dir) {
+        MasterDataCheck check = new MasterDataValidator(new MasterDataFileReader()).check(dir);
         if (!check.ok()) {
-            throw new IllegalStateException("실제 기준정보 JSON 검사 실패: " + check.errors());
+            throw new IllegalStateException(dir + " 기준정보 JSON 검사 실패: " + check.errors());
         }
         FakeMasterDataReader reader = new FakeMasterDataReader();
         MasterDataSet data = check.data();

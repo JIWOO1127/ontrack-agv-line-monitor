@@ -48,6 +48,7 @@ public class MasterDataAlertProvider {
     static final String BUFFER = "버퍼";
     static final String CELL = "셀";
     static final String BODY = "차체";
+    static final String ONE_WAY = "단방향"; // 간선 시트 direction (T3-109). 그 밖("양방향")은 두 방향 모두
     static final String KIT_DROPOFF = "키트 하역"; // 스테이션 시트 station_type (T3-93)
     static final String TIME_EMPTY_PREFIX = "time_empty_s"; // 거리표 열 이름 "time_empty_s (1.2 m/s)"
     /** 거리표 시간 열 이름에 적힌 계산 속도. "time_empty_s (1.2 m/s)" → 1.2 (T3-98) */
@@ -211,7 +212,8 @@ public class MasterDataAlertProvider {
         String bfNode = query.rows("nodes").stream()
                 .filter(n -> bfStation.equals(n.get("station_id")))
                 .map(n -> String.valueOf(n.get("node_id"))).findFirst().orElse(null);
-        Map<String, Map<String, Double>> graph = new HashMap<>(); // 차체 간선만, 양방향
+        // 차체 간선만, "역방향" 그래프: 간선 a→b 를 b→a 로 넣는다. BF 에서 이 그래프로 퍼지면 "각 노드 → BF" 거리가 된다 (T3-109)
+        Map<String, Map<String, Double>> reverse = new HashMap<>();
         Map<String, Double> edgeTimes = new HashMap<>();
         for (Map<String, Object> e : query.rows("edges")) {
             Optional<Double> len = number(e.get("length_m"));
@@ -220,13 +222,15 @@ public class MasterDataAlertProvider {
             }
             String a = String.valueOf(e.get("from_node"));
             String b = String.valueOf(e.get("to_node"));
-            graph.computeIfAbsent(a, k -> new HashMap<>()).put(b, len.get());
-            graph.computeIfAbsent(b, k -> new HashMap<>()).put(a, len.get());
+            reverse.computeIfAbsent(b, k -> new HashMap<>()).put(a, len.get()); // a→b 는 늘 갈 수 있다
+            if (!ONE_WAY.equals(e.get("direction"))) {
+                reverse.computeIfAbsent(a, k -> new HashMap<>()).put(b, len.get()); // 양방향이면 b→a 도
+            }
             edgeTimes.put(AlertMasterData.edgeKey(a, b), Math.ceil(len.get() / mps)); // 올림: 길게 잡는 쪽
         }
         Map<String, Double> nodeTimes = new HashMap<>();
         if (bfNode != null) {
-            shortestFrom(bfNode, graph).forEach((node, m) -> nodeTimes.put(node, Math.ceil(m / mps)));
+            shortestFrom(bfNode, reverse).forEach((node, m) -> nodeTimes.put(node, Math.ceil(m / mps)));
         }
         return base.withAisleTimes(nodeTimes, edgeTimes);
     }
@@ -255,7 +259,7 @@ public class MasterDataAlertProvider {
         }
     }
 
-    /** start에서 각 노드까지 최단 거리(m). Dijkstra, 결정적(같은 거리면 노드 ID 순) */
+    /** start에서 graph 간선을 따라 각 노드까지 최단 거리(m). Dijkstra, 결정적(같은 거리면 노드 ID 순) */
     private static Map<String, Double> shortestFrom(String start, Map<String, Map<String, Double>> graph) {
         Map<String, Double> dist = new HashMap<>();
         java.util.PriorityQueue<Map.Entry<String, Double>> pq = new java.util.PriorityQueue<>(

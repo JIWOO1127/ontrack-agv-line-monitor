@@ -220,6 +220,45 @@ class MasterDataValidatorTest {
     }
 
     @Test
+    void 간선_방향은_양방향_단방향만_받는다() { // T3-109
+        fixture.editRow("edges.json", 0, row -> row.put("direction", "역방향"));
+        fixture.editRow("edges.json", 1, row -> row.putNull("direction"));
+
+        assertThat(errors()).anySatisfy(e -> {
+            assertThat(e.file()).isEqualTo("edges.json");
+            assertThat(e.row()).isEqualTo(1);
+            assertThat(e.field()).isEqualTo("direction");
+            assertThat(e.reason()).contains("역방향");
+        });
+        assertThat(errors()).anySatisfy(e -> {
+            assertThat(e.row()).isEqualTo(2);
+            assertThat(e.field()).isEqualTo("direction");
+        });
+    }
+
+    @Test
+    void 구간_거리표의_경로가_단방향_간선을_거꾸로_지나면_오류다() { // T3-109
+        // 26행 V_BF → D_BF 를 단방향으로: BF 로 들어가는 경로는 그대로 통과, BF 에서 나가는 경로(D_BF → V_BF)는 오류
+        fixture.editRow("edges.json", 25, row -> row.put("direction", "단방향"));
+
+        List<MasterDataError> errors = errors();
+        assertThat(errors).anySatisfy(e -> {
+            assertThat(e.file()).isEqualTo("route_matrix.json");
+            assertThat(e.key()).isEqualTo("ST-BF-OUT|ST-CHB-1"); // 1행: D_BF → V_BF → V_CB1 → D_CHB1
+            assertThat(e.field()).isEqualTo("node_path");
+            assertThat(e.reason()).contains("D_BF", "V_BF", "단방향");
+        });
+        assertThat(errors).noneSatisfy(e -> assertThat(e.key()).endsWith("|ST-BF-OUT")); // 정방향으로 들어가는 경로
+    }
+
+    @Test
+    void 새_단방향_지도_폴더는_오류가_없다() { // T3-109 docs/design/master-data-loop
+        MasterDataCheck check = validator.check(Path.of("..", "docs", "design", "master-data-loop"));
+
+        assertThat(check.errors()).isEmpty();
+    }
+
+    @Test
     void 구간_거리표의_경로는_실제_간선을_따라야_한다() {
         fixture.editRow("route_matrix.json", 0, row -> row.put("node_path", "D_BF → D_CHB1"));
 
