@@ -61,6 +61,37 @@ python -m agv --host 127.0.0.1 --port 1883
 
 현재 FMS의 액션 없는 주문은 AGV 기본 auto 모드로 받는다. 명시적 HARD pick/drop 주문을 사용하는 FMS는 --handling-mode explicit을 지정한다. NG 시연 변경을 위해 기존 실행과 새 생산 서버를 중복 기동하지 않는다.
 
+## 단방향 순환로 지도로 시연 (T3-109, 11/22)
+
+교통 제어를 켠 시연은 새 지도 `docs/design/master-data-loop/`로 한다(ADR-0023). 옛 지도에서 교통을 켜면 차체 셀 통로에서 교착이 날 수 있다(11/21 리허설).
+
+**시작 전 정리**
+
+- 옛 지도로 떠 있던 생산·AGV 시뮬레이터와 FMS를 모두 끈다. 옛 노드 ID 메시지가 섞이면 위치 불일치가 난다.
+- 새 DB를 쓰거나 위 "이전 기록 초기화"를 한다. Redis FMS 저널을 비운다.
+- 브로커에 남은(retained) 설비·AGV 상태를 지운다. 남아 있으면 백엔드 시작 직후 통신 끊김 경보가 무더기로 뜬다.
+
+**네 프로그램이 같은 폴더를 보게 한다** (`<저장소>`는 checkout 경로)
+
+| 프로그램 | 지정 방법 |
+| --- | --- |
+| 백엔드 | 환경 변수 `MASTER_DATA_DIR=<저장소>/docs/design/master-data-loop` (메모리 모드, `MASTER_DATA_LOAD_TO_DB=false`) |
+| FMS | `--fms.master-data-dir=<저장소>/docs/design/master-data-loop --fms.traffic.enabled=true --fms.journal.enabled=true` |
+| 생산 시뮬레이터 | `python -m production ... --master-data <저장소>/docs/design/master-data-loop` |
+| AGV 시뮬레이터 | `python -m agv ... --master-data <저장소>/docs/design/master-data-loop --handling-mode explicit` |
+
+**시작 순서:** 백엔드 → 계획 업로드·발행 → FMS → 시뮬레이터.
+
+- FMS만 따로 재시작하지 않는다(T3-89: 끝난 작업이 늦게 온 메시지로 다시 PLANNED로 보일 수 있음). 다시 할 때는 전부 내리고 이 순서로 올린다.
+
+**확인할 것**
+
+- 3D에 차선 방향 화살표가 보이고, AGV가 겹치거나 역주행하지 않는다.
+- 교차로 점유 대기는 "점유 대기 (자동 처리)"로 뜬다. 셀 진입 교차로와 부품 키팅대 입구 INT-01에서 볼 수 있다.
+- 교착 의심(DEADLOCK_SUSPECTED)은 뜨지 않아야 한다. 뜨면 시각·AGV·노드를 기록한다.
+
+**되돌리기:** 네 프로그램의 폴더를 `docs/design/master-data`로 돌리고 FMS를 `--fms.traffic.enabled=false`로 다시 띄운다.
+
 ## NG 5%의 의미
 
 - S1~S4 셀과 Q1~Q3 검사의 **각 판정**에 같은 확률을 쓴다. 메인라인은 NG 판정 대상이 아니다.
