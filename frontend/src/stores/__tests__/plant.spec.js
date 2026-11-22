@@ -67,7 +67,7 @@ vi.mock('@/api/realtime', () => ({
 
 import { usePlantStore, FLUSH_MS, MASTER_RELOAD_MS, compareAlerts } from '../plant'
 import { fetchMasterSheets, REQUIRED_SHEETS } from '@/api/masterData'
-import { ackRecommendation } from '@/api/plant'
+import { ackRecommendation, fetchAgvs } from '@/api/plant'
 
 const GH = loadGithubSheets()
 const agv = (id, x, extra = {}) => ({
@@ -699,5 +699,65 @@ describe('reloadMaster — 기준정보 변경 알림(/topic/master-data)', () =
     await drain()
     expect(s.layout).toBe(fresh)
     expect(s.masterEmpty).toBe(false)
+  })
+})
+
+// T3-VVV: 미등록(서버 기준정보 버전 0)이면 관제 화면에 장비·차량·AGV를 하나도 넣지 않는다.
+// DB에 옛 상태가 남아 REST·실시간이 값을 주더라도 그리지 않고, 등록 알림 뒤 목록을 다시 받아 그린다
+describe('미등록(빈 기준정보)이면 목록·실시간 값을 넣지 않는다', () => {
+  beforeEach(() => vi.useFakeTimers())
+
+  const fillServer = () => {
+    api.lists.agvs = [agv('AGV-B01', 10)]
+    api.lists.equipments = [{ equipId: 'S1-PLC1', state: 'RUN' }]
+    api.lists.vehicles = [{ bodyNo: 'PV5-261122-0001', spec: 'CARGO' }]
+  }
+
+  it('기준정보가 있으면 지금과 같이 목록·실시간 값을 넣는다', async () => {
+    fillServer()
+    const s = usePlantStore()
+    await s.start()
+    expect(Object.keys(s.agvs)).toEqual(['AGV-B01'])
+    expect(Object.keys(s.equipments)).toEqual(['S1-PLC1'])
+    expect(Object.keys(s.vehicles)).toEqual(['PV5-261122-0001'])
+    expect(s.applyMessage('agv', agv('AGV-B02', 20))).toBe(true)
+    await vi.advanceTimersByTimeAsync(FLUSH_MS)
+    expect(s.agvs['AGV-B02'].x).toBe(20)
+  })
+
+  it('미등록이면 REST가 값을 줘도 비어 있고 실시간 값도 버린다', async () => {
+    fillServer()
+    api.sheets = emptySheets()
+    const s = usePlantStore()
+    await s.start()
+    expect(s.masterEmpty).toBe(true)
+    expect(s.agvs).toEqual({})
+    expect(s.equipments).toEqual({})
+    expect(s.vehicles).toEqual({})
+    expect(s.applyMessage('agv', agv('AGV-B02', 20))).toBe(false)
+    await vi.advanceTimersByTimeAsync(FLUSH_MS)
+    expect(s.agvs).toEqual({})
+    expect(api.connectCalls).toBe(1) // 등록 알림을 받으려면 연결은 연다
+  })
+
+  it('등록 알림을 받으면 기준정보와 목록을 다시 받아 그린다', async () => {
+    fillServer()
+    api.sheets = emptySheets()
+    const s = usePlantStore()
+    await s.start()
+    fetchAgvs.mockClear()
+
+    api.sheets = clone(GH)
+    api.handlers.onMasterData({ version: 1, appliedAt: null })
+    await vi.advanceTimersByTimeAsync(MASTER_RELOAD_MS)
+    await drain()
+
+    expect(s.layout.CELL_IDS).toEqual(['S1', 'S2', 'S3', 'S4'])
+    expect(fetchAgvs).toHaveBeenCalledTimes(1)
+    expect(Object.keys(s.agvs)).toEqual(['AGV-B01'])
+    expect(Object.keys(s.vehicles)).toEqual(['PV5-261122-0001'])
+    expect(s.applyMessage('agv', agv('AGV-B02', 20))).toBe(true)
+    await vi.advanceTimersByTimeAsync(FLUSH_MS)
+    expect(s.agvs['AGV-B02'].x).toBe(20)
   })
 })

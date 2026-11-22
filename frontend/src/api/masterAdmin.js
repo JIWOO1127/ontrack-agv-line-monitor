@@ -1,6 +1,7 @@
 // 기준정보 관리 (docs/api/master-data-admin.md, 초안). 화면 T3-23 · 서버 T3-24.
 // server: GET /api/master-data/versions, POST|PATCH|DELETE /api/master-data/{sheet}/rows[/{id}] (If-Match: 버전),
-//         POST /api/master-data/imports (multipart file), GET /api/master-data/export (XLSX)
+//         POST /api/master-data/imports?dry_run=true (검증) → POST /api/master-data/imports + If-Match: current_version (반영),
+//         GET /api/master-data/export (XLSX)
 // fake  : 기준정보 사본을 메모리에 두고, 바꿀 때마다 전체 검사(validateMaster)를 다시 돌린다.
 //         원래 파일에 있던 오류는 빼고 새로 생긴 오류만 400으로 돌려준다. 바꾼 사본은 3D도 쓴다(새로 고치면 사라짐).
 //         Excel 읽기는 라이브러리가 필요해서(AGENTS.md §10) 가짜 모드 올리기는 파일 형식만 보고 버전만 올린다.
@@ -270,12 +271,30 @@ export async function deleteRow(sheet, id, { version } = {}) {
   )
 }
 
-/** Excel 통째로 반영. 실패 400 errors[{sheet, row, field, reason}]. */
+/**
+ * Excel 통째로 반영. 실패 400 errors[{sheet, row, field, reason}].
+ * 서버는 두 단계(master-data-admin.md 3.5): ① dry_run=true로 검증 → ② 응답 current_version을 If-Match에 넣어 반영.
+ * 검증에서 틀린 곳이 있으면 ②를 보내지 않고, 반영 실패와 같은 400 모양으로 던진다(화면은 틀린 곳 표).
+ */
 export async function importWorkbook(file) {
   if (!isServer()) return fakeImport(file)
-  const form = new FormData()
-  form.append('file', file)
-  return mapMasterApplied(await request('POST', '/api/master-data/imports', { form }))
+  const formOf = () => {
+    const form = new FormData() // 요청마다 새로 만든다(본문은 한 번만 보낼 수 있다)
+    form.append('file', file)
+    return form
+  }
+  const check = await request('POST', '/api/master-data/imports', {
+    form: formOf(),
+    query: { dry_run: true },
+  })
+  if (!check?.ok)
+    throw validationError(check?.errors ?? [], '기준정보 검증에 실패했습니다. 반영하지 않았습니다')
+  return mapMasterApplied(
+    await request('POST', '/api/master-data/imports', {
+      form: formOf(),
+      headers: ifMatchHeader(check.current_version), // 버전 0이어도 'If-Match: 0'
+    }),
+  )
 }
 
 /** Excel 내보내기. 가짜 모드는 지금 기준정보 사본(화면에서 고친 것 포함)으로 만든다.

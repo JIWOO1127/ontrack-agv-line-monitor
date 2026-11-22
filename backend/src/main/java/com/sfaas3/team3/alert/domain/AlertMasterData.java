@@ -128,6 +128,11 @@ public record AlertMasterData(
                 inverterEquipIds, Set.of(), Set.of());
     }
 
+    /** 기준정보 미등록(빈 기준정보, T3-VVV): BF·메인 라인·설비·AGV가 하나도 없다. 이때 1초 판정을 돌리지 않는다 */
+    public boolean isEmpty() {
+        return bfZone == null && mainZones.isEmpty() && equipIds.isEmpty() && bodyAgvIds.isEmpty();
+    }
+
     /** 이 사양의 차가 이 셀에서 걸리는 사이클(초). S4처럼 셀 값이 없으면 기본 셀 값 */
     public double cycleOf(String cell, String spec) {
         Double own = cellCycles.get(cell);

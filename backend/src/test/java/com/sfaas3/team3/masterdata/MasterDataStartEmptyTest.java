@@ -2,6 +2,8 @@ package com.sfaas3.team3.masterdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +13,9 @@ import com.jayway.jsonpath.JsonPath;
 import com.sfaas3.team3.alert.domain.AlertMasterData;
 import com.sfaas3.team3.alert.domain.AlertSettings;
 import com.sfaas3.team3.alert.service.AlertService;
+import com.sfaas3.team3.common.realtime.RealtimeChannels;
+import com.sfaas3.team3.common.realtime.RealtimePublisher;
+import com.sfaas3.team3.masterdata.dto.MasterDataChangedMessage;
 import com.sfaas3.team3.masterdata.repository.MasterDataFileReader;
 import com.sfaas3.team3.masterdata.repository.MasterDataReader;
 import com.sfaas3.team3.masterdata.service.MasterDataExportService;
@@ -102,6 +107,10 @@ class MasterDataStartEmptyTest {
     @MockitoSpyBean
     AlertService alertService;
 
+    /** 화면 알림(/topic/master-data)을 본다. 진짜 발행은 그대로 한다 (T3-VVV) */
+    @MockitoSpyBean
+    RealtimePublisher realtime;
+
     @Autowired
     FakeSubscriber subscriber;
 
@@ -190,6 +199,8 @@ class MasterDataStartEmptyTest {
         assertThat(preview.getStatus()).as(body(preview)).isEqualTo(200);
         assertThat(JsonPath.<Boolean>read(body(preview), "$.ok")).as(body(preview)).isTrue();
         assertThat(JsonPath.<Integer>read(body(preview), "$.current_version")).isZero();
+        // 잘못된 파일·검증만으로는 화면 알림이 나가지 않는다 (T3-VVV)
+        verify(realtime, never()).publish(eq(RealtimeChannels.MASTER_DATA), any());
 
         MockHttpServletResponse applied = admin.perform(upload(file).header("If-Match", "0")).getResponse();
         assertThat(applied.getStatus()).as(body(applied)).isEqualTo(200);
@@ -201,6 +212,12 @@ class MasterDataStartEmptyTest {
         assertThat(again.getStatus()).as(body(again)).isEqualTo(200);
         assertThat(JsonPath.<Map<String, Object>>read(body(again), "$"))
                 .containsEntry("version", 1).containsEntry("changed", false);
+
+        // 화면 알림: 적용(버전 1)에 한 번. 같은 파일 두 번째(changed:false)는 보내지 않는다 (T3-VVV)
+        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
+        verify(realtime).publish(eq(RealtimeChannels.MASTER_DATA), sent.capture());
+        assertThat(sent.getValue()).isInstanceOfSatisfying(MasterDataChangedMessage.class,
+                m -> assertThat(m.version()).isEqualTo(1));
 
         // M8: 새 기준정보(시트 값)로 바뀐다
         MasterData m8 = tracking.masterData();

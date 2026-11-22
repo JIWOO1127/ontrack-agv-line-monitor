@@ -73,6 +73,11 @@ public record MasterData(
         nonMonitoredEquipIds = Set.copyOf(nonMonitoredEquipIds);
     }
 
+    /** 기준정보 미등록(빈 기준정보로 시작, T3-24·T3-VVV): 설비·구역·AGV·공정이 하나도 없다 */
+    public boolean isEmpty() {
+        return equipIds.isEmpty() && zoneIds.isEmpty() && agvIds.isEmpty() && steps.isEmpty();
+    }
+
     public boolean monitorsEquipment(String equipId) {
         return !nonMonitoredEquipIds.contains(equipId);
     }

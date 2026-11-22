@@ -267,6 +267,78 @@ describe('기준정보 관리 (server 모드)', () => {
   })
 })
 
+// 서버 Excel 올리기는 두 단계다: dry_run=true로 검증 → 응답 current_version을 If-Match에 넣어 반영
+// (backend MasterDataImportController: 반영은 If-Match 필수, docs/api/master-data-admin.md 3.5)
+describe('Excel 올리기 (server 모드)', () => {
+  let calls
+  let preview
+  const file = () => new File(['xlsx'], 'master-data-loop.xlsx')
+  beforeEach(() => {
+    vi.stubEnv('VITE_API_MODE', 'server')
+    document.cookie = 'XSRF-TOKEN=tok'
+    calls = []
+    preview = { ok: true, errors: [], warnings: [], sheets: [], current_version: 3 }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, init) => {
+        calls.push({ url, init })
+        if (url.includes('dry_run=true')) return Response.json(preview)
+        return Response.json({
+          version: preview.current_version + 1,
+          applied_at: '2026-11-22T16:30:00+09:00',
+          changed: true,
+        })
+      }),
+    )
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  })
+
+  it('서버 모드 업로드는 dry_run → If-Match 반영 두 번 요청한다', async () => {
+    const r = await importWorkbook(file())
+    expect(calls).toHaveLength(2)
+    const [check, apply] = calls
+    expect(check.url).toBe('/api/master-data/imports?dry_run=true')
+    expect(check.init.method).toBe('POST')
+    expect(check.init.headers['If-Match']).toBeUndefined()
+    expect(check.init.body.get('file').name).toBe('master-data-loop.xlsx')
+    expect(apply.url).toBe('/api/master-data/imports')
+    expect(apply.init.method).toBe('POST')
+    expect(apply.init.headers['If-Match']).toBe('3')
+    expect(apply.init.headers['X-XSRF-TOKEN']).toBe('tok')
+    expect(apply.init.body.get('file').name).toBe('master-data-loop.xlsx')
+    expect(r.version).toBe(4)
+  })
+
+  it('dry_run에 오류가 있으면 반영 요청을 보내지 않는다', async () => {
+    preview = {
+      ok: false,
+      errors: [
+        { sheet: 'agvs', row: 2, field: 'home_station', reason: '없는 스테이션: ST-WAIT-X' },
+      ],
+      warnings: [],
+      sheets: [],
+      current_version: 3,
+    }
+    const e = await rejects(importWorkbook(file()))
+    expect(calls).toHaveLength(1)
+    // 화면(MasterSheetsTab)은 400 + errors[{sheet,row,field,reason}]를 틀린 곳 표로 보여 준다
+    expect(e).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' })
+    expect(e.errors).toEqual(preview.errors)
+  })
+
+  it('버전 0일 때도 If-Match: 0을 보낸다', async () => {
+    preview.current_version = 0
+    const r = await importWorkbook(file())
+    expect(calls).toHaveLength(2)
+    expect(calls[1].init.headers['If-Match']).toBe('0')
+    expect(r.version).toBe(1)
+  })
+})
+
 describe('adminFields', () => {
   it('normalizeRow: 빈 칸은 null, 숫자 칸은 숫자', () => {
     expect(normalizeRow('agvs', { agv_id: ' AGV-1 ', battery_low_pct: '20', note: '' })).toEqual({

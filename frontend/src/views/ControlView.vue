@@ -3,6 +3,7 @@
 // 들어오면 기준정보 → REST 처음 값 → 실시간 연결(plant.start), 나가면 연결을 끊는다(plant.stop).
 // 기준정보가 틀리면 빈 바닥 + "기준정보를 확인해 주세요" (관리자에게는 틀린 곳을 더 보여 줌).
 // 기준정보가 비었으면(서버 버전 0) 오류가 아니라 "올려 주세요" 안내. 올리면 알림을 받아 새로고침 없이 공장이 나타난다.
+// VITE_MASTER_EMPTY_NOTICE=false면 빈 상태 안내를 숨긴다(T3-VVV 시연 영상: 빈 화면에서 시작). 없으면 안내한다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import FactoryScene from '@/components/scene/FactoryScene.vue'
 import ControlOverlay from '@/components/control/ControlOverlay.vue'
@@ -17,6 +18,7 @@ const plant = usePlantStore()
 const session = useSessionStore()
 const { t } = useControlLocale()
 const startError = ref('')
+const emptyNotice = import.meta.env.VITE_MASTER_EMPTY_NOTICE !== 'false'
 
 const masterError = computed(() => plant.masterError)
 const errorRows = computed(() => (plant.masterError?.errors || []).slice(0, MAX_ERRORS))
@@ -99,7 +101,7 @@ onUnmounted(() => plant.stop())
         }}
       </p>
     </section>
-    <section v-else-if="plant.masterEmpty" class="notice notice-empty" role="status">
+    <section v-else-if="plant.masterEmpty && emptyNotice" class="notice notice-empty" role="status">
       <h2 class="notice-title">
         {{
           t(

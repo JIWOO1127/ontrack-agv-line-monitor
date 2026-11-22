@@ -45,6 +45,7 @@ public class AlertService {
     private LineStopRiskJudge lineStopJudge;
     private InspectionIdleJudge inspectionJudge;
     private AgvStallJudge stallJudge;
+    private boolean masterEmpty; // 기준정보 미등록이면 1초 판정을 건너뛴다 (T3-VVV). reload가 바꾼다
     private final AgvWarmup warmup;
     private final Clock clock;
     private final KitStockSource kitStocks; // 결품 판단용 셀 키트 재고 (T3-93). reload 때도 같은 것을 쓴다
@@ -89,9 +90,11 @@ public class AlertService {
                                       KitStockSource kitStocks, LineMarginRecorder marginHistory) {
         AlertBook book = new AlertBook();
         Judges j = Judges.of(book, store, settings, master, kitStocks);
-        return new AlertService(repository, publisher, store, book, j.rules(), j.calculator(), j.lineStopJudge(),
-                j.inspectionJudge(), j.stallJudge(), new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock,
-                kitStocks, marginHistory);
+        AlertService service = new AlertService(repository, publisher, store, book, j.rules(), j.calculator(),
+                j.lineStopJudge(), j.inspectionJudge(), j.stallJudge(),
+                new AgvWarmup(master.bodyAgvIds(), settings.commLostAfter()), clock, kitStocks, marginHistory);
+        service.masterEmpty = master.isEmpty(); // 빈 기준정보로 시작하면 등록(reload) 전까지 판정하지 않는다
+        return service;
     }
 
     /**
@@ -110,6 +113,7 @@ public class AlertService {
         this.lineStopJudge = j.lineStopJudge();
         this.inspectionJudge = j.inspectionJudge();
         this.stallJudge = j.stallJudge();
+        this.masterEmpty = master.isEmpty();
         clearNonMonitoredCommunicationAlerts();
         // M8은 먼저 새 기준정보를 반영해 상태 변경을 알릴 수 있다. 새로 감시 대상이 된 설비가 이미
         // COMM_LOST이면 M9 기준정보 재적재 시 한 번 더 맞춰 새 경보를 연다.
@@ -185,6 +189,9 @@ public class AlertService {
     @Transactional
     public synchronized void evaluate() {
         Instant now = clock.instant();
+        if (masterEmpty) {
+            return; // 기준정보 미등록: 판정할 BF·AGV·설비가 없다. 등록(reload) 뒤 다음 주기부터 판정
+        }
         if (!warmupDone(now)) {
             return; // 재시작 직후: 진행 없음·정지 권고는 열지도, 바꾸지도 않는다
         }

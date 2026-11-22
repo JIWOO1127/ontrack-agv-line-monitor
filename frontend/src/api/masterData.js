@@ -1,5 +1,5 @@
 // 기준정보 시트 읽기.
-// server: GET /api/master-data/{sheet} 시트마다. 응답은 {sheet, columns, rows} 또는 {items, total} 둘 다 받는다.
+// server: GET /api/master-data/snapshot 한 번에 16개 시트(T3-VVV). 저장소 사본은 쓰지 않는다.
 // fake  : src/api/fake/master-data/*.json (= docs/design/master-data 복사본. Docker 빌드가 frontend/ 만 보므로 복사해 둠)
 import { apiMode } from './mode'
 import { ApiError, request } from './http'
@@ -79,40 +79,27 @@ async function fetchFakeSheets() {
   return out
 }
 
-// 서버 API가 열어 두지 않은 시트(404)를 저장소 사본으로 채운 목록. 마지막 서버 읽기 기준
-export let fallbackSheets = []
-
-// 저장소 사본 한 시트 (docs/design/master-data 복사본, 서버가 시작할 때 읽는 파일과 같음)
-async function bundledSheet(name) {
-  const entry = Object.entries(fakeLoaders).find(([path]) => baseName(path) === name)
-  return entry ? structuredClone(await entry[1]()) : null
-}
-
-// 서버는 허용 목록(11/16: zones, stations, nodes, edges, routes, equipment, agvs, specs, codes, routing, settings)만 준다
-// (T3-11 #27). 나머지(kits, inventory_policy 등)는 404 → 저장소 사본으로 채운다. 서버가 열면 서버 값을 쓴다.
+// 서버: GET /api/master-data/snapshot 하나로 16개 시트를 받는다(T3-VVV, interface.md §4).
+//   {version, applied_at, sheets:[{sheet(키), sheet_name, columns, rows}]}. 한 버전에서 읽으므로 시트끼리 섞이지 않는다.
+//   예전에는 시트마다 GET하고 404(허용 목록 밖) 시트를 저장소 사본(옛 지도)으로 채웠다 → 단방향 지도와 어긋났다.
+//   이제 사본은 fake 모드에서만 쓴다. snapshot에 없는 시트(버전 0이면 전부)는 빈 시트로 둔다.
 async function fetchServerSheets() {
+  const body = await request('GET', '/api/master-data/snapshot')
+  if (!Array.isArray(body?.sheets))
+    throw new ApiError({
+      status: 0,
+      code: 'MASTER_DATA_INVALID',
+      message: '기준정보 snapshot 응답 형식이 다릅니다.',
+    })
+  const byKey = new Map(body.sheets.map((s) => [s?.sheet, s]))
   const out = {}
-  const fallback = []
-  await Promise.all(
-    MASTER_SHEETS.map(async (name) => {
-      try {
-        const body = await request('GET', `/api/master-data/${encodeURIComponent(name)}`)
-        out[name] = normalizeSheet(name, body)
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e
-        const copy = await bundledSheet(name)
-        if (copy) {
-          out[name] = normalizeSheet(name, copy)
-          fallback.push(name)
-        } else if (REQUIRED_SHEETS.includes(name)) {
-          throw e
-        }
-      }
-    }),
-  )
-  fallbackSheets = fallback.sort()
-  if (fallback.length)
-    console.warn(`[기준정보] 서버에 없는 시트는 저장소 사본 사용: ${fallbackSheets.join(', ')}`)
+  for (const name of MASTER_SHEETS) {
+    const s = byKey.get(name)
+    // sheet 필드는 fake JSON과 같게 한글 시트 이름(sheet_name)을 넣는다
+    out[name] = s
+      ? normalizeSheet(name, { sheet: s.sheet_name ?? name, columns: s.columns, rows: s.rows })
+      : { sheet: name, columns: [], rows: [] }
+  }
   return out
 }
 

@@ -93,6 +93,8 @@ public class TrackingService {
     private final Set<String> missingNodeStatesLogged = ConcurrentHashMap.newKeySet();
     // 보낸 곳별 최근 시계 차이(수신 시각 − ts). 어느 PC 시계가 틀렸는지 찾는 데 쓴다 (decision D-013)
     private final Map<String, Duration> clockSkews = new ConcurrentHashMap<>();
+    // 기준정보 미등록 동안 모르는 ID 거부는 요약만 남긴다 (T3-VVV). handle·reloadMasterData(synchronized) 안에서만 쓴다
+    private final UnregisteredRejectLog unregisteredRejects = new UnregisteredRejectLog(log);
 
     private final TrackingRepository repository;
     private final List<TrackingListener> listeners;
@@ -150,7 +152,11 @@ public class TrackingService {
             return HandleResult.accepted();
         } catch (RejectedMessageException e) {
             rejected.computeIfAbsent(e.reason(), r -> new AtomicLong()).incrementAndGet();
-            log.warn("메시지 거부 topic={} {}", topic, e.getMessage());
+            if (e.reason() == RejectReason.UNKNOWN_ID && active.masterData().isEmpty()) {
+                unregisteredRejects.rejected(topic, clock.instant()); // 미등록: 모든 메시지가 여기로 온다. 요약만
+            } else {
+                log.warn("메시지 거부 topic={} {}", topic, e.getMessage());
+            }
             return HandleResult.rejected(e.reason());
         }
     }
@@ -385,6 +391,9 @@ public class TrackingService {
         kitStocks.load(next, clock.instant());
         this.active = new Active(next);
         vehicles.useMasterData(next);
+        if (!next.isEmpty()) {
+            unregisteredRejects.registered(); // 미등록 → 등록: 남은 요약 건수를 남기고 다시 거부마다 WARN
+        }
         Set<String> changed = new LinkedHashSet<>(previousExcluded);
         changed.addAll(next.nonMonitoredEquipIds());
         for (String id : changed) {

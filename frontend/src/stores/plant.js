@@ -4,6 +4,7 @@
 //   같은 대상(kind + id)의 값이 여러 번 오면 마지막 값만 남는다.
 // - 배치(layout)는 바뀌지 않는 값이라 markRaw로 둔다 (깊은 반응형을 만들지 않음).
 //   기준정보 변경 알림(/topic/master-data)이 오면 300ms 묶어 한 번만 다시 받아 layout을 통째로 바꾼다(T3-24).
+// - 기준정보 미등록(서버 버전 0, masterEmpty) 동안은 목록·실시간 값을 넣지 않는다. 등록 알림 뒤 목록을 다시 받는다(T3-VVV).
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
@@ -155,6 +156,7 @@ export const usePlantStore = defineStore('plant', () => {
 
   // 받은 실시간 값 하나. 바로 반영하지 않고 버퍼에 넣는다
   function applyMessage(kind, item) {
+    if (masterEmpty.value) return false // 미등록: 그릴 배치가 없다. 등록되면 목록을 다시 받는다
     const id = idOf(kind, item)
     if (id == null) return false
     pending.set(`${kind}\u0001${id}`, { kind, id, item })
@@ -233,6 +235,14 @@ export const usePlantStore = defineStore('plant', () => {
     }
   }
 
+  // 미등록이 되면 목록·버퍼를 비운다 (선택도 풀린다: 고를 대상이 없다)
+  function clearLists() {
+    for (const m of Object.values(maps)) m.value = {}
+    lineParts = {}
+    pending = new Map()
+    selected.value = null
+  }
+
   function setMaster(m) {
     layout.value = m.layout // 바뀌면 FactoryScene이 이전 장면을 정리하고 다시 만든다(watch store.layout)
     masterError.value = m.error
@@ -243,6 +253,10 @@ export const usePlantStore = defineStore('plant', () => {
   // ---------------- 액션 ----------------
   // REST 목록으로 처음 값(또는 다시 연결 뒤 전체 값)을 채운다. 그사이 stop()되면 false
   async function loadLists(token) {
+    if (masterEmpty.value) {
+      clearLists() // 미등록: DB에 옛 상태가 남아 있어도 그리지 않는다
+      return token === runToken
+    }
     const [a, e, z, v, t, r, k] = await Promise.allSettled([
       fetchAgvs(),
       fetchEquipments(),
@@ -309,7 +323,10 @@ export const usePlantStore = defineStore('plant', () => {
     const m = await loadMaster()
     // 그사이 stop()됐거나 더 새 다시 받기가 시작됐으면 버린다 (옛 기준정보가 새 것을 덮지 않게)
     if (token !== runToken || seq !== reloadSeq) return
+    const wasEmpty = masterEmpty.value
     setMaster(m)
+    if (m.empty) clearLists()
+    else if (wasEmpty && m.layout) await loadLists(token) // 미등록 → 등록: 처음 값을 다시 받아 그린다
   }
 
   // 실시간 연결을 끊고 버퍼를 버린다 (화면을 떠날 때)

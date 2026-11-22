@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import ControlView from '../ControlView.vue'
@@ -15,6 +15,9 @@ let pinia
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 function setup({ role = 'OPERATOR', masterError = null, masterEmpty = false } = {}) {
@@ -95,6 +98,27 @@ describe('ControlView', () => {
     plant.masterEmpty = false
     await flushPromises()
     expect(w.find('[role="status"]').exists()).toBe(false)
+  })
+
+  // T3-VVV 시연 영상: 미등록(빈 기준정보)이면 안내 문구 없이 빈 화면. 변수가 없으면 위처럼 안내한다
+  it('VITE_MASTER_EMPTY_NOTICE=false면 기준정보가 비어도 안내 문구가 없다', async () => {
+    vi.stubEnv('VITE_MASTER_EMPTY_NOTICE', 'false')
+    for (const role of ['ADMIN', 'OPERATOR']) {
+      const { w } = setup({ role, masterEmpty: true })
+      await flushPromises()
+      expect(w.find('[role="status"]').exists()).toBe(false)
+      expect(w.find('[role="alert"]').exists()).toBe(false)
+      expect(w.text()).not.toContain('기준정보')
+      expect(w.find('.stub-scene').exists()).toBe(true) // 3D 자리(빈 바닥)는 그대로
+      w.unmount()
+    }
+  })
+
+  it('VITE_MASTER_EMPTY_NOTICE=false여도 기준정보가 틀리면 지금처럼 안내한다', async () => {
+    vi.stubEnv('VITE_MASTER_EMPTY_NOTICE', 'false')
+    const { w } = setup({ masterError: ERR })
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(true)
   })
 
   it('start가 실패하면 알림', async () => {
