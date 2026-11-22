@@ -25,8 +25,11 @@ import java.util.concurrent.ConcurrentHashMap;
  *       더 잡지 않는다. 지금 서 있는 곳과 이미 허가받은 걸음의 자원만 쥔다.</li>
  *   <li>AGV 가 노드에 도착했다고 보고하면 지나온 자원을 놓는다. 놓은 것을 기다리던 AGV 는 먼저 기다린 순서로 풀린다.</li>
  *   <li>일이 끝나(release) 경로가 없어도 AGV 는 마지막으로 보고한 노드에 서 있는 것으로 본다(그 노드의 점유는 남는다).</li>
+ *   <li>교차로 정지 금지(T3-109, ADR-0023): 허가 끝이 {@link TrafficMap#isNoStop 정지 금지 노드}에 걸리면, 다음 정지 가능
+ *       노드(또는 경로 끝)까지의 걸음을 묶음으로 보고 한꺼번에 얻거나 하나도 못 얻는다. lookahead 를 넘어도 묶음은 끝까지 준다.
+ *       옛 지도(전부 양방향)에는 정지 금지 노드가 없어 한 걸음씩, 예전과 같다.</li>
  *   <li>서로 기다리는 순환은 {@link DeadlockDetector}가 찾아 {@link WaitReason#DEADLOCK_SUSPECTED}로 표시만 한다.
- *       자동으로 후진시키거나 순서를 바꾸지 않는다.</li>
+ *       회피 검사로 거절된 AGV 도 대기 그래프에 넣는다. 자동으로 후진시키거나 순서를 바꾸지 않는다.</li>
  * </ul>
  *
  * <p>모든 공개 메서드는 동기화되어 있다. 시각 판단(대기 시작·알림 임계)은 주입된 Clock 으로만 한다.
@@ -207,7 +210,7 @@ public final class ReservationTrafficManager implements TrafficManager {
             if (c.staticReason != null) {
                 reason = c.staticReason;
             } else {
-                Optional<List<Need>> needs = stepNeeds(c.path, c.g);
+                Optional<List<Need>> needs = bundleNeeds(c.path, c.g, bundleEnd(c.path, c.g)); // 막힌 첫 묶음
                 Optional<Need> first = needs.flatMap(n -> table.firstBlocked(a.id, n));
                 blockedBy = needs.map(n -> table.blockers(a.id, n)).orElse(Set.of());
                 if (blockedBy.isEmpty()) {
@@ -218,9 +221,8 @@ public final class ReservationTrafficManager implements TrafficManager {
                     case CORRIDOR -> WaitReason.CORRIDOR_OPPOSITE;
                     case NODE -> WaitReason.NODE_HELD;
                 }).orElse(WaitReason.NODE_HELD);
-                if (c.deniedBy.isEmpty()) {
-                    waitsFor.put(a.id, blockedBy);
-                }
+                // 회피로 거절된 AGV(deniedBy)도 넣는다. 빼면 서로 막혀도 교착 의심이 안 뜬다(11/21 리허설 버그, T3-109)
+                waitsFor.put(a.id, blockedBy);
             }
             String at = a.pos != null ? a.pos : c.path.get(Math.max(c.p, 0));
             byAgv.put(a.id, new Waiting(a.id, c.orderKey, reason, at, blockedBy, c.waitSince));
@@ -320,28 +322,37 @@ public final class ReservationTrafficManager implements TrafficManager {
             c.p = 0;
             table.replaceHoldings(a.id, holdingsOf(a));
         }
-        while (c.g < c.last() && c.g - c.p < lookaheadUnits) {
-            Optional<List<Need>> needs = stepNeeds(c.path, c.g);
+        // 정지 금지 노드(교차로)에 허가 끝이 걸리면 lookahead 를 넘어서라도 다음 정지 가능 노드까지 넓힌다(T3-109)
+        while (c.g < c.last() && (c.g - c.p < lookaheadUnits || map.isNoStop(c.path.get(c.g)))) {
+            int end = bundleEnd(c.path, c.g); // 옛 지도(정지 금지 없음)에서는 항상 g+1: 한 걸음씩, 예전과 같다
+            Optional<List<Need>> needs = bundleNeeds(c.path, c.g, end);
             if (needs.isEmpty()) {
                 c.staticReason = WaitReason.UNKNOWN_ROUTE;
                 c.blocked = true;
                 break;
             }
-            if (!table.canAcquire(a.id, needs.get())) {
+            if (!table.canAcquire(a.id, needs.get())) { // 묶음 전체를 한꺼번에 잡거나 하나도 잡지 않는다
                 c.blocked = true;
                 break;
             }
-            Set<String> runBlockers = trunkRunBlockers(a, c.g);
+            Set<String> runBlockers = new LinkedHashSet<>();
+            for (int s = c.g; s < end; s++) {
+                runBlockers.addAll(trunkRunBlockers(a, s));
+            }
             if (!runBlockers.isEmpty()) { // 선로에 올라서려면 그 선로를 나갈 때까지가 모두 비어 있어야 한다
                 c.blocked = true;
                 c.deniedBy = runBlockers;
                 break;
             }
-            c.g++;
+            int from = c.g;
+            c.g = end;
             table.replaceHoldings(a.id, holdingsOf(a));
-            Set<String> partners = deadlockPartners(a);
-            if (!partners.isEmpty()) { // 이 걸음을 잡으면 서로 기다리는 고리가 생긴다: 잡지 않고 기다린다
-                c.g--;
+            // 단방향 걸음이 든 묶음은 회피 검사를 하지 않는다. 남은 경로 전체를 보는 이 검사는 같은 차선에서 앞서 가는 차를
+            // "기다림"으로 세어, 둘 다 바로 움직일 수 있는데도 서로를 거절해 멈춤을 만든다. 단방향 순환로의 교착은 교차로
+            // 정지 금지 + 원을 다 채울 수 없는 배치로 막는다(ADR-0023). 생긴 원은 waiting()이 교착 의심으로 알린다.
+            Set<String> partners = hasOneWayStep(c.path, from, end) ? Set.of() : deadlockPartners(a);
+            if (!partners.isEmpty()) { // 이 묶음을 잡으면 서로 기다리는 고리가 생긴다: 묶음 전체를 되돌리고 기다린다
+                c.g = from;
                 table.replaceHoldings(a.id, holdingsOf(a));
                 c.blocked = true;
                 c.deniedBy = partners;
@@ -349,6 +360,40 @@ public final class ReservationTrafficManager implements TrafficManager {
             }
         }
         refreshStuck(c);
+    }
+
+    /**
+     * k 번째 걸음부터 이어서 잡아야 하는 묶음의 끝 위치: k+1 부터 정지 금지 노드가 이어지는 동안 넘어가,
+     * 처음 만나는 정지 가능 노드(또는 경로 끝). 정지 금지 노드가 없으면 k+1(한 걸음).
+     */
+    private int bundleEnd(List<String> path, int k) {
+        int end = k + 1;
+        while (end < path.size() - 1 && map.isNoStop(path.get(end))) {
+            end++;
+        }
+        return end;
+    }
+
+    private boolean hasOneWayStep(List<String> path, int k, int end) {
+        for (int s = k; s < end; s++) {
+            if (map.isOneWay(path.get(s), path.get(s + 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** k 번째부터 end-1 번째 걸음까지 필요한 것을 모두 합친 것. 한 걸음이라도 모르는 길이면 비어 있다. */
+    private Optional<List<Need>> bundleNeeds(List<String> path, int k, int end) {
+        Set<Need> all = new LinkedHashSet<>();
+        for (int s = k; s < end; s++) {
+            Optional<List<Need>> needs = stepNeeds(path, s);
+            if (needs.isEmpty()) {
+                return Optional.empty();
+            }
+            all.addAll(needs.get());
+        }
+        return Optional.of(List.copyOf(all));
     }
 
     /**
@@ -363,8 +408,9 @@ public final class ReservationTrafficManager implements TrafficManager {
             if (c == null || c.g < 0) {
                 continue;
             }
-            for (int k = c.g; k < c.last(); k++) {
-                Optional<List<Need>> needs = stepNeeds(c.path, k);
+            for (int k = c.g; k < c.last(); ) { // 묶음 단위로 본다(정지 금지 노드에서는 서지 않으므로)
+                int end = bundleEnd(c.path, k);
+                Optional<List<Need>> needs = bundleNeeds(c.path, k, end);
                 if (needs.isEmpty()) {
                     break;
                 }
@@ -375,6 +421,7 @@ public final class ReservationTrafficManager implements TrafficManager {
                     }
                     break;
                 }
+                k = end;
             }
         }
         for (List<String> cycle : DeadlockDetector.findCycles(waitsFor)) {

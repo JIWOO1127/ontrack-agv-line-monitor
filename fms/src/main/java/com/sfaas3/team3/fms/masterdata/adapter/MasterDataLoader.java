@@ -52,6 +52,8 @@ public final class MasterDataLoader {
             String network = JsonSupport.text(e, "network");
             if (direction.equals("양방향")) {
                 g.addBidirectional(from, to, len, network);
+            } else if (direction.equals("단방향")) {
+                g.addEdge(from, to, len, network); // T3-109: from → to 한 방향만
             } else {
                 throw new IllegalArgumentException("알 수 없는 간선 방향: " + direction);
             }

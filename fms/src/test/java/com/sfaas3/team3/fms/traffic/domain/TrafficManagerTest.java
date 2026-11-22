@@ -335,6 +335,29 @@ class TrafficManagerTest {
         assertEquals(1, f.grant.get("B").grantedCount());
     }
 
+    @Test
+    void agvsRefusedByAvoidanceStillShowUpAsASuspectedDeadlock() {
+        // 11/21 리허설 버그(T3-109): 회피 검사로 거절된 AGV 를 대기 그래프에서 빼서, 실제로 서로 막혀도 교착 의심이 뜨지 않았다.
+        // B04 는 V_S4 에서 D_S3 로 들어가려 하고(D_S3 에 B01 이 있어 선로에 올라서지 않음), B01 은 D_S3 에서 V_S4 를 지나 나가려 한다
+        // (올라서면 서로 막히므로 회피 검사가 거절). 둘 다 표의 자원이 아니라 회피 때문에 기다린다.
+        TrafficFixtures.Layout layout = TrafficFixtures.bodyChain();
+        ReservationTrafficManager tm = manager(layout, 2);
+        Fleet f = new Fleet(layout, tm);
+        f.park("B01", "D_S3");
+        f.park("B04", "V_S4");
+        f.go("B04", "V_S4", "V_S3", "D_S3");
+        f.go("B01", "D_S3", "V_S3", "V_S4", "V_Q1");
+        assertFalse(f.canMove("B04"));
+        assertFalse(f.canMove("B01"));
+
+        List<Waiting> waiting = tm.waiting();
+        assertEquals(2, waiting.size());
+        for (Waiting w : waiting) {
+            assertEquals(WaitReason.DEADLOCK_SUSPECTED, w.reason(), w.toString());
+        }
+        assertEquals(2, tm.reportableWaiting().size(), "교착 의심은 임계 시간을 기다리지 않고 알린다");
+    }
+
     // ---------------------------------------------------------------- 선로(곁가지가 붙은 한 줄 선로) 방향 잠금
 
     @Test

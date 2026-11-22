@@ -1,6 +1,7 @@
 package com.sfaas3.team3.fms.traffic.adapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,8 +73,17 @@ class TrafficMapLoaderTest {
     }
 
     @Test
-    void anUnknownDirectionIsRejectedLikeTheMasterDataLoaderDoes() throws IOException {
+    void aOneWayEdgeIsAcceptedInItsDirectionOnly() throws IOException {
+        // T3-109(ADR-0023): 예전에는 "단방향"을 거부했다. 새 지도는 차선이 모두 단방향이라 받는다
         Path dir = write(rows(node("A", "aisle"), node("B", "aisle")), rows(edge("A", "B", "단방향", null)));
+        TrafficMap m = TrafficMapLoader.load(dir);
+        assertTrue(m.hasLink("A", "B"));
+        assertFalse(m.hasLink("B", "A"));
+    }
+
+    @Test
+    void anUnknownDirectionIsRejectedLikeTheMasterDataLoaderDoes() throws IOException {
+        Path dir = write(rows(node("A", "aisle"), node("B", "aisle")), rows(edge("A", "B", "역방향", null)));
         assertThrows(IllegalArgumentException.class, () -> TrafficMapLoader.load(dir));
     }
 

@@ -216,9 +216,13 @@ class TrafficMapTest {
     @Test
     void invalidDefinitionsAreRejected() {
         List<NodeSpec> n = nodes("aisle", "A", "B");
+        // T3-109: 단방향은 받는다(아래 단방향 절). 대신 같은 두 노드를 단방향과 양방향으로, 또는 서로 반대 단방향 두 개로 적으면 거부한다
         assertThrows(IllegalArgumentException.class,
-                () -> TrafficMap.of(n, List.of(new LinkSpec("A", "B", "N", null, false)), Set.of("park")),
-                "단방향 간선은 지원하지 않는다");
+                () -> TrafficMap.of(n, List.of(link("A", "B"), oneWay("A", "B")), Set.of("park")),
+                "같은 두 노드에 단방향과 양방향");
+        assertThrows(IllegalArgumentException.class,
+                () -> TrafficMap.of(n, List.of(oneWay("A", "B"), oneWay("B", "A")), Set.of("park")),
+                "서로 반대인 단방향 두 개(양방향으로 적어야 구간 방향 잠금이 걸린다)");
         assertThrows(IllegalArgumentException.class,
                 () -> TrafficMap.of(n, List.of(link("A", "Z")), Set.of("park")), "없는 노드를 잇는 간선");
         assertThrows(IllegalArgumentException.class,
@@ -236,5 +240,92 @@ class TrafficMapTest {
     void sameLinkListedTwiceIsOneLink() {
         TrafficMap m = map(nodes("aisle", "A", "B"), link("A", "B"), link("B", "A"));
         assertEquals(1, m.corridorIds().size());
+    }
+
+    // ---------------------------------------------------------------- 단방향(T3-109, ADR-0023)
+
+    private static LinkSpec oneWay(String from, String to) {
+        return new LinkSpec(from, to, "N", null, false);
+    }
+
+    private static LinkSpec oneWay(String from, String to, String zone) {
+        return new LinkSpec(from, to, "N", zone, false);
+    }
+
+    /**
+     * 작은 단방향 순환로. A→B→C→D→E→F→A 한 바퀴, B 에서 G 로 갈라져 E 로 합류(B→G→E),
+     * 도크 K 는 C 에 붙은 양방향 곁가지. 구역 Z 는 B→C, C→D, C↔K(새 지도의 INT-01 모양).
+     */
+    private static TrafficMap loop() {
+        List<NodeSpec> n = new ArrayList<>(nodes("aisle", "A", "B", "C", "D", "E", "F", "G"));
+        n.addAll(nodes("dock", "K"));
+        return map(n, oneWay("A", "B"), oneWay("B", "C", "Z"), oneWay("C", "D", "Z"), oneWay("D", "E"),
+                oneWay("E", "F"), oneWay("F", "A"), oneWay("B", "G"), oneWay("G", "E"),
+                new LinkSpec("C", "K", "N", "Z", true));
+    }
+
+    @Test
+    void aOneWayLinkExistsOnlyInItsDirection() {
+        TrafficMap m = loop();
+        assertTrue(m.hasLink("A", "B"));
+        assertFalse(m.hasLink("B", "A"), "단방향은 거꾸로 갈 수 없다");
+        assertTrue(m.hasLink("C", "K"));
+        assertTrue(m.hasLink("K", "C"), "양방향 곁가지는 두 방향 모두");
+    }
+
+    @Test
+    void aOneWayStepIsItsOwnForwardOnlyCorridorAndHasNoTrunk() {
+        TrafficMap m = loop();
+        assertEquals(Optional.of(new Step("O:A>B", "F")), m.stepOf("A", "B"));
+        assertEquals(Optional.of(new Step("O:C>D", "F")), m.stepOf("C", "D"));
+        assertEquals(Optional.empty(), m.stepOf("B", "A"));
+        assertEquals(Optional.empty(), m.trunkStepOf("A", "B"));
+        // 구간(corridor) 도출은 양방향 링크만 본다: 곁가지 하나만 구간이다
+        assertEquals(Set.of("C>K"), m.corridorIds());
+        assertEquals(Optional.of(new Step("C>K", "F")), m.stepOf("C", "K"));
+        assertEquals(Optional.of(new Step("C>K", "B")), m.stepOf("K", "C"));
+    }
+
+    @Test
+    void noStopNodesAreBranchesMergesAndSpurEntrancesOnOneWayLinks() {
+        TrafficMap m = loop();
+        assertTrue(m.isNoStop("B"), "갈림(나가는 길 C·G)");
+        assertTrue(m.isNoStop("E"), "합류(들어오는 길 D·G)");
+        assertTrue(m.isNoStop("C"), "곁가지 입구(들어오는 길 B·K, 나가는 길 D·K)");
+        assertFalse(m.isNoStop("A"), "평범한 차선 노드");
+        assertFalse(m.isNoStop("D"), "평범한 차선 노드");
+        assertFalse(m.isNoStop("G"), "평범한 차선 노드");
+        assertFalse(m.isNoStop("K"), "도크(단방향 링크가 닿지 않는다)");
+        assertFalse(m.isNoStop("Z"), "모르는 노드");
+        assertFalse(m.isNoStop(null));
+    }
+
+    @Test
+    void zonesCountOneWayLinksToo() {
+        TrafficMap m = loop();
+        assertEquals(Set.of("Z"), m.zonesOfNode("C"), "구역 링크 셋(B→C, C→D, C↔K)이 닿아 안");
+        assertEquals(Set.of("Z"), m.zonesOfNode("K"), "막다른 곳, 닿은 링크가 모두 구역");
+        assertEquals(Set.of(), m.zonesOfNode("B"), "입구(구역 링크 하나) 는 구역 밖");
+        assertEquals(Set.of(), m.zonesOfNode("D"), "출구(구역 링크 하나) 는 구역 밖");
+        assertEquals(Optional.of("Z"), m.zoneOfLink("C", "D"));
+        assertEquals(Optional.empty(), m.zoneOfLink("D", "C"), "없는 방향의 링크는 구역도 없다");
+    }
+
+    @Test
+    void theSameOneWayLinkListedTwiceIsOneLink() {
+        TrafficMap m = map(nodes("aisle", "A", "B", "C"), oneWay("A", "B"), oneWay("A", "B"), oneWay("B", "C"));
+        assertFalse(m.isNoStop("A"));
+        assertFalse(m.isNoStop("B"));
+    }
+
+    @Test
+    void oldAllBidirectionalLayoutsHaveNoNoStopNodes() {
+        for (TrafficFixtures.Layout layout : List.of(TrafficFixtures.bodyChain(), TrafficFixtures.mainParts(),
+                TrafficFixtures.layout97Parts())) {
+            TrafficMap m = layout.map();
+            for (String id : m.nodeIds()) {
+                assertFalse(m.isNoStop(id), "옛 지도(전부 양방향)에서는 정지 금지 노드가 없다: " + id);
+            }
+        }
     }
 }

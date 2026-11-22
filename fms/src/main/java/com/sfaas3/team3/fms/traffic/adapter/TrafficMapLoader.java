@@ -18,7 +18,7 @@ import tools.jackson.databind.JsonNode;
  * (masterdata 는 traffic 을 몰라야 하는 아래 계층이라서).
  *
  * <p>읽는 열: 노드 `node_id`·`kind`, 간선 `from_node`·`to_node`·`network`·`direction`·`traffic_zone`(없거나 빈 값이면 구역 아님).
- * 간선 방향은 "양방향"만 받는다(기준정보 로더와 같다). 여러 대가 함께 있을 수 있는 노드 종류는
+ * 간선 방향은 "양방향"과 "단방향"(from_node → to_node)만 받는다(기준정보 로더와 같다, T3-109). 여러 대가 함께 있을 수 있는 노드 종류는
  * {@link TrafficMap#DEFAULT_MULTI_OCCUPANCY_KINDS}(park)이며 이것은 <b>가정</b>이다(바꾸려면 {@link #load(Path, java.util.Collection)}).
  */
 public final class TrafficMapLoader {
@@ -36,11 +36,13 @@ public final class TrafficMapLoader {
         List<LinkSpec> links = new ArrayList<>();
         for (JsonNode e : rows(dir, "edges")) {
             String direction = JsonSupport.text(e, "direction");
-            if (!direction.equals("양방향")) {
-                throw new IllegalArgumentException("알 수 없는 간선 방향: " + direction);
-            }
+            boolean bidirectional = switch (direction) {
+                case "양방향" -> true;
+                case "단방향" -> false; // T3-109: from_node → to_node 쪽으로만
+                default -> throw new IllegalArgumentException("알 수 없는 간선 방향: " + direction);
+            };
             links.add(new LinkSpec(JsonSupport.text(e, "from_node"), JsonSupport.text(e, "to_node"),
-                    JsonSupport.textOrNull(e, "network"), JsonSupport.textOrNull(e, "traffic_zone"), true));
+                    JsonSupport.textOrNull(e, "network"), JsonSupport.textOrNull(e, "traffic_zone"), bidirectional));
         }
         return TrafficMap.of(nodes, links, multiOccupancyKinds);
     }

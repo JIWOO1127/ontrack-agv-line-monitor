@@ -32,7 +32,11 @@ import java.util.TreeSet;
  * <ul>
  *   <li>노드 용량: kind 가 {@link #DEFAULT_MULTI_OCCUPANCY_KINDS}(park)에 든 노드만 여러 대가 함께 있을 수 있다.
  *       나머지(aisle·dock·charge 등)는 한 대. 대기 노드에 네 대가 서는 배치(D_WB)와 맞추려는 가정이며 팀 확인 대상이다.</li>
- *   <li>모든 간선은 양방향이다. 단방향 간선은 지원하지 않고 거부한다.</li>
+ *   <li>간선은 양방향이거나 단방향이다(T3-109, ADR-0023). 구간·선로 도출은 <b>양방향 간선만</b> 본다. 단방향 간선 한 개는
+ *       그 간선만의 구간("O:a>b", 방향 F)이다: 반대로 가는 차가 없어 방향 잠금이 부딪치지 않는다.
+ *       통제 구역은 단방향 간선도 센다. 같은 두 노드를 단방향과 양방향으로, 또는 서로 반대인 단방향 둘로 적으면 거부한다.</li>
+ *   <li>정지 금지 노드({@link #isNoStop}): 단방향 간선이 닿고, 들어오는 길이나 나가는 길이 둘 이상인 노드(갈림·합류·곁가지 입구).
+ *       양방향 간선은 들어오는 길·나가는 길 하나씩으로 센다. 옛 지도(전부 양방향)에는 없다.</li>
  *   <li>후진·우회는 없다. 이 객체는 점유 판단만 돕고 AGV 를 되돌리지 않는다.</li>
  * </ul>
  */
@@ -74,7 +78,8 @@ public final class TrafficMap {
 
     private final Map<String, String> kindOf;
     private final Set<String> multiKinds;
-    private final Map<String, TreeSet<String>> neighbours;
+    private final Map<String, TreeSet<String>> neighbours;       // 양방향 간선만(구간·선로 도출용)
+    private final Map<String, TreeSet<String>> oneWayOut;        // 단방향 간선 a→b: oneWayOut[a] 에 b
     private final Map<Pair, String> zoneOfLink;
     private final Set<String> boundary;
     private final Map<String, List<String>> corridors;
@@ -82,12 +87,14 @@ public final class TrafficMap {
     private final Map<String, Step> trunkStepByDirectedLink = new HashMap<>();
     private final Map<String, Set<String>> zonesOfNode;
     private final Set<String> zoneIds;
+    private final Set<String> noStop;
 
     private TrafficMap(Map<String, String> kindOf, Set<String> multiKinds, Map<String, TreeSet<String>> neighbours,
-            Map<Pair, String> zoneOfLink) {
+            Map<String, TreeSet<String>> oneWayOut, Map<Pair, String> zoneOfLink) {
         this.kindOf = kindOf;
         this.multiKinds = multiKinds;
         this.neighbours = neighbours;
+        this.oneWayOut = oneWayOut;
         this.zoneOfLink = zoneOfLink;
         this.boundary = new TreeSet<>();
         this.corridors = new TreeMap<>();
@@ -97,6 +104,7 @@ public final class TrafficMap {
         buildTrunks();
         this.zonesOfNode = computeZonesOfNode();
         this.zoneIds = Collections.unmodifiableSet(new TreeSet<>(zoneOfLink.values()));
+        this.noStop = Collections.unmodifiableSet(computeNoStop());
     }
 
     public static TrafficMap of(Collection<NodeSpec> nodes, Collection<LinkSpec> links,
@@ -115,17 +123,15 @@ public final class TrafficMap {
             }
         }
         Map<String, TreeSet<String>> nbrs = new TreeMap<>();
+        Map<String, TreeSet<String>> oneWay = new TreeMap<>();
         for (String id : kinds.keySet()) {
             nbrs.put(id, new TreeSet<>());
+            oneWay.put(id, new TreeSet<>());
         }
         Map<Pair, String> zones = new HashMap<>();
-        Set<Pair> seen = new HashSet<>();
         for (LinkSpec l : links) {
             if (l == null) {
                 throw new IllegalArgumentException("links 에 null 이 있다");
-            }
-            if (!l.bidirectional()) {
-                throw new IllegalArgumentException("단방향 간선은 지원하지 않는다: " + l.from() + "->" + l.to());
             }
             if (l.from().equals(l.to())) {
                 throw new IllegalArgumentException("자기 자신을 잇는 간선: " + l.from());
@@ -134,13 +140,27 @@ public final class TrafficMap {
                 throw new IllegalArgumentException("노드 목록에 없는 노드를 잇는 간선: " + l.from() + "-" + l.to());
             }
             Pair p = Pair.of(l.from(), l.to());
-            seen.add(p);
-            nbrs.get(l.from()).add(l.to());
-            nbrs.get(l.to()).add(l.from());
+            if (l.bidirectional()) {
+                nbrs.get(l.from()).add(l.to());
+                nbrs.get(l.to()).add(l.from());
+            } else {
+                oneWay.get(l.from()).add(l.to());
+            }
             if (l.zone() != null) {
                 String previous = zones.putIfAbsent(p, l.zone());
                 if (previous != null && !previous.equals(l.zone())) {
                     throw new IllegalArgumentException("같은 간선에 다른 구역이 두 번: " + l.from() + "-" + l.to());
+                }
+            }
+        }
+        // 같은 두 노드를 단방향과 양방향으로, 또는 서로 반대인 단방향 둘로 적으면 어느 쪽을 잠글지 모호하다: 거부한다
+        for (Map.Entry<String, TreeSet<String>> e : oneWay.entrySet()) {
+            for (String to : e.getValue()) {
+                if (nbrs.get(e.getKey()).contains(to)) {
+                    throw new IllegalArgumentException("같은 두 노드에 단방향과 양방향 간선: " + e.getKey() + "-" + to);
+                }
+                if (oneWay.get(to).contains(e.getKey())) {
+                    throw new IllegalArgumentException("서로 반대인 단방향 간선 둘(양방향으로 적는다): " + e.getKey() + "-" + to);
                 }
             }
         }
@@ -150,7 +170,7 @@ public final class TrafficMap {
                 multi.add(k);
             }
         }
-        return new TrafficMap(kinds, Collections.unmodifiableSet(multi), nbrs, zones);
+        return new TrafficMap(kinds, Collections.unmodifiableSet(multi), nbrs, oneWay, zones);
     }
 
     // ------------------------------------------------------------------ 조회
@@ -163,8 +183,22 @@ public final class TrafficMap {
         return Collections.unmodifiableSet(kindOf.keySet());
     }
 
+    /** a 에서 b 로 갈 수 있는 간선이 있는가: 양방향 이웃이거나 단방향 a→b. */
     public boolean hasLink(String a, String b) {
-        return hasNode(a) && hasNode(b) && neighbours.get(a).contains(b);
+        return hasNode(a) && hasNode(b) && (neighbours.get(a).contains(b) || oneWayOut.get(a).contains(b));
+    }
+
+    /** from→to 가 단방향 간선인가. */
+    public boolean isOneWay(String from, String to) {
+        return hasNode(from) && hasNode(to) && oneWayOut.get(from).contains(to);
+    }
+
+    /**
+     * 서면 안 되는 노드(교차로)인가: 단방향 간선이 닿고, 들어오는 길이나 나가는 길이 둘 이상. 모르는 노드는 false.
+     * 정의는 tools/master-data/test_gen_loop_layout.py 의 Graph.junction 과 같다.
+     */
+    public boolean isNoStop(String nodeId) {
+        return nodeId != null && noStop.contains(nodeId);
     }
 
     /** 한꺼번에 있을 수 있는 AGV 수. 여러 대 종류(park)는 {@link Integer#MAX_VALUE}, 나머지는 1. */
@@ -192,10 +226,16 @@ public final class TrafficMap {
         return chain;
     }
 
-    /** from→to 한 걸음이 속한 구간과 방향. 간선이 없거나 노드를 모르면 비어 있다. */
+    /**
+     * from→to 한 걸음이 속한 구간과 방향. 간선이 없거나 노드를 모르면 비어 있다.
+     * 단방향 간선은 그 간선만의 구간 "O:from>to", 방향 F 다(반대 방향으로 쓰는 차가 없다).
+     */
     public Optional<Step> stepOf(String from, String to) {
         if (!hasLink(from, to)) {
             return Optional.empty();
+        }
+        if (oneWayOut.get(from).contains(to)) {
+            return Optional.of(new Step("O:" + from + ">" + to, "F"));
         }
         return Optional.ofNullable(stepByDirectedLink.get(key(from, to)));
     }
@@ -382,9 +422,50 @@ public final class TrafficMap {
         return from + "\u0000" + to;
     }
 
+    /** 방향을 빼고 본 이웃(양방향 + 단방향 양쪽 끝). 통제 구역 계산용. */
+    private Map<String, TreeSet<String>> allNeighbours() {
+        Map<String, TreeSet<String>> all = new TreeMap<>();
+        neighbours.forEach((k, v) -> all.put(k, new TreeSet<>(v)));
+        oneWayOut.forEach((from, tos) -> {
+            for (String to : tos) {
+                all.get(from).add(to);
+                all.get(to).add(from);
+            }
+        });
+        return all;
+    }
+
+    /** 단방향 간선이 닿는 노드 중 들어오는 길 ≥ 2 또는 나가는 길 ≥ 2. 양방향 간선은 들어오고 나가는 길 하나씩. */
+    private Set<String> computeNoStop() {
+        Map<String, Set<String>> in = new HashMap<>();
+        Map<String, Set<String>> out = new HashMap<>();
+        Set<String> touched = new HashSet<>();
+        neighbours.forEach((node, nb) -> {
+            for (String n : nb) {
+                out.computeIfAbsent(node, k -> new HashSet<>()).add(n);
+                in.computeIfAbsent(node, k -> new HashSet<>()).add(n);
+            }
+        });
+        oneWayOut.forEach((from, tos) -> {
+            for (String to : tos) {
+                out.computeIfAbsent(from, k -> new HashSet<>()).add(to);
+                in.computeIfAbsent(to, k -> new HashSet<>()).add(from);
+                touched.add(from);
+                touched.add(to);
+            }
+        });
+        Set<String> result = new TreeSet<>();
+        for (String n : touched) {
+            if (in.getOrDefault(n, Set.of()).size() >= 2 || out.getOrDefault(n, Set.of()).size() >= 2) {
+                result.add(n);
+            }
+        }
+        return result;
+    }
+
     private Map<String, Set<String>> computeZonesOfNode() {
         Map<String, Set<String>> out = new HashMap<>();
-        for (Map.Entry<String, TreeSet<String>> e : neighbours.entrySet()) {
+        for (Map.Entry<String, TreeSet<String>> e : allNeighbours().entrySet()) { // 단방향 간선도 센다(INT-01)
             String node = e.getKey();
             Map<String, Integer> perZone = new TreeMap<>();
             for (String n : e.getValue()) {
