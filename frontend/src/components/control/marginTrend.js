@@ -52,6 +52,15 @@ export const Y_MAX = 248
 export const BUCKET_MS = 5000 // 서버 저장 칸(5초)
 const BAND_STATES = ['CANNOT_CLEAR', 'NO_RISK', 'UNKNOWN']
 
+// 시각(ms) → x, 여유(초) → y. 선 밖에 덧그리는 것(여유시간 분석 페이지의 동그라미, T3-107)도 같은 식을 쓴다
+export function trendScale({ fromMs, toMs, width, height }) {
+  const span = toMs - fromMs
+  return {
+    x: (t) => ((t - fromMs) / span) * width,
+    y: (v) => ((Y_MAX - Math.min(Y_MAX, Math.max(Y_MIN, v))) / (Y_MAX - Y_MIN)) * height,
+  }
+}
+
 /**
  * @param items  [{at(ms), marginS, marginState}] (fetchLineMargins 결과)
  * @param fromMs,toMs  그릴 기간 [from, to)
@@ -60,9 +69,7 @@ const BAND_STATES = ['CANNOT_CLEAR', 'NO_RISK', 'UNKNOWN']
  *  - bands: 숫자가 아닌 상태(비움 불가·만차 위험 없음·판단 불가)를 점 대신 칸 구간으로. 같은 상태가 붙어 있으면 합친다
  */
 export function buildTrend(items, { fromMs, toMs, width, height }) {
-  const span = toMs - fromMs
-  const x = (t) => ((t - fromMs) / span) * width
-  const y = (v) => ((Y_MAX - Math.min(Y_MAX, Math.max(Y_MIN, v))) / (Y_MAX - Y_MIN)) * height
+  const { x, y } = trendScale({ fromMs, toMs, width, height })
   const rows = (Array.isArray(items) ? items : [])
     .filter((r) => r && Number.isFinite(r.at) && r.at >= fromMs && r.at < toMs)
     .sort((a, b) => a.at - b.at)

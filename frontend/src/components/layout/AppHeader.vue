@@ -300,6 +300,15 @@ async function onLogout() {
             >{{ unackCount > 99 ? '99+' : unackCount }}</span
           ></RouterLink
         >
+        <RouterLink to="/margins" class="tab" active-class="is-active" data-test="nav-margins">{{
+          t(
+            '여유시간 분석',
+            'Margin analysis',
+            '余裕時間分析',
+            '余量分析',
+            'Phân tích biên thời gian',
+          )
+        }}</RouterLink>
         <RouterLink to="/report" class="tab" active-class="is-active" data-test="nav-report">{{
           t('보고서', 'Report', 'レポート', '报告', 'Báo cáo')
         }}</RouterLink>

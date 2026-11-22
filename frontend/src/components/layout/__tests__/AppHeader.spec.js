@@ -38,6 +38,17 @@ describe('AppHeader', () => {
     expect(text).toContain('관제 요원 1116')
   })
 
+  it('메뉴: 여유시간 분석은 이력과 보고서 사이 (T3-107)', async () => {
+    const { wrapper } = await setup()
+    const tabs = wrapper.findAll('nav a').map((a) => a.attributes('href'))
+    expect(tabs.slice(tabs.indexOf('/history'), tabs.indexOf('/report') + 1)).toEqual([
+      '/history',
+      '/margins',
+      '/report',
+    ])
+    expect(wrapper.get('[data-test="nav-margins"]').text()).toBe('여유시간 분석')
+  })
+
   it('가짜 데이터 메뉴: 시작 시각을 고르면 저장하고 새로 고친다 (T3-67)', async () => {
     sessionStorage.clear()
     const reload = vi.fn()

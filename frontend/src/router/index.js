@@ -11,6 +11,13 @@ const titles = {
   control: ['관제', 'Control', '監視', '监控'],
   plans: ['투입 계획', 'Plans', '投入計画', '投产计划'],
   history: ['이력', 'History', '履歴', '历史记录'],
+  margins: [
+    '여유시간 분석',
+    'Margin analysis',
+    '余裕時間分析',
+    '余量分析',
+    'Phân tích biên thời gian',
+  ],
   report: ['관제 근무 정리', 'Shift report', '勤務レポート', '值班报告', 'Báo cáo ca trực'],
   admin: ['관리', 'Admin', '管理', '管理'],
 }
@@ -44,6 +51,13 @@ export const routes = [
     name: 'history',
     component: () => import('@/views/HistoryView.vue'),
     meta: { title: '이력' },
+  },
+  {
+    // 여유시간 분석 (T3-107). GET /api/line-margins 는 OPERATOR 이상 → 로그인한 모든 역할
+    path: '/margins',
+    name: 'margins',
+    component: () => import('@/views/MarginsView.vue'),
+    meta: { title: '여유시간 분석' },
   },
   {
     // 관제 근무 정리 보고서 (T3-72). 이력과 같은 조회 API만 쓴다 → 로그인한 모든 역할

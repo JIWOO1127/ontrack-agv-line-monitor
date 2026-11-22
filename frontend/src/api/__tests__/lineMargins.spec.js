@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchLineMargins, fetchLineStopCauses } from '../lineMargins'
 import { fakeLineMargins, fakeLineStopCauses } from '../fake/lineMargins'
+import { findStopRiskIntervals } from '@/domain/marginAnalysis'
 
 const FROM = Date.parse('2026-11-21T09:30:00+09:00')
 const TO = Date.parse('2026-11-21T10:00:00+09:00')
@@ -149,6 +150,18 @@ describe('가짜 데이터 (VITE_API_MODE=fake)', () => {
     const common = later.find((r) => Date.parse(r.at) === FROM + 120_000)
     const before = fakeLineMargins(FROM, TO).items.find((r) => Date.parse(r.at) === FROM + 120_000)
     expect(common).toEqual(before)
+  })
+
+  it('1시간이면 여유시간 분석 페이지에 정지 위험 구간 4개·결정 원인 2~3종이 보인다 (T3-107)', async () => {
+    const from = Date.parse('2026-11-21T09:00:00+09:00')
+    const intervals = findStopRiskIntervals(await fetchLineMargins(from, from + 3600_000))
+    expect(intervals).toHaveLength(4)
+    const causes = new Set(intervals.map((r) => r.primaryCause))
+    expect(causes.size).toBeGreaterThanOrEqual(2)
+    expect(causes.size).toBeLessThanOrEqual(3)
+    // 비움 불가 구간(동그라미가 그래프 맨 아래)과 숫자 구간이 둘 다 있다
+    expect(intervals.some((r) => r.cannotClear)).toBe(true)
+    expect(intervals.some((r) => !r.cannotClear)).toBe(true)
   })
 
   it('원인 집계는 docs 예시 값, from·to 는 요청한 기간', () => {

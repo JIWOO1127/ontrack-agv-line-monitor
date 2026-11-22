@@ -46,6 +46,16 @@ describe('라우터 가드', () => {
     expect(document.title).toBe('이력 · OnTrack')
   })
 
+  it('여유시간 분석(/margins)은 로그인한 사람이 볼 수 있고 제목이 바뀐다 (T3-107)', async () => {
+    const r = make()
+    await r.push('/margins')
+    expect(r.currentRoute.value.name).toBe('login')
+    await useSessionStore().login('20261116', 'pw1')
+    await r.push('/margins')
+    expect(r.currentRoute.value.name).toBe('margins')
+    expect(document.title).toBe('여유시간 분석 · OnTrack')
+  })
+
   it('로그인한 사람이 /login 에 오면 redirect(앱 안 경로만)로 보낸다', async () => {
     await useSessionStore().login('20261116', 'pw1')
     const r = make()
