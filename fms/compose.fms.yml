@@ -26,4 +26,4 @@ services:
       FMS_TICK_MS: "1000"
     volumes:
       # 기준정보는 팀 저장소의 정본을 그대로 읽는다(읽기 전용). 다른 위치를 쓰려면 MASTER_DATA_DIR.
-      - ${MASTER_DATA_DIR:-../docs/design/master-data}:/app/master-data:ro
+      - ${MASTER_DATA_DIR:-../docs/design/master-data-loop}:/app/master-data:ro

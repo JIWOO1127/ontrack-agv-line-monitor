@@ -28,7 +28,7 @@ services:
     volumes:
       - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
-  redis:                      # T3-73 FMS 배차 기록 보관. FMS 가 fms.journal.enabled=true 일 때만 쓴다
+  redis:                      # T3-73 FMS 배차 기록 보관. FMS 기본값(fms.journal.enabled=true, T3-115)이 쓴다
     image: redis:7.4          # 태그 고정 (latest 금지, AGENTS.md §2)
     command: ["redis-server", "--appendonly", "yes"]   # 재시작해도 기록 유지
     ports:
@@ -49,7 +49,7 @@ services:
       # 기준정보 JSON 임시 구현 (T3-8 D-042). M7이 생기면 지운다
       MASTER_DATA_DIR: /app/master-data
     volumes:
-      - ./docs/design/master-data:/app/master-data:ro
+      - ./docs/design/master-data-loop:/app/master-data:ro   # 단방향 순환로 지도 (T3-115, ADR-0023)
     ports:
       - "8080:8080"
     depends_on:

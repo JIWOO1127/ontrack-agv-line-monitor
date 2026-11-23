@@ -29,15 +29,16 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="agv", description="AGV 시뮬레이터(VDA 5050). AGV 대수는 기준정보 AGV 시트의 행 수.")
     p.add_argument("--host", default=os.environ.get("MQTT_HOST", "localhost"))
     p.add_argument("--port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
-    p.add_argument("--master-data", default=None, help="기준정보 폴더(기본: docs/design/master-data)")
+    p.add_argument("--master-data", default=str(masterdata.LOOP_DIR),
+                   help="기준정보 폴더(기본: docs/design/master-data-loop, T3-115)")
     p.add_argument("--kind", action="append", help="이 종류만 켠다(차체, 부품). 여러 번 쓸 수 있다. 기본: 전부")
     p.add_argument("--disable", action="append", default=[], metavar="AGV_ID", help="이 AGV 는 켜지 않는다(1대 끄기)")
     p.add_argument("--drop", action="append", default=[], type=parse_drop, metavar="AGV_ID@초",
                    help="켠 뒤 N초에 이 AGV 의 통신을 끊는다(통신 끊김 시험). 예: AGV-B02@30")
     p.add_argument("--recover", action="append", default=[], type=parse_drop, metavar="AGV_ID@초",
                    help="--drop한 로봇을 같은 메모리로 복귀. 예: AGV-B02@45. 취소 확인 전 기존 주문 재개 안 함")
-    p.add_argument("--handling-mode", choices=["auto", "explicit"], default="auto",
-                   help="explicit: pick/drop 액션으로만 취급. auto: 액션/미확정 경로가 없는 기존 주문에 한해 위치 기반 취급")
+    p.add_argument("--handling-mode", choices=["auto", "explicit"], default="explicit",
+                   help="explicit(기본, T3-115): pick/drop 액션으로만 취급. auto: 액션/미확정 경로가 없는 기존 주문에 한해 위치 기반 취급")
     p.add_argument("--dwell-sec", type=float, default=5.0, help="싣고 내리느라 서 있는 시간(초). 기본 5")
     p.add_argument("--battery", type=float, default=100.0, help="처음 배터리 %%")
     p.add_argument("--time-scale", type=float, default=1.0, help="시간 배속(주행·정지 시간만 빨라진다. state 주기는 그대로)")

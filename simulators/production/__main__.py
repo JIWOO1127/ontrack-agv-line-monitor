@@ -36,7 +36,8 @@ def main(argv=None):
     p.add_argument("--checkpoint", default=None, metavar="JSON_PATH",
                    help="OPC UA 모드의 로컬 상태 저장·자동 복원. 기존 파일 오류는 시작 중단. BF/운송 경계는 FMS 대조 전 재개 보류")
     p.add_argument("--duration", type=float, default=None, help="실제 실행 초. 생략하면 종료 신호까지")
-    p.add_argument("--master-data", default=None, help="기준정보 폴더(기본: docs/design/master-data)")
+    p.add_argument("--master-data", default=str(masterdata.LOOP_DIR),
+                   help="기준정보 폴더(기본: docs/design/master-data-loop, T3-115)")
     p.add_argument("--seed", type=int, default=0, help="같은 seed 면 같은 결과")
     p.add_argument("--ng-rate", type=float, default=0.0, help="판정(셀·Q1~Q3)이 NG 일 확률 0~1")
     p.add_argument("--time-scale", type=float, default=1.0,

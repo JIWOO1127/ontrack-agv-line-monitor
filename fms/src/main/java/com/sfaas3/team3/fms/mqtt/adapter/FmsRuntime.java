@@ -90,6 +90,7 @@ public final class FmsRuntime {
     private volatile long tickFailures;
     private boolean started;
     private final boolean trafficEnabled;
+    private final boolean preStageEnabled; // T3-115: 기본값 확인용
     private final Clock clock;
 
     public FmsRuntime(Config cfg, Clock clock) throws org.eclipse.paho.client.mqttv3.MqttException {
@@ -155,7 +156,8 @@ public final class FmsRuntime {
             handler.enablePark(new ParkPolicy(masterData.settings().parkReturnAfter(), masterData.homeNodeOfAgv(), types),
                     (agv, from) -> pathHome(routes, agv, from));
         }
-        if (preStage.enabled()) { // T3-ZZZ: FMS_PRESTAGE_ENABLED=true 일 때만(기본 꺼짐)
+        this.preStageEnabled = preStage.enabled();
+        if (preStage.enabled()) { // T3-111: FMS_PRESTAGE_ENABLED (T3-115부터 기본 켜짐)
             enablePreStage(routes, preStage);
         }
         this.resync = new ResyncResponder(bus, journal); // 다시 보낼 때는 원래 bus(또 남기지 않게)
@@ -200,6 +202,11 @@ public final class FmsRuntime {
 
     public boolean trafficEnabled() {
         return trafficEnabled;
+    }
+
+    /** 2구간 선행 대기를 켰는가(T3-111). 기본값 확인용(T3-115) */
+    public boolean preStageEnabled() {
+        return preStageEnabled;
     }
 
     /** AGV 의 통로망 안에서 지금 노드 → 자기 대기 자리 노드 최단 경로. 대기 자리나 길이 없으면 비어 있다. */

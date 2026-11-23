@@ -27,7 +27,7 @@ python -m agv --host localhost --port 1883 --handling-mode explicit # 새 FMS pi
 | `--disable AGV-B04` | 이 AGV 는 켜지 않는다(1대 끄기). FMS 는 state 를 받은 적 없는 AGV 를 후보로 쓰지 않는다 |
 | `--drop AGV-B02@30` | 켠 뒤 30초에 그 AGV 의 통신을 DISCONNECT 없이 끊는다 → state 가 멈추고 브로커가 Last Will(`CONNECTIONBROKEN`)을 낸다. FMS 는 진행 중 task 를 `BLOCKED` 로 둔다 |
 | `--recover AGV-B02@45` | drop 후 같은 로봇 메모리로 복귀. 기존 주문 자동 재개 없이 FMS cancelOrder 대기 |
-| `--handling-mode explicit` | 노드 pick/drop으로만 적재·하역. 기본 auto는 기존 무액션·전 구간 확정 주문의 위치 기반 취급 호환 |
+| `--handling-mode explicit` | 노드 pick/drop으로만 적재·하역. 기본은 explicit(T3-115). auto는 기존 무액션·전 구간 확정 주문의 위치 기반 취급 호환 |
 | `--dwell-sec 5` | 싣고 내리느라 서 있는 시간(초). 기본 5 |
 | `--battery 100` | 처음 배터리 % |
 | `--time-scale 3` | 주행·정지 시간 배속(state 주기는 그대로) |

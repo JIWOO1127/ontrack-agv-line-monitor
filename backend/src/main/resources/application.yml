@@ -23,8 +23,9 @@ spring:
 ontrack:
   master-data:
     enabled: ${MASTER_DATA_ENABLED:true}
-    # 상대 경로는 프로세스 작업 폴더 기준. 기본값은 backend/ 에서 실행할 때(./gradlew bootRun, 테스트)
-    dir: ${MASTER_DATA_DIR:../docs/design/master-data}
+    # 상대 경로는 프로세스 작업 폴더 기준. 기본값은 backend/ 에서 실행할 때(./gradlew bootRun)
+    # 기본 지도는 단방향 순환로(master-data-loop, T3-115). 시험은 test 설정에서 옛 지도로 고정한다
+    dir: ${MASTER_DATA_DIR:../docs/design/master-data-loop}
     # true: master_data_version 표(Flyway V7)에 버전으로 둔다. 비었을 때만 JSON을 버전 1로 넣고,
     # 그 뒤로는 DB 최신 버전을 쓴다(Excel 반영이 재시작 후에도 유지). false: 메모리(재시작하면 JSON으로 돌아감)
     load-to-db: ${MASTER_DATA_LOAD_TO_DB:false}

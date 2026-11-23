@@ -43,11 +43,14 @@ docker compose -f compose.fms.yml down
 |---|---|---|
 | `FMS_MQTT_URL` | `tcp://localhost:1883` | 브로커 주소. compose에서는 컨테이너 안 주소 `tcp://mqtt:1883`으로 고정 |
 | `FMS_MQTT_CLIENT_ID` | `fms-1` | MQTT client_id(`프로그램-번호` 형식). **FMS는 한 개만** 띄웁니다 |
+| `FMS_TRAFFIC_ENABLED` | `true` | 교차로 점유(T3-42). 단방향 순환로 지도 전제. 옛 지도면 `false` (T3-115) |
+| `FMS_JOURNAL_ENABLED` | `true` | 배차 기록 Redis 보관(T3-73). Redis가 없어도 FMS는 돈다(경고만) (T3-115) |
+| `FMS_PRESTAGE_ENABLED` | `true` | 2구간 선행 대기(T3-111) (T3-115) |
 | `FMS_MASTER_DATA_DIR` | `master-data` | 기준정보 JSON 폴더(컨테이너: `/app/master-data`로 마운트) |
 | `FMS_TICK_MS` | `1000` | 통신 끊김 점검·배차 주기(ms) |
 | `FMS_MQTT_CONNECT_ATTEMPTS` | `30` | 브로커 연결 재시도 횟수(1초 간격) |
 | `FMS_BROKER_PORT` | `1884` | (compose 전용) 브로커의 호스트 포트 |
-| `MASTER_DATA_DIR` | `../docs/design/master-data` | (compose 전용) 마운트할 기준정보 위치 |
+| `MASTER_DATA_DIR` | `../docs/design/master-data-loop` | (compose 전용, T3-115) 마운트할 기준정보 위치 |
 | `FMS_E2E_MQTT_URL` | (없음) | (테스트 전용) 이미 떠 있는 FMS를 대상으로 `MosquittoE2ETest`를 실행할 브로커 |
 
 ## 3. 구현 범위

@@ -65,6 +65,15 @@ python -m agv --host 127.0.0.1 --port 1883
 
 교통 제어를 켠 시연은 새 지도 `docs/design/master-data-loop/`로 한다(ADR-0023). 옛 지도에서 교통을 켜면 차체 셀 통로에서 교착이 날 수 있다(11/21 리허설).
 
+**T3-115(11/23)부터 이 구성이 기본값이다.** 옵션 없이 띄우면 백엔드·FMS·생산·AGV 시뮬레이터가 모두 `master-data-loop`를 읽고, FMS는 교차로 점유·배차 기록 Redis 보관·2구간 선행 대기가 켜진 채로 뜬다. AGV 시뮬레이터 기본 취급은 `explicit`이다. 아래 표의 옵션은 기본값과 같으므로 생략해도 된다.
+
+| 끄거나 옛 지도로 돌릴 때 | 환경 변수·옵션 |
+| --- | --- |
+| 교차로 점유 끔 | `FMS_TRAFFIC_ENABLED=false` |
+| 배차 기록 보관 끔 | `FMS_JOURNAL_ENABLED=false` |
+| 2구간 선행 대기 끔 | `FMS_PRESTAGE_ENABLED=false` |
+| 옛 지도 | 백엔드 `MASTER_DATA_DIR=../docs/design/master-data`, FMS `--fms.master-data-dir=...`, 시뮬레이터 `--master-data <저장소>/docs/design/master-data`, 그리고 반드시 `FMS_TRAFFIC_ENABLED=false` |
+
 **시작 전 정리**
 
 - 옛 지도로 떠 있던 생산·AGV 시뮬레이터와 FMS를 모두 끈다. 옛 노드 ID 메시지가 섞이면 위치 불일치가 난다.

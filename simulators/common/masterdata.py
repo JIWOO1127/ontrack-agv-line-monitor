@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "docs" / "design" / "master-data"
+# 실행(CLI) 기본 지도: 단방향 순환로 (T3-115, ADR-0023). load()의 기본값(DEFAULT_DIR)은 시험이 쓰므로 그대로 둔다
+LOOP_DIR = Path(__file__).resolve().parents[2] / "docs" / "design" / "master-data-loop"
 
 
 @dataclass(frozen=True)
