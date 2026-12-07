@@ -158,6 +158,62 @@ class JdbcTrackingRepositoryTest {
         assertThat(snapshot.vehicleEvents()).containsExactly(register);
     }
 
+    // #3 agv_state.order_id 길이. a(40자)와 b(41자)는 orderId만 다르다: b만 실패하면 넘친 칸은 order_id다
+    @Test
+    void a_orderId_40자가_든_AGV_상태가_저장된다() {
+        String orderId = "PARK-STAGE-S2-AGV-B01-1796317409715-1101"; // FMS 모양, 번호 4자리
+        assertThat(orderId).hasSize(40);
+
+        repository.saveAgv(agvWithOrder(orderId));
+
+        assertThat(repository.loadAll().agvs()).containsExactly(agvWithOrder(orderId));
+    }
+
+    @Test
+    void b_FMS_PARK_STAGE_모양_41자_orderId가_든_AGV_상태가_저장된다() {
+        // 번호가 10,000을 넘으면 41자가 된다 (loadtest-missing-events.md §11)
+        String orderId = parkStageOrderId("S2", "AGV-B01", 1796317409715L, 10000);
+        assertThat(orderId).isEqualTo("PARK-STAGE-S2-AGV-B01-1796317409715-10000").hasSize(41);
+
+        repository.saveAgv(agvWithOrder(orderId));
+
+        assertThat(repository.loadAll().agvs()).containsExactly(agvWithOrder(orderId));
+    }
+
+    @Test
+    void orderId_64자_경계값이_든_AGV_상태가_저장된다() {
+        String orderId = "O".repeat(64); // fms_task.task_id varchar(64)와 같은 길이
+        assertThat(orderId).hasSize(64);
+
+        repository.saveAgv(agvWithOrder(orderId));
+
+        assertThat(repository.loadAll().agvs()).containsExactly(agvWithOrder(orderId));
+    }
+
+    @Test
+    void 같은_41자_orderId_AGV_상태를_두_번_저장해도_한_줄이고_값이_같다() {
+        AgvStatus state = agvWithOrder(parkStageOrderId("S2", "AGV-B01", 1796317409715L, 10000));
+
+        repository.saveAgv(state);
+        repository.saveAgv(state);
+
+        assertThat(count(jdbc, "agv_state")).isEqualTo(1);
+        assertThat(repository.loadAll().agvs()).containsExactly(state);
+    }
+
+    /** FMS PARK-STAGE order ID와 같은 모양 (fms FmsMqttHandler.java:1469-1470) */
+    private static String parkStageOrderId(String cellId, String agvId, long epochMillis, int seq) {
+        return "PARK-STAGE-" + cellId + "-" + agvId + "-" + epochMillis + "-" + seq;
+    }
+
+    /** 남은 노드·엣지 수는 저장하지 않으므로 null로 둔다: 다시 읽은 값과 그대로 비교할 수 있다 */
+    private static AgvStatus agvWithOrder(String orderId) {
+        return new AgvStatus("AGV-B01", 12.5, 30.0, 1.57, "N-BF-OUT", true, 82.5, orderId,
+                List.of(new Load("PV5-261116-0001", "BODY")),
+                List.of(new AgvError("ROUTE_BLOCKED", "WARNING", "앞 AGV 대기")),
+                null, null, false, 42, T0, T0_RECEIVED);
+    }
+
     private static LineState bufferLine() {
         return new LineState("BF", LineCondition.RUN, 1, 2, null, T0, T0_RECEIVED);
     }
