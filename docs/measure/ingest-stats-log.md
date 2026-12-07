@@ -1,6 +1,6 @@
 # 수집 처리 요약 로그 (`ingest_stats`) 형식
 
-> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a). 측정 스크립트가 이 형식을 읽는다.
+> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a), 상태 지연 키는 이슈 #6 (PR4-b). 측정 스크립트가 이 형식을 읽는다.
 > **키는 더하기만 한다. 지우거나 이름을 바꾸지 않는다.** 바꾸면 스크립트가 깨진다.
 
 ## 1. 어디에, 얼마나 자주
@@ -16,13 +16,14 @@
 한 줄이다. 맨 앞은 `ingest_stats`이고, 그 뒤는 공백으로 나눈 `key=value`다. 키와 값은 영문과 숫자만 쓰고, 값에 공백이 없다.
 
 ```
-ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=…
+ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=… lat_n=… lat_neg=… lat_max_s=… lat_p50_s=… lat_p95_s=… lat_p99_s=… lat_pmax_s=… lat_le_s=0.01,0.015,…,700 lat_b=…,…
 ```
 
 - 키 순서는 위와 같다. 값이 0이어도 모든 키를 적는다.
 - `period_s`는 설정한 주기(초)다. 1초보다 작으면 소수로 적는다(예: `0.5`).
-- **나머지 값은 모두 앱이 시작한 뒤의 누적이다.** 요약 로그를 찍어도 0으로 돌아가지 않는다.
+- **나머지 값은 `lat_p50_s`·`lat_p95_s`·`lat_p99_s`·`lat_pmax_s`를 빼고 모두 앱이 시작한 뒤의 누적이다.** 요약 로그를 찍어도 0으로 돌아가지 않는다.
   주기 값은 읽는 쪽이 앞 줄과의 차이로 구한다. 앱을 다시 켜면 값이 0부터 다시 시작한다.
+- `lat_*` 키(#6)는 기존 키 뒤에 붙였다. 기존 키의 순서와 뜻은 그대로다.
 
 ### 2.1 키
 
@@ -39,6 +40,14 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 | `fail_other` | 실패 중 그 밖(예: 커밋 실패 `TransactionSystemException`, 코드 오류) |
 | `rej_<이유>` | 거부 이유별 수. `RejectReason` 값 전부. `TrackingService`가 이미 세는 값을 읽는다 |
 
+| `lat_n` | 상태 지연 표본 수(누적). `lat_b` 합과 같다. 2.2 |
+| `lat_neg` | 그중 지연이 음수인 수(누적). 2.2 |
+| `lat_max_s` | 지연 최대(누적, 정확한 값, 초, ms까지). 표본이 없으면 `-` |
+| `lat_p50_s` `lat_p95_s` `lat_p99_s` | **이번 주기**(앞 줄 뒤) 백분위가 든 칸의 위 경계(초). 표본이 없으면 `-`, 넘침 칸이면 `inf` |
+| `lat_pmax_s` | **이번 주기**에 수가 늘어난 가장 높은 칸의 위 경계(초). 주기 최대가 든 칸이다. 표본이 없으면 `-` |
+| `lat_le_s` | 칸의 위 경계 목록(초, 쉼표). 매 줄 같다. 줄만 보고 `lat_b`를 읽을 수 있게 넣었다 |
+| `lat_b` | 칸별 표본 수(누적, 쉼표). 칸 수 = 경계 수 + 1(마지막은 넘침 칸) |
+
 - 종류(`<종류>`)는 토픽 끝으로 나눈다.
   - `state`: 토픽이 `/status`, `/data`, `/state`로 끝남. 설비 status·data, 라인 status, AGV state다. `TrackingRunner.SNAPSHOT_TOPICS`와 같은 묶음이다.
   - `event`: 그 밖. 설비 event, 차량 event, `fms/task`, `fms/assignment`다.
@@ -48,6 +57,77 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
   - 커밋 실패 `TransactionSystemException`은 `DataAccessException`이 아니다. 그래서 `other`로 센다.
   - 두 경우 모두 `IngestStatsTest`에 테스트로 고정했다.
 
+### 2.2 상태 지연 히스토그램 (#6 PR4-b)
+
+**무엇을 재나.** 지연 = 수신 시각(서버 시계, `handle`이 메시지를 받은 때) − 메시지 `ts`. DB 방식 `last_received_at − last_ts`와 같은 두 시각이다.
+
+**무엇이 들어가나(D20).**
+- 설비 status, 라인 status, AGV state 중 `handle`이 반영한 것(ACCEPTED)만 들어간다.
+- 설비 data(DB에 안 씀)와 사건(설비 event, 차량 event, `fms/*`)은 넣지 않는다.
+- 거부, 중복, 옛 값은 넣지 않는다.
+- **그래서 `lat_n`은 `ok_state`와 다르다.** `ok_state`에는 설비 data가 들어가지만 `lat_n`에는 들어가지 않는다. 반대로 커밋 단계에서 실패한 상태 메시지는 `lat_n`에 들어가고 `ok_state`가 아니라 `fail_state`에 들어간다(아래 "기록 시점").
+
+**기록 시점.** `TrackingService.handle`에서 `apply`(메모리 반영 → 저장 SQL → 화면 알림)가 끝난 뒤, 커밋 전이다.
+- 저장 SQL이 `apply` 안에서 실패하면 예외로 기록 줄에 닿지 않는다. **기록되지 않는다.**
+- 커밋은 트랜잭션 프록시가 `handle` 밖에서 한다. **커밋 단계에서 실패한 메시지는 기록된다.**
+
+**칸.** 위 경계(초) 30개, 칸 31개(D24, 1–1.5–2–3–5–7 반복).
+
+```
+0.01 0.015 0.02 0.03 0.05 0.07 0.1 0.15 0.2 0.3 0.5 0.7 1 1.5 2 3 5 7 10 15 20 30 50 70 100 150 200 300 500 700
+```
+
+- 한 칸은 `(아래 경계, 위 경계]`다. 경계와 같은 값은 그 경계를 위 경계로 갖는 칸에 들어간다(예: 정확히 1초는 `0.7 ~ 1` 칸).
+- 0번 칸은 0.01초 이하 전부다. **음수 지연도 0번 칸에 넣고 `lat_neg`로 따로 센다**(D22). 음수는 ts가 수신 시각보다 0~5초 미래일 때 생긴다. 5초를 넘으면 거부라 들어가지 않는다.
+- 30번 칸(넘침)은 700초 초과다. 백분위가 여기 들면 `inf`로 적는다.
+- 경계를 고른 이유: 기준선 범위(×1 p99 0.070초 ~ ×20 최대 215.8초, `loadtest-baseline.md` §2)를 덮고, 통과 기준 1초·5초를 경계로 넣었다.
+
+**백분위 읽는 법.**
+- 순위는 nearest-rank `ceil(p/100 × n)`번째다. `tools/loadtest/analyze.py`의 `percentile`과 같은 순위다.
+- **보고되는 값은 그 순위의 표본이 든 칸의 위 경계다. 진짜 값은 그보다 작거나 같고, 그 칸의 아래 경계보다는 크다.**
+- 통과 기준 "p99 ≤ 1초"는 구간 폭과 관계없이 그대로 판정된다: 1이 경계이므로 `lat_p99_s ≤ 1` ⇔ 진짜 p99 ≤ 1 (계산).
+- **통과 기준은 "최대 5초 미만"인데, 칸은 "5초 이하"다.** 이 기준은 "5 위 칸(`lat_b`의 17번 칸부터)의 주기 차이가 모두 0"으로 판정한다. 그러면 정확히 5.000000000초인 표본은 5 이하 칸에 들어가 통과로 잡힌다. ns 단위라 실제로 나올 일은 거의 없다(가정).
+- 주기 최대 `lat_pmax_s`도 칸의 위 경계다. 정확한 최대는 누적 `lat_max_s`뿐이다(비우지 않는 원칙, D19).
+
+**칸별 최대 오차.** 진짜 값이 `(L, U]` 안이면 보고값은 `U`다. 보고값은 진짜 값보다 최대 `U − L`초, 비율로 최대 `U/L − 1`만큼 크다(계산).
+
+| 칸 | 아래 경계 L (초과) | 위 경계 U (이하) | 폭 U − L (초) | 최대 과대 비율 U/L − 1 |
+| --- | --- | --- | --- | --- |
+| 0 | (없음, 음수 포함) | 0.01 | - | 정할 수 없음(아래 경계 없음) |
+| 1 | 0.01 | 0.015 | 0.005 | 50% |
+| 2 | 0.015 | 0.02 | 0.005 | 33% |
+| 3 | 0.02 | 0.03 | 0.01 | 50% |
+| 4 | 0.03 | 0.05 | 0.02 | 67% |
+| 5 | 0.05 | 0.07 | 0.02 | 40% |
+| 6 | 0.07 | 0.1 | 0.03 | 43% |
+| 7 | 0.1 | 0.15 | 0.05 | 50% |
+| 8 | 0.15 | 0.2 | 0.05 | 33% |
+| 9 | 0.2 | 0.3 | 0.1 | 50% |
+| 10 | 0.3 | 0.5 | 0.2 | 67% |
+| 11 | 0.5 | 0.7 | 0.2 | 40% |
+| 12 | 0.7 | 1 | 0.3 | 43% |
+| 13 | 1 | 1.5 | 0.5 | 50% |
+| 14 | 1.5 | 2 | 0.5 | 33% |
+| 15 | 2 | 3 | 1 | 50% |
+| 16 | 3 | 5 | 2 | 67% |
+| 17 | 5 | 7 | 2 | 40% |
+| 18 | 7 | 10 | 3 | 43% |
+| 19 | 10 | 15 | 5 | 50% |
+| 20 | 15 | 20 | 5 | 33% |
+| 21 | 20 | 30 | 10 | 50% |
+| 22 | 30 | 50 | 20 | 67% |
+| 23 | 50 | 70 | 20 | 40% |
+| 24 | 70 | 100 | 30 | 43% |
+| 25 | 100 | 150 | 50 | 50% |
+| 26 | 150 | 200 | 50 | 33% |
+| 27 | 200 | 300 | 100 | 50% |
+| 28 | 300 | 500 | 200 | 67% |
+| 29 | 500 | 700 | 200 | 40% |
+| 30 | 700 | (없음, `inf`) | - | 정할 수 없음(위 경계 없음) |
+
+- 기준선 값을 이 칸에 넣으면(계산, `loadtest-baseline.md` §2): ×1 p50 0.032 → `0.05`, p95 0.064 → `0.07`, p99 0.070 → `0.07`, 최대 0.172 → `0.2`. ×1의 p95와 p99는 같은 칸이라 구분되지 않는다.
+- 이 오차는 눈금 맞추기 측정에서 DB 쪽 지연 값도 같은 경계로 나눠 칸별 수를 비교하면 사라진다(계획 `docs/plan/1-ingest-reliability.md` "눈금 맞추기 측정").
+
 ## 3. 검산식
 
 종류마다 아래가 맞아야 한다.
@@ -56,12 +136,16 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 recv_<종류> = ok_<종류> + dup_<종류> + stale_<종류> + rej_<종류> + fail_<종류>
 rej_state + rej_event = rej_MALFORMED + rej_UNKNOWN_TOPIC + rej_MISSING_FIELD + rej_UNKNOWN_ID + rej_INVALID_VALUE + rej_FUTURE_TS
 fail_state + fail_event = fail_transient + fail_nontransient + fail_other
+lat_n = lat_b 의 합
+lat_neg ≤ lat_b 의 0번 칸
 ```
 
 - **처리 중인 메시지가 없을 때만 정확히 맞는다.**
 - 실행 중에는 한 줄 안에서 `recv`가 결과 합보다 처리 중인 수만큼 클 수 있다. 지금은 콜백 스레드가 1개라 최대 1이다.
 - `rej_<이유>`는 `handle` 안에서, `rej_<종류>`는 `handle`이 반환된 뒤에 센다. 그래서 둘째 식도 실행 중에는 1만큼 어긋날 수 있다.
 - 칸마다 따로 읽으므로 한 줄이 한 순간의 값이 아니다(잠금 없음).
+- `lat_n = lat_b 합`은 실행 중에도 항상 맞는다(한 줄의 `lat_n`을 그 줄의 `lat_b`에서 더해 만든다). `lat_neg ≤ 0번 칸`도 항상 맞는다(기록은 칸 → 음수 순서, 읽기는 음수 → 칸 순서).
+- `lat_n`과 `ok_state`는 같지 않다(2.2).
 
 ## 4. 로그 식별자 `msg_key`
 
@@ -80,3 +164,8 @@ fail_state + fail_event = fail_transient + fail_nontransient + fail_other
 - `ok`는 커밋까지 성공했다는 뜻이다. 브로커 응답(PUBACK)을 보냈는지는 세지 않는다. 지금은 `messageArrived`가 반환되면 Paho가 응답한다.
 - `fail`이어도 메모리와 화면 알림은 이미 바뀌었을 수 있다. 중복 기억에도 이미 들어가 있다. 이것은 기존 동작이고(계획 1.4), 이 로그는 그것을 보이게만 한다.
 - 메시지마다 하는 일은 `LongAdder` 증가 2번과 토픽 `endsWith` 최대 3번이다. 비용은 "작다"로 추정만 했다(가정). 눈금 맞추기 측정에서 확인한다.
+- 상태 지연(#6)은 반영된 상태 메시지마다 `instanceof` 최대 3번, 경계 30개 이진 탐색, `LongAdder` 증가 1~2번, `LongAccumulator` 1번을 더한다. 비용은 위와 같이 추정만 했다(가정).
+- **상태 지연은 커밋 단계에서 실패한 메시지도 센다**(2.2 "기록 시점"). 저장 SQL에서 실패한 메시지는 세지 않는다.
+- **백분위는 칸 폭만큼 거칠다**(2.2 표). 정확한 값은 누적 최대 `lat_max_s`뿐이다.
+- 상태 지연은 UPSERT·커밋 시간을 포함하지 않는다. 사건 지연은 재지 않는다.
+- DB 방식(`tools/loadtest/sampler.py`)은 장비마다 2초 창의 마지막 행만 본다. 앱 히스토그램은 반영한 상태 메시지 전부를 센다. 그래서 표본 수가 다르다.

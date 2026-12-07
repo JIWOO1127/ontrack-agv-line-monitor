@@ -114,6 +114,6 @@ public class TrackingConfig {
                                   java.time.Duration statsLogInterval) {
         return new TrackingRunner(trackingService, messageSubscriber, resyncRequestService,
                 java.time.Duration.ofSeconds(2), 30, // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
-                new IngestStats(trackingService::rejectedCount), statsLogInterval);
+                new IngestStats(trackingService::rejectedCount, trackingService.stateLatency()), statsLogInterval);
     }
 }

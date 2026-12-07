@@ -80,7 +80,7 @@ public class TrackingRunner implements SmartLifecycle {
                           Duration resyncRetryEvery, int resyncMaxAttempts) {
         // 요약 로그 없이(0). 개수는 그대로 센다 (#5)
         this(service, subscriber, resync, resyncRetryEvery, resyncMaxAttempts,
-                new IngestStats(service::rejectedCount), Duration.ZERO);
+                new IngestStats(service::rejectedCount, service.stateLatency()), Duration.ZERO);
     }
 
     /**

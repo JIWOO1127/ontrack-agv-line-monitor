@@ -18,7 +18,14 @@ class IngestStatsTest {
 
     /** 거부 이유별 개수는 TrackingService 가 센다. 여기서는 가짜 값으로 둔다 */
     private final Map<RejectReason, Long> rejectedByReason = new EnumMap<>(RejectReason.class);
-    private final IngestStats stats = new IngestStats(r -> rejectedByReason.getOrDefault(r, 0L));
+    /** 상태 지연은 TrackingService 가 기록한다(#6). 여기서는 직접 넣는다 */
+    private final LatencyHistogram latency = new LatencyHistogram();
+    private final IngestStats stats = new IngestStats(r -> rejectedByReason.getOrDefault(r, 0L), latency);
+
+    /** D24 경계 목록과 빈 구간 31칸. 요약 줄 끝에 그대로 나온다 */
+    private static final String LE = "0.01,0.015,0.02,0.03,0.05,0.07,0.1,0.15,0.2,0.3,0.5,0.7,1,1.5,2,3,5,7,10,15,20,30,50,"
+            + "70,100,150,200,300,500,700";
+    private static final String EMPTY_BUCKETS = String.join(",", java.util.Collections.nCopies(31, "0"));
 
     @Test
     void kindIsStateForSnapshotTopicsAndEventOtherwise() {
@@ -39,7 +46,43 @@ class IngestStatsTest {
                 + " recv_event=0 ok_event=0 dup_event=0 stale_event=0 rej_event=0 fail_event=0"
                 + " fail_transient=0 fail_nontransient=0 fail_other=0"
                 + " rej_MALFORMED=0 rej_UNKNOWN_TOPIC=0 rej_MISSING_FIELD=0 rej_UNKNOWN_ID=0"
-                + " rej_INVALID_VALUE=0 rej_FUTURE_TS=0");
+                + " rej_INVALID_VALUE=0 rej_FUTURE_TS=0"
+                // #6 PR4-b: 기존 키 뒤에 더하기만 한다
+                + " lat_n=0 lat_neg=0 lat_max_s=- lat_p50_s=- lat_p95_s=- lat_p99_s=- lat_pmax_s=-"
+                + " lat_le_s=" + LE + " lat_b=" + EMPTY_BUCKETS);
+    }
+
+    /** 누적 값(lat_n, lat_neg, lat_max_s, lat_b)은 줄지 않고, 백분위·pmax 는 앞 줄과의 차이(그 주기)로 구한다 */
+    @Test
+    void latencyCumulativeValuesStayAndPeriodValuesComeFromDifference() {
+        for (int i = 0; i < 100; i++) {
+            latency.record(Duration.ofMillis(40));
+        }
+        latency.record(Duration.ofMillis(-200));
+
+        String first = stats.summaryLine(Duration.ofSeconds(10));
+        assertThat(first).contains(" lat_n=101 lat_neg=1 lat_max_s=0.04 lat_p50_s=0.05 lat_p95_s=0.05"
+                + " lat_p99_s=0.05 lat_pmax_s=0.05 ");
+        assertThat(first).endsWith(" lat_b=1,0,0,0,100," + String.join(",", java.util.Collections.nCopies(26, "0")));
+
+        String empty = stats.summaryLine(Duration.ofSeconds(10)); // 이 주기에는 표본 없음
+        assertThat(empty).contains(" lat_n=101 lat_neg=1 lat_max_s=0.04 lat_p50_s=- lat_p95_s=- lat_p99_s=-"
+                + " lat_pmax_s=- ");
+
+        latency.record(Duration.ofSeconds(6));
+        String slow = stats.summaryLine(Duration.ofSeconds(10));
+        assertThat(slow).contains(" lat_n=102 lat_neg=1 lat_max_s=6 lat_p50_s=7 lat_p95_s=7 lat_p99_s=7"
+                + " lat_pmax_s=7 ");
+    }
+
+    @Test
+    void snapshotHasCumulativeLatencyCounts() {
+        latency.record(Duration.ofMillis(40));
+        latency.record(Duration.ofMillis(-1));
+
+        IngestStats.Snapshot s = stats.snapshot();
+        assertThat(s.get("lat_n")).isEqualTo(2);
+        assertThat(s.get("lat_neg")).isEqualTo(1);
     }
 
     @Test

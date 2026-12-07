@@ -44,7 +44,7 @@ class TrackingRunnerIngestStatsTest {
     private final FailingRepository repository = new FailingRepository();
     private final TrackingService service =
             new TrackingService(TestMasterData.basic(), clock, repository, List.of());
-    private final IngestStats stats = new IngestStats(service::rejectedCount);
+    private final IngestStats stats = new IngestStats(service::rejectedCount, service.stateLatency());
     private BiConsumer<String, String> handler;
     private TrackingRunner runner;
 
@@ -209,6 +209,20 @@ class TrackingRunnerIngestStatsTest {
         }
         assertThat(s.get("rej_state") + s.get("rej_event")).isEqualTo(byReason).isEqualTo(2);
         assertThat(s.get("recv_state") + s.get("recv_event")).isEqualTo(6);
+    }
+
+    /** #6 PR4-b: 반영된 상태 메시지의 지연이 요약 줄에 나온다. 설비 data 는 ok_state 에만 들어가고 lat_n 에는 없다 */
+    @Test
+    void acceptedStatusLatencyAppearsInSummaryLine() {
+        Msg status = msg.equipStatus("Q-CV1", "RUN");
+        Msg data = msg.equipData("Q-CV1");
+        clock.advance(Duration.ofMillis(300)); // 실제로 기다리지 않고 수신 시각만 늦춘다
+        send(status);
+        send(data);
+
+        assertThat(count("ok_state")).isEqualTo(2);
+        assertThat(stats.summaryLine(Duration.ofSeconds(10)))
+                .contains(" lat_n=1 lat_neg=0 lat_max_s=0.3 lat_p50_s=0.3 ");
     }
 
     @Test
