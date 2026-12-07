@@ -1,0 +1,529 @@
+# #1 OnTrack 수집 처리 개선 (A 단계) 계획
+
+> 이슈: 개인 저장소 GitHub 이슈 `#1`. 파일: `docs/plan/1-ingest-reliability.md`. PR이 모두 머지되면 지운다(AGENTS §13).
+> 이슈·브랜치·커밋 규칙(사용자 지시, AGENTS §12를 사용자가 고치기 전까지): 이슈는 Jira가 아니라 개인 저장소 GitHub 이슈. 브랜치 `docs/<번호>-설명`, `feat/<번호>-설명`, `fix/<번호>-설명`. 커밋 `feat: #<번호> ...`. PR 본문 `Closes #<번호>`.
+> 승인: 2026-12-04 사용자 승인(아래 세 가지 수정 조건부, 이 판에서 반영). D0·D3·D8·D9는 확정. 나머지 결정은 추천안을 따르되 PR마다 구현 전에 해당 결정을 다시 보여 준다.
+> 표시: (측정) 직접 잰 값, (코드 파일:줄) 코드에서 읽음, (가정) 확인 안 한 전제, 확인 필요 = 코드·실행으로 아직 확인 못 함.
+> 줄 번호 기준: `main` = `c325678`. Paho는 1.2.5 원본, Mosquitto는 2.0.22 원본.
+> 이 문서는 계획이다. 제품 코드, 마이그레이션, build.gradle, compose.yml, mosquitto.conf는 바꾸지 않았다. 필요한 변경은 "변경안"으로만 적는다.
+
+## 0. 목표와 근거
+
+목표 두 가지.
+
+1. ×20 부하에서 수집이 밀리지 않게 한다. 지금 처리량은 약 270~300건/s에서 멈춘다(측정, `docs/measure/loadtest-baseline.md` §1).
+2. 사건(QoS 1)이 조용히 사라지지 않게 한다. DB에 없는 사건은 브로커에 남거나, 남지 못하면 반드시 기록된다.
+
+근거가 된 측정.
+
+| 사실 | 출처 |
+| --- | --- |
+| 메시지 처리 스레드 네이티브 샘플 84%가 `PgConnection.commit`, 잠금 대기 0건 | (측정) `loadtest-baseline.md` §4 |
+| Mosquitto 2.0.22는 느린 수신자에게 보낼 QoS 1 패킷을 버리고도 inflight로 남긴다. 다시 연결할 때까지 다시 보내지 않는다 | (측정) `loadtest-missing-events.md` §9 재현 A, (코드 `lib/packet_mosq.c:156-168`, `src/database.c:831-856`) |
+| `agv_state.order_id`는 varchar(40), `fms_task.task_id`는 varchar(64)다. 41자 order id에서 저장 실패 261줄 | (코드 `V2__create_tracking.sql:142`, `V5__create_fms_task.sql:13`), (측정) `loadtest-missing-events.md` §11 |
+| 저장이 실패해도 메모리는 이미 바뀌어 있다 | (코드 `TrackingService.java:273-278`), D-041 남은 문제(`docs/sdd/T3-8-walking-skeleton/decision.md:574`) |
+| 재시작 복구는 DB의 `last_received_at`을 쓰지 않고 복구 시각으로 덮는다 | (코드 `EquipmentTracker.java:72-75`, `LineTracker.java:46-51`, `AgvTracker.java:69-75`), D-043(`decision.md:600`) |
+
+정한 방향(사용자 결정, 이 계획의 전제).
+
+- **상태**(설비·라인·AGV 현재값): 메모리가 원본이다. 바뀐 장비만 모았다가 주기적으로 한 번에 커밋한다.
+- **사건**(차량 이벤트, 설비 이벤트, `fms/task`, `fms/assignment`): DB가 원본이다. 순서는 **DB 커밋 → 메모리 → 화면 알림 → 중복 기억 → 브로커 응답(PUBACK)**.
+
+---
+
+## 1. 지금 구조 (c325678)
+
+### 1.1 메시지 한 건이 지나가는 길
+
+```
+브로커 ─TCP→ Paho 수신 스레드 ─(대기열 10)→ Paho 콜백 스레드 1개
+  → PahoMessageSubscriber.messageArrived      (PahoMessageSubscriber.java:79-86)
+  → TrackingRunner.onMessage                   (TrackingRunner.java:184-190)
+  → TrackingService.handle  @Transactional + synchronized   (TrackingService.java:138-162)
+  → (프록시가 커밋) → messageArrived 반환 → Paho가 PUBACK  (CommsCallback.java:417-423)
+```
+
+- 콜백 스레드는 하나다. 모든 토픽(상태·사건)이 이 한 줄로 처리된다 (코드 `CommsCallback.java` run 루프), (측정) JFR 스레드 `MQTT Call: ontrack-1`.
+- Paho 안쪽 대기열은 10건이다. 차면 소켓 읽기를 멈춘다 (코드 `CommsCallback.java:52`, `:360-364`). 그러면 브로커 쪽 보낼 대기열이 쌓이고, 한도를 넘으면 브로커가 버린다 (코드 `lib/packet_mosq.c:156-168`).
+- 구독 QoS: 상태 토픽은 0, 사건 토픽은 1 (코드 `application.yml:43,46`, `TrackingRunner.java:44-48`), 계약 `interface.md:35`.
+- 지속 세션(`cleanSession=false`), 자동 재연결, MQTT 3.1.1, 클라이언트 저장소는 메모리 (코드 `PahoMessageSubscriber.java:61,98-100`).
+- 구독자가 핸들러에 넘기는 것은 `(topic, payload)` 문자열뿐이다. 패킷 id와 QoS는 넘기지 않는다 (코드 `PahoMessageSubscriber.java:56,82`).
+
+### 1.2 `handle()` 안의 순서
+
+| 순서 | 일 | 위치 |
+| --- | --- | --- |
+| 1 | 파싱 | `TrackingService.java:141` |
+| 2 | 검사(필수 필드, 모르는 ID, 배터리 범위). **문자열 길이는 보지 않는다** | `:142`, `MessageValidator.java` (길이 검사 없음, 범위 검사는 `:49,:138`뿐) |
+| 3 | 수신 시각 = 서버 시계 | `:143` |
+| 4 | 미래 시각 거부(5초) | `:145`, `:63` |
+| 5 | **중복 기억에 먼저 기록**(`firstTime`, 10분) | `:146`, `:72` |
+| 6 | `apply`: 메모리 반영 → DB SQL → 화면·경보 알림 | `:149`, `:244-305` |
+| 7 | 메서드 반환 → `synchronized` 풀림 → 프록시가 커밋 | `:138-139` |
+
+`apply`의 메시지 종류별 처리 (코드 `TrackingService.java:244-305`).
+
+| 종류 | QoS | 메모리 | DB | 알림 |
+| --- | --- | --- | --- | --- |
+| 설비 status | 0 | `equipments.apply` | `saveEquipment`(상태 UPSERT + 바뀌면 `equipment_event`) | 예 |
+| 설비 data | 0 | 메모리만 | 없음 | 예 |
+| 라인 status | 0 | `lines.apply` | `saveLine` | 예 |
+| AGV state | 0 | `agvs.apply` (`:275`) | `saveAgv` (`:276`) | 예 (`:277`) |
+| 설비 event | 1 | `equipReports.applyEvent` | `saveEquipEvent`(msg_id UNIQUE, RETURNING) | 예 + 키트 재고는 커밋 뒤(`:312-330`) |
+| 차량 event | 1 | `vehicles.apply` | `saveVehicle`(표 3개) | 예 |
+| `fms/task` | 1 | `tasks.apply`(revision 작거나 같으면 무시) | `saveTask`(`WHERE revision <`) | 예 |
+| `fms/assignment` | 1 | 배정 반영 | `saveAssignment`(msg_id ON CONFLICT) | 예 |
+
+### 1.3 트랜잭션 경계와 그 결과
+
+- 메시지 1건 = 트랜잭션 1개 = 커밋 1번이다. D-041에서 정했다(`decision.md:563-574`). 상태 메시지도 매번 커밋한다. 이것이 처리량 한계의 자리다 (측정, JFR 84% commit).
+- `synchronized`는 커밋 전에 풀린다 (코드 `TrackingService.java:138-139`: 프록시가 메서드 밖에서 커밋). 두 메시지의 커밋 순서가 처리 순서와 다를 수 있다(가정, 시험으로 재현 안 함).
+- 통신 끊김 판정도 따로 트랜잭션을 열고 상태 표를 저장한다 (코드 `TrackingService.java:176-192`, 1초 타이머 `TrackingRunner.java:86-87`).
+
+### 1.4 저장이 실패하면
+
+1. SQL 예외 → 트랜잭션 롤백. 메모리는 이미 바뀌었다(순서 6). 화면 알림도 이미 나갔다 (코드 `TrackingService.java:273-278`, `notifyChange :345-357`).
+2. 중복 기억에는 이미 기록됐다(순서 5). 같은 msg_id가 다시 오면 DUPLICATE로 버린다 (코드 `:146-147`).
+3. 예외는 `TrackingRunner.onMessage`가 잡아 ERROR 로그 `메시지 저장 실패 topic=...`만 남긴다. msg_id는 로그에 없다 (코드 `TrackingRunner.java:187-189`).
+4. `messageArrived`가 정상 반환하므로 Paho가 PUBACK을 보낸다 (코드 `CommsCallback.java:417-423`). 브로커는 그 사건을 지운다.
+5. 결과: 사건은 DB에도 브로커에도 없다. 상태(QoS 0)는 1초 뒤 다음 메시지로 메모리가 다시 맞춰지지만 DB는 다음 성공 때까지 옛 값이다.
+
+### 1.5 브로커 응답(PUBACK) 시점
+
+- 성공: DB 커밋 → `messageArrived` 반환 → PUBACK. 즉 **성공 때는 이미 "커밋 뒤 응답"이다** (코드 `TrackingRunner.java:186`, `CommsCallback.java:417-423`).
+- 실패: 커밋 없이 PUBACK (1.4).
+- 수동 응답 API는 Paho 1.2.5에 있다: `MqttClient.setManualAcks(boolean)` (코드 `MqttClient.java:685`), `MqttClient.messageArrivedComplete(int messageId, int qos)` (코드 `MqttClient.java:689`). QoS 1이면 `MqttPubAck`를 보낸다 (코드 `CommsCallback.java:433-444`). 의존성은 `build.gradle:31` `org.eclipse.paho.client.mqttv3:1.2.5`. 지금 코드는 쓰지 않는다.
+
+### 1.6 재시작 복구가 읽는 것
+
+순서: 복구 → 재동기화 준비 → 1초 판정 타이머 → 구독 (코드 `TrackingRunner.java:80-102`). 복구는 `@Transactional(readOnly = true)` (코드 `TrackingService.java:201-226`).
+
+| 읽는 것 | SQL 위치 | 메모리에 넣는 방법 |
+| --- | --- | --- |
+| `equipment_state` 전부, `equipment_event` 설비별 최근 20 | `JdbcTrackingRepository.java:186-201` | 상태 그대로. **수신 시각은 복구 시각** (`EquipmentTracker.java:72-75`) |
+| `line_state` 전부 | `:202-209` | 같음 (`LineTracker.java:46-51`) |
+| `agv_state` 전부 | `:210`, `:248-266` | 같음 (`AgvTracker.java:69-75`). 남은 노드 수는 저장 안 함 → 모름(D-064) |
+| `work_order_event` 전부(id 순) | `:211-225` | 실시간과 같은 코드로 다시 적용 + msg_id를 중복 기억에 |
+| `equip_event_message` 설비별 최근 20, 키트 최신 | `:395-437` | 목록 + msg_id 중복 기억 |
+| `fms_task` 안 끝난 것 + 끝난 지 보관 시간 안, 배정 | `:326-345` | task·배정 + msg_id 중복 기억 |
+
+- 복구 중에는 알림을 보내지 않는다(D-044, `decision.md:608-619`).
+- 그래서 상태 표에서 복구가 실제로 쓰는 칸은 "상태 값과 누적 시간"이다. `last_received_at`은 쓰지 않는다 (코드 위 세 tracker).
+
+### 1.7 상태 표를 읽는 곳
+
+- 제품 코드에서 `equipment_state`·`line_state`·`agv_state`를 읽는 곳은 복구 `loadAll`뿐이다 (코드 `git grep 'FROM equipment_state|line_state|agv_state'` → `JdbcTrackingRepository.java:187,202,210`만).
+- 화면 REST·WebSocket은 `TrackingQueryService` → `TrackingService` → 메모리를 읽는다 (코드 `TrackingQueryService.java:30-32`, `RealtimeTrackingListener.java:47-62`).
+- 부하 측정 도구 `tools/loadtest/sampler.py:29-33`가 상태 표의 `last_received_at`을 읽는다. 기준선의 상태 지연은 이것으로 쟀다 (측정 방법, `loadtest-baseline.md` §2 주석).
+
+---
+
+## 2. PR 목록과 순서
+
+| 순서 | PR | 한 줄 | 마이그레이션 |
+| --- | --- | --- | --- |
+| 1 | PR1 | `agv_state.order_id` 길이 버그 | 변경안 V11(사람이 반영) |
+| 2 | PR4 | 처리 결과 카운터, 브로커 dropped 감시, 로그에 msg_id, 격리 건수 자리 | 없음 |
+| 3 | 눈금 맞추기 측정 | PR4만 들어간 상태에서 ×1·×10 짧게. 앱 히스토그램 vs DB 방식 상태 지연 비교 | - |
+| 4 | PR2 | 상태는 메모리 원본 + 바뀐 것만 주기 일괄 저장 | 없음(가정) |
+| 5 | 재측정 1 | 처리량·지연 비교 + 사건 연결 분리 판단(3장 "재측정 1") | - |
+| 6 | PR3 | 사건은 커밋 뒤 응답(수동 PUBACK), 격리 파일, 재시도 시간 경고 | 없음 |
+| 7 | (조건부) PR6 | 사건용 MQTT 연결 분리. 재측정 1 판단 기준을 넘을 때만 | 없음 |
+| 8 | PR5 | 브로커 설정 변경안 | 없음(`mosquitto.conf`, compose 변경안) |
+| 9 | 재측정 2 | 유실·중복 + backend 재시작 시 다시 오는지 | - |
+
+- PR4를 PR2 앞에 둔다(D3 확정). 이유: PR2 뒤에는 DB `last_received_at`으로 상태 지연을 잴 수 없다(4.2). 같은 지표를 개선 전 코드에서도 먼저 찍고, 두 방식의 차이를 눈금 맞추기 측정으로 남긴다.
+- PR 하나 = GitHub 이슈 하나. 이슈는 PR마다 따로 만든다(번호는 사용자가). PR 본문에 `Closes #<번호>`.
+
+---
+
+## 3. PR별 계획
+
+모든 PR 공통.
+- 실패하는 테스트를 먼저 쓴다(AGENTS §9). 꼭 넣는 네 가지: 정상 / 같은 메시지 두 번 / 비었거나 범위 밖 / 저장 실패.
+- DB가 필요한 테스트는 Testcontainers PostgreSQL 17(기존 `*PostgresTest` 방식, ADR-0013).
+- 끝내기 전에 `cd backend && .\gradlew.bat test`를 돌려 결과를 PR에 적는다.
+
+### PR1. `agv_state.order_id` 길이 버그
+
+**문제.** 계약은 "order의 `orderId`는 `task_id`와 같다"(`interface.md:223`). `fms_task.task_id`는 varchar(64)인데 `agv_state.order_id`는 varchar(40)이다 (코드 `V5__create_fms_task.sql:13`, `V2__create_tracking.sql:142`). FMS 미리 대기 order id는 `prefix + cellId + "-" + agvId + "-" + epoch밀리초 + "-" + 순번`이라 순번이 커지면 41자가 된다 (코드 `FmsMqttHandler.java:1469-1470`, `loadtest-missing-events.md` §11). 검사기는 길이를 보지 않는다(1.2). 그래서 AGV state 저장이 롤백된다(1.4).
+
+**"넘친 칸이 order_id"를 시험으로 확인하는 방법.** PostgreSQL 오류 문구 `value too long for type character varying(40)`에는 칸 이름이 없다(확인 필요: 테스트에서 실제 문구를 찍어 본다). 그리고 varchar(40) 칸이 `agv_state`에 둘이다(`last_node_id :139`, `order_id :142`). 그래서 한 칸씩만 길게 만들어 가린다.
+
+| 테스트 | orderId | lastNodeId | 기대 (지금 V2) |
+| --- | --- | --- | --- |
+| a | 40자 | 짧게 | 저장됨 |
+| b | 41자 (FMS 형식 그대로, 순번 10000) | 짧게 | 실패, SQLState `22001` |
+| c | 짧게 | 41자 | 실패, `22001` (같은 위험이 있다는 기록) |
+| d | 2단계 b의 41자 문자열 길이 | - | `== 41` (FMS 형식으로 만든 문자열을 테스트가 직접 셈) |
+
+a와 b가 orderId 하나만 다르므로 b의 실패 원인은 order_id다. 이 네 개는 마이그레이션 전 `main`에서 실패/통과가 위 표대로 나와야 한다(빨강 확인).
+
+**바꿀 것.**
+- 변경안 `V11__widen_agv_state_order_id.sql`: `ALTER TABLE agv_state ALTER COLUMN order_id TYPE varchar(64);` (AGENTS §10: AI는 파일을 만들고 사람이 리뷰해 반영). 늘리는 변경이라 기존 행은 그대로다(가정: PostgreSQL varchar 늘리기는 표 다시 쓰기 없음, 확인 필요).
+- `last_node_id`는 FMS·AGV 노드 id 최대 길이를 모름. 기준정보 노드 시트에서 최대 길이를 재고, 40을 넘을 수 있으면 같은 변경안에 넣는다(결정 D5).
+- `MessageValidator`: AGV state의 `orderId`가 64자를 넘으면 `INVALID_VALUE`로 거부(결정 D6). 이유: PR2 뒤에는 한 행의 길이 오류가 일괄 저장 전체를 실패시킨다(PR2 저장 실패 참고). 거부는 카운터와 WARN 로그로 보인다.
+- V11은 이 계획이 쓴다(D9 확정). T3-116 계획의 V11(배정 reason CHECK)은 쓰지 않는다(D0 확정: 이 계획이 T3-116·T3-117을 대신함). 그 CHECK 변경이 여전히 필요하면 V12 이후로 따로 낸다.
+
+**테스트(먼저 실패).**
+- 정상: 64자 orderId 저장·복구 왕복(`JdbcTrackingRepositoryTest`, Postgres).
+- 두 번: 같은 AGV state 두 번 → 행 1개, 값 같음.
+- 범위 밖: 65자 → 검사기 거부(`INVALID_VALUE`), 메모리·DB 안 바뀜. 빈 문자열·null orderId → 저장됨(VDA 5050에서 orderId는 빈 문자열일 수 있음, 확인 필요).
+- 저장 실패: (지금 구조에서) 저장 예외 시 메모리가 바뀌는 현재 동작을 고정하는 테스트는 만들지 않는다. 이 동작은 PR2·PR3에서 바뀐다.
+
+**끝난 기준.** 위 테스트 통과. 마이그레이션은 사람이 반영. 41자 FMS order id로 `agv_state` 저장 성공을 실제 앱 로그(`메시지 저장 실패` 0줄)로 확인.
+
+**남는 위험.** 다른 문자열 칸도 길이 검사가 없다. 칸 길이 표와 검사기를 맞추는 일은 이 PR 범위 밖이다(이슈로 남김).
+
+### PR4. 관측: 처리 결과 카운터, 브로커 dropped, 로그의 msg_id
+
+**의존성.** 지금 Actuator·Micrometer가 없다 (코드 `build.gradle:21-38`에 없음). ADR-0014는 "제안" 상태다.
+- 1안(추천): 의존성 없이. 메모리 카운터(`LongAdder`/`AtomicLong`, `ConcurrentHashMap`) + N초마다 INFO 한 줄 요약 로그. 측정 스크립트가 로그를 읽는다.
+- 2안: `spring-boot-starter-actuator`(+ Prometheus 레지스트리). 이름 있는 지표와 HTTP 노출을 얻는다. `build.gradle` 변경이라 사람 승인(AGENTS §10), PR에 이유를 적는다. 엔드포인트 보안 설정도 생긴다.
+- 추천 이유: A 단계의 목적은 재측정 비교다. 로그 한 줄로 충분하고 바꿀 곳이 적다(가정). 2안은 B 단계나 ADR-0014 채택 때(결정 D4).
+
+**카운터.** 토픽 종류(상태/사건)별로.
+- 받음, 반영(accepted), 중복(duplicate), 옛 값(stale), 거부(rejected, 이유별: 이미 있음 `TrackingService.java:90,154`), 저장 실패(일시/영구), 일괄 저장 행 수·커밋 수·실패 수(PR2 뒤), 응답 안 한 사건 수·가장 오래된 나이·격리 건수·재시도 시간 초과 건수(PR3 뒤).
+- PR4는 요약 로그에 PR3용 칸을 미리 두지 않는다(쓰지 않는 코드를 만들지 않음). PR3이 같은 요약 로그에 칸을 더한다.
+- 경고 규칙: 격리 건수가 0보다 크면 요약 로그 줄을 WARN으로 낸다(PR3에서 더함).
+- 상태 지연: 처리 시작 시각 − 메시지 ts. 기준선 DB 지표와 같은 정의다(`loadtest-baseline.md` §2: `last_received_at − last_ts`). 요약 로그에 구간별 p50/p95/p99/최대.
+- 계산 방법: 고정 구간 막대(히스토그램) 배열. 구간 경계는 측정 기준(1초·5초)이 보이게 정한다(값은 구현 때, 숫자 지어내지 않음).
+
+**브로커 dropped 감시.** OnTrack이 `$SYS/broker/publish/messages/dropped`를 QoS 0으로 구독한다. 늘면 WARN + 카운터. 재현 A에서 이 값이 버림과 함께 늘었다(측정, `loadtest-missing-events.md` §9). 한계: 브로커 전체 값이다. 어느 클라이언트 몫인지 모른다. 10초 주기(`sys_interval` 기본, 코드 `conf.c:192-206`)라 늦다. 브로커가 `$SYS`를 막으면 못 쓴다.
+
+**로그의 msg_id.** 거부 WARN(`TrackingService.java:158`), 저장 실패 ERROR(`TrackingRunner.java:188`)에 msg_id와 토픽을 넣는다. 파싱 전 실패면 `msg_id=모름`.
+
+**테스트.**
+- 정상: 사건 1건 → 받음 1, 반영 1.
+- 두 번: 같은 msg_id 두 번 → 반영 1, 중복 1.
+- 범위 밖: 미래 ts·모르는 ID → 거부 이유별 +1. 빈 payload → 거부 MALFORMED +1, 로그 `msg_id=모름`.
+- 저장 실패: 가짜 저장소가 예외 → 저장 실패 +1, ERROR 로그에 msg_id(로그 캡처 테스트).
+- dropped: 가짜 `$SYS` 메시지 0 → 5 → WARN 1번, 카운터 5.
+
+**끝난 기준.** 테스트 통과. ×1 실제 앱에서 요약 로그가 주기마다 나오고 카운터 합이 맞음(받음 = 반영 + 중복 + 옛 값 + 거부 + 실패).
+
+**남는 위험.** 요약 로그 자체의 비용(가정: 주기당 한 줄이라 작음, 측정으로 확인). `$SYS` 구독은 브로커 설정에 기댄다.
+
+### 눈금 맞추기 측정 (PR4 뒤, PR2 전)
+
+**목적.** PR2 뒤에는 상태 지연을 앱 히스토그램으로만 잰다. 기준선은 DB 방식으로 쟀다. 두 방식이 같은 상태에서 얼마나 다른지 먼저 재 두어야 개선 전후를 비교할 수 있다.
+
+**조건.** PR4만 들어간 코드(저장 방식은 기준선과 같음). 브로커·DB·PC·발생기 설정은 4.1과 같다.
+
+**단계.** ×1과 ×10만, 짧게. 길이는 각 단계 300초(가정: 기준선 ×10에서 지연이 처음 3분 안에 커지기 시작했는지 확인 필요. 아니면 600초). 사이 멈춤과 밀림 확인은 4.3.
+
+**두 방식을 같은 장비·같은 구간으로 맞춘다.**
+- DB 방식: `sampler.py` + `analyze.py`(기준선 명령 그대로), `last_received_at − last_ts`.
+- 앱 방식: PR4 요약 로그 히스토그램, 처리 시작 시각 − ts.
+- 대상: 같은 단계 `devices.csv` + 진짜 장비. 앱 히스토그램도 진짜/복제를 나눠 센다(ID가 `LT###-`로 시작하는지, `loadgen.py:55`).
+- 구간: 요약 로그 주기 경계에 맞춰 DB 쪽 구간도 자른다.
+
+**문서에 남길 것.** 단계별로 두 방식의 p50/p95/p99/최대와 그 차이, 표본 수(DB 방식은 2초 창 때문에 표본이 적다, 4.2). 차이가 왜 생기는지 아는 것만 적는다(예: 히스토그램 구간 폭, sampler 창). 모르는 것은 "모름".
+
+**쓰는 곳.** 재측정 1·2에서 기준선 값과 비교할 때 이 차이를 오차 폭으로 같이 적는다. 재측정 1의 "사건 연결 분리" 판단에도 쓴다.
+
+**결과물.** `docs/measure/loadtest-calibration.md`(가칭).
+
+### PR2. 상태: 메모리 원본 + 바뀐 것만 주기 일괄 저장
+
+ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한다. ADR-0020 "저장을 묶어서 처리"(결과 절)와 같은 방향이다.
+
+**바뀌는 길.**
+```
+상태 메시지 → handle(검사 → 중복 → 메모리 반영 → 알림 → "바뀜" 표시) → 끝 (DB 없음, 트랜잭션 없음)
+1초 타이머 판정(COMM_LOST) → 메모리 반영 → 알림 → "바뀜" 표시
+저장 스레드(1개) → 주기마다 표시된 것 꺼냄 → 표마다 batchUpdate → 커밋 1번
+```
+- 상태 메시지 처리에서 DB가 빠진다. 그래서 DB가 느리거나 멈춰도 상태 처리와 화면은 계속된다(가정, 재측정 1·장애 시험으로 확인).
+- 사건 메시지는 이 PR에서 그대로 둔다(PR3에서 바꿈).
+
+**"바뀜"의 정의.** 표 행의 칸 중 하나라도 직전 저장 값과 다르면 바뀜이다. 칸 목록:
+
+| 표 | 칸 | 비고 |
+| --- | --- | --- |
+| `equipment_state` | state, current_body_no, alarm_code, last_ts, last_received_at, state_since, run/idle/stop/fault/comm_lost_ms | 저장 SQL `JdbcTrackingRepository.java:121-136` |
+| `equipment_event` | 상태가 바뀔 때 생기는 1행 | 덮어쓰지 않고 **쌓는다**(이력). UNIQUE(equip_id, at, to_state) + DO NOTHING(`:138-144`) |
+| `line_state` | state, occupied, capacity, stop_reason, last_ts, last_received_at | `:150-159` |
+| `agv_state` | x, y, theta, last_node_id, driving, battery_charge, order_id, loads, errors, comm_lost, last_header_id, last_ts, last_received_at | `:165-179` |
+
+- 1안(추천): 위 칸 **전부**로 비교. `last_ts`·`last_received_at`이 매초 바뀌므로 보내는 장비는 사실상 매 주기 저장된다. 행 수는 늘지만 커밋은 주기당 1번이다. 기존 측정 도구(sampler, `loadtest_count.py`)와 DB 의미("최근 수신")가 그대로 유지된다.
+- 2안: 시각 칸을 빼고 "의미 칸"만 비교 + M초마다 시각만 갱신. 행이 적다. DB `last_received_at`이 최대 M초 늦다.
+- 구현: `ConcurrentHashMap<키, 최신 레코드>`에 덮어쓴다(AGENTS §5). 저장 스레드가 통째로 바꿔 끼우고(swap) 저장한다. 이력은 `ConcurrentLinkedQueue`.
+- 결정 D1.
+
+**저장 주기.** 설정 `ontrack.tracking.state-flush-interval`, 기본 1초(추천). 이유: 상태 토픽이 "바뀔 때 + 1초"로 다시 온다(`interface.md:52,55,63`). 더 짧으면 커밋이 늘고, 더 길면 장애 때 잃는 폭이 넓어진다. 값은 재측정 1에서 확인(결정 D2).
+
+**UPSERT 조건.** 저장 스레드는 하나지만 실패 뒤 되돌려 넣기(아래)에서 옛 값이 섞일 수 있다. 그래서 더 새 값만 덮는다: `ON CONFLICT (...) DO UPDATE ... WHERE 표.last_received_at <= EXCLUDED.last_received_at`. 기준을 `last_ts`(보낸 쪽 시계)가 아니라 `last_received_at`(서버 시계)으로 한다. 보낸 쪽 시계는 시뮬레이터를 다시 켜면 되돌아갈 수 있다(가정). 마이그레이션은 필요 없다(SQL만 바뀜).
+
+**저장 실패 때.**
+- 일시 오류(연결 끊김, 시간 초과: Spring `TransientDataAccessException` 계열): 꺼낸 값을 다시 넣는다. 단, 그 사이 더 새 값이 들어왔으면 새 값을 둔다(`merge`로 `last_received_at` 큰 쪽). 다음 주기에 다시 시도. 연속 실패 수·첫 실패 시각을 카운터와 WARN(연속 중 처음 1번 + N번마다)으로 남긴다.
+- 영구 오류(길이 초과·CHECK 위반: `DataIntegrityViolationException` 등 `NonTransientDataAccessException`): 묶음 하나가 통째로 실패하므로, 그 주기만 **한 행씩** 다시 저장해 범인 행을 찾는다. 범인 행은 ERROR 로그(키·칸 값)와 카운터로 남기고 버린다. 나머지는 저장한다. 같은 행이 다음 메시지에서도 범인이면 매 주기 반복된다 → PR1의 검사기 길이 검사가 이것을 앞에서 막는다.
+- 분류가 Spring 예외 계층대로 나오는지 확인 필요(테스트: Postgres `22001`이 `DataIntegrityViolationException`으로 오는지).
+- DB가 오래 멈추면 맵은 장비 수만큼만 커진다(키당 최신 1개). 이력 큐는 계속 커진다 → 이력 큐 상한과 넘칠 때 정책(오래된 것 버리고 카운터)을 둔다. 상한 값은 결정 D7.
+
+**정상 종료.** `TrackingRunner.stop()`(지금은 타이머 종료 → 구독 닫기, 코드 `TrackingRunner.java:203-209`)에 순서를 더한다: 구독 닫기 → 판정 타이머 멈춤 → **마지막 저장 1번(동기)** → 저장 스레드 종료. Spring은 SmartLifecycle `stop`을 빈 파괴(DataSource 닫힘) 전에 부른다(확인 필요: 테스트로 종료 때 마지막 값이 DB에 있는지). 마지막 저장이 실패하면 ERROR 로그에 남은 행 수를 남기고 끝낸다.
+
+**죽었을 때(kill, 전원) 잃는 범위.**
+- 상태 표: 마지막 성공 저장 뒤 바뀐 값. 평소 최대 1주기, DB 장애 중이면 장애 시작부터. 재시작 뒤 상태 토픽이 retained + 1초 재전송이라 메모리는 다시 맞춰진다(`interface.md:36`). 다만 `state_since`와 누적 시간(`*_ms`)은 그 구간만큼 틀린다(가정).
+- 이력(`equipment_event`): 큐에 있던 행은 영영 없다. 지금은 같은 경우 롤백이면 마찬가지로 없다(1.4). 이 차이를 ADR에 적는다.
+- 사건 표: 영향 없음(PR2는 사건을 건드리지 않음).
+
+**통신 끊김 판정에 주는 영향.**
+- 판정은 메모리 `lastReceivedAt`으로 한다 (코드 `TrackingService.java:176-192`, 각 tracker `checkCommLost`). 저장 방식과 무관하다.
+- 판정 결과 저장도 일괄로 바뀐다(`checkCommLost`의 `@Transactional` 제거). 판정 → 메모리 → 알림 → 표시.
+- 상태 처리에서 커밋이 빠지므로 콜백 스레드가 덜 막힌다. 그래서 밀림에서 오는 거짓 끊김이 줄어들 수 있다(가정, 재측정 1).
+- 재시작: 복구가 읽는 상태 표가 최대 1주기 옛 값이다. 수신 시각은 어차피 복구 시각으로 둔다(1.6). 그래서 판정 규칙(D-043)은 그대로다.
+
+**화면 조회에 주는 영향.** 없다. 화면은 메모리를 읽는다(1.7). 바뀌는 것은 DB를 직접 읽는 도구(`sampler.py`)뿐이다 → 4.2.
+
+**동시성.** 지금 `handle`의 `synchronized`는 그대로 둔다(메모리 읽고-판단-쓰기 보호, D-049). 저장 스레드는 메모리를 읽지 않고 맵의 레코드만 읽는다(레코드는 불변, D-049).
+
+**바꿀 파일(예상).** `TrackingService`(상태 분기에서 저장 호출 → 표시), 새 `StateFlusher`(서비스 계층, `@Transactional` 붙는 일괄 저장 메서드), `TrackingRepository`·`JdbcTrackingRepository`(batch 메서드 3개 + WHERE 조건), `TrackingRunner`(시작·정지 순서), `TrackingConfig`, `application.yml`(주기 설정). `docs/sdd/` 또는 `docs/adr/0024-...`(부록 A).
+
+**테스트(먼저 실패).**
+- 정상: 상태 3종 메시지 → DB 아직 없음 → `flush()` → 1커밋으로 3행(가짜 저장소로 호출 수, Postgres로 값).
+- 두 번: 같은 상태 두 번(msg_id 다름) → flush 1번에 그 장비 1행. 같은 msg_id 두 번 → 중복, 표시 1번.
+- 역순: 새 값 저장 뒤 옛 값 UPSERT → DB는 새 값(WHERE 조건, Postgres).
+- 범위 밖·빈 값: 바뀐 것 없음 → flush가 DB를 부르지 않음. 위치 null인 AGV → 저장됨(`V2:136` 위치 칸 NULL 허용).
+- 저장 실패(일시): 가짜 저장소 1번 예외 → 다음 flush에 같은 값 저장. 그 사이 새 값이 오면 새 값만.
+- 저장 실패(영구): 3행 중 1행 길이 초과(Postgres) → 2행 저장, 1행 카운터 + ERROR.
+- 정상 종료: 메시지 처리 후 `stop()` → DB에 마지막 값.
+- 판정: 5초 무수신 → 메모리 COMM_LOST + 알림, flush 뒤 DB COMM_LOST + `equipment_event` 1행.
+- 복구: flush된 표로 `restore` → 메모리 같음(기존 복구 테스트 재사용).
+- 기존 테스트: "메시지 처리 직후 DB에 있다"를 단정하는 테스트는 `flush()`를 부른 뒤 단정하도록 바꾼다. 약하게 바꾸는 것이 아니므로 PR에 목록과 이유를 적는다(AGENTS §9).
+
+**끝난 기준.** 테스트 통과. ×1 실제 앱에서 상태 표가 1주기 안에 갱신되고(`sampler.py` 확인), 요약 로그의 일괄 커밋 수가 주기당 1 안팎.
+
+**남는 위험.** 이력 큐 손실 범위가 커진다(위). 행 수가 많으면 batch 한 번이 길어질 수 있다(측정 필요). 서버 여러 대는 여전히 안 된다(D-049).
+
+### 재측정 1 (PR1 + PR4 + PR2 뒤)
+
+4장 방법 그대로. 브로커 설정은 기준선과 같게 둔다(앱 변경 효과만 보려고). 묻는 것: 처리량이 ×20 입력을 따라가는가, 상태 지연, 거짓 끊김, 사건 유실·중복, 브로커 dropped.
+
+**사건용 MQTT 연결 분리(PR6)를 할지 판단하는 기준.** PR3에서는 하지 않는다. 재측정 1 결과로 정한다.
+- 비교하는 값: 같은 단계, 같은 구간에서
+  - 사건 지연 = 사건 표 `received_at − ts`(QoS 1 사건, 진짜 공장 몫, 기준선 "사건 지연" 표와 같은 방법)
+  - 상태 지연 = PR4 앱 히스토그램(진짜 장비 몫)
+- 두 값은 재는 방법이 다르다(DB 칸 vs 앱 히스토그램). 그래서 눈금 맞추기 측정에서 잰 "두 방식의 차이"를 오차 폭으로 쓴다.
+- **PR6을 한다:** ×10 또는 ×20에서 사건 지연 p99 − 상태 지연 p99가 그 오차 폭보다 크다. 또는 브로커 dropped가 늘었는데 사건 유실이 1건 이상이다(사건이 상태와 같은 대기열에서 버려졌다는 뜻이므로).
+- **PR6을 하지 않는다:** 위 둘 다 아니다. 결과와 판단을 재측정 1 문서에 적는다.
+- 왜 분리가 효과가 있을 수 있는지: 브로커의 보낼 대기열은 연결마다 따로다(코드 `lib/packet_mosq.c:156-168`이 연결별 `out_packet_count`를 본다). 지금은 상태(QoS 0)와 사건이 한 연결이라 상태가 밀리면 사건도 같이 밀리고 버려진다(측정, 재현 A). 효과 크기는 모름.
+
+### PR3. 사건: 커밋 뒤 응답
+
+**순서.** DB 커밋 → 메모리 → 화면 알림 → 중복 기억 → PUBACK.
+
+**Paho 수동 응답.** `client.setManualAcks(true)`를 연결 전에 부르고, 성공한 QoS 1 메시지만 `client.messageArrivedComplete(message.getId(), message.getQos())` (코드 `MqttClient.java:685,689`, `CommsCallback.java:433-444`). 구독자 인터페이스(`MessageSubscriber`)는 핸들러가 결과를 돌려주거나 "응답 함수"를 받도록 바꾼다. 지금은 `(topic, payload)`만 넘긴다(1.1).
+
+**재시도와 최종 실패.** 브로커는 응답 못 받은 메시지를 **다시 연결할 때까지 다시 보내지 않는다** (측정, 재현 A; 코드 `src/database.c:831-856`, MQTT 3.1.1). 그래서 "응답 안 하고 기다리면 다시 온다"는 기대할 수 없다. 재시도는 OnTrack 안에서 한다.
+
+- 1안(추천): **사건 전용 저장 스레드 1개 + 대기열.** 콜백 스레드는 사건을 대기열에 넣고 바로 돌아간다(상태 처리가 막히지 않음). 저장 스레드가 차례로: 메모리에서 "다음 상태" 계산(메모리는 안 바꿈) → DB 저장·커밋 → 메모리 반영 → 알림 → 중복 기억 → `messageArrivedComplete`.
+  - 사건 메모리를 바꾸는 스레드가 이 하나뿐이라, 계산과 반영 사이에 다른 사건이 끼지 않는다. 상태 메시지와 같은 맵을 만지는 곳이 있는지 확인 필요(예: 경보가 둘 다 읽음).
+  - 일시 오류: 같은 사건을 간격을 늘리며 계속 재시도(응답 안 함). 그동안 뒤 사건도 기다린다(순서 유지). 응답 안 한 QoS 1이 브로커 inflight 한도(기본 20, `conf.c:192-206`)를 채우면 브로커가 새 사건을 자기 대기열에 쌓는다 → 사건은 브로커에 남는다. 이때 QoS 0 상태가 계속 오는지 확인 필요(`src/database.c:38,65`).
+  - **재시도 시간 경고:** 한 사건의 재시도가 정해진 시간(설정 `ontrack.tracking.event-retry-warn-after`, 값은 PR3 구현 전에 다시 보여 줌)을 넘으면 WARN 1번(msg_id, 토픽, 시도 횟수, 첫 실패 시각) + 카운터 "재시도 시간 초과" +1. 계속 실패하면 같은 시간마다 다시 WARN. 성공하면 INFO로 "회복, 걸린 시간". 요약 로그에 "응답 안 한 사건 수·가장 오래된 나이"를 같이 낸다.
+  - 영구 오류(제약 위반 등): N번(D8 확정: 3에서 시작, 시험으로 조정) 뒤 격리하고 응답한다. 응답하지 않으면 inflight 한 칸을 영원히 차지한다.
+
+**격리한 사건 남기기.**
+- 원본 메시지를 파일로 남긴다. 한 줄에 한 건(JSON Lines): 격리 시각, 토픽, msg_id(파싱 실패면 null), QoS, 원본 payload 문자열 그대로, 실패 종류(예외 클래스, SQLState), 시도 횟수.
+- 위치: 설정 `ontrack.tracking.quarantine-dir`. 기본 경로는 PR3 구현 전에 다시 보여 준다. 저장소 안이면 커밋되지 않게 `.gitignore`를 확인한다.
+- 날짜별 파일(`quarantine-YYYY-MM-DD.jsonl`, UTC). 덧붙여 쓰기만 한다. 파일 쓰기가 실패하면 ERROR 로그에 같은 내용을 남기고 응답은 그대로 한다(가정: 파일 실패로 브로커 inflight를 막지 않는 쪽이 낫다. 다른 정책이 필요하면 구현 전에 다시 묻는다).
+- PR4 집계: 요약 로그에 "격리 건수(누적, 이번 주기)"를 넣는다. 누적이 0보다 크면 그 줄을 WARN으로 낸다.
+- 다시 넣기(파일 → 처리) 도구는 이번 범위 밖이다. 사람이 파일을 보고 판단한다.
+
+**사건을 별도 스레드로 옮길 때 처리 순서 (코드로 확인, c325678).**
+지금은 상태와 사건이 같은 콜백 스레드에서 받은 순서대로 메모리에 들어간다(1.1). 옮기면 사건은 DB 저장이 끝난 뒤에 메모리에 들어가므로, 상태보다 늦게 보일 수 있다. 그 순서에 기대는 곳:
+
+| 곳 | 읽는 것 | 순서가 바뀌면 | 확인 |
+| --- | --- | --- | --- |
+| tracker끼리 | 각 tracker는 자기 맵만 읽는다(Vehicle→차량, Task→task·배정, EquipReport→설비 이벤트·값, Equipment·Line·Agv→각자) | 영향 없음 | (코드 `VehicleTracker.java:37,106-114`, `TaskTracker.java:35-97`, `EquipReportTracker.java:49,53`, `EquipmentTracker.java:32,54,81,89`, `AgvTracker.java:59,80`, `LineTracker.java:35,54`의 `store.get*/all*`) |
+| `TrackingService.apply` | 사건 분기는 상태 tracker를 읽지 않고, 상태 분기는 사건 tracker를 읽지 않는다 | 영향 없음 | (코드 `TrackingService.java:244-305`) |
+| 경보: AGV 변화 알림 | 통신 끊긴 AGV면 `orderId`로 task를 찾는다 | task 사건이 아직 메모리에 없으면 task 없이 판정한다 | (코드 `AlertService.java:173-180`) |
+| 경보: AGV 진행 없음(1초) | 모든 AGV의 `orderId`로 task를 찾는다. task가 없거나 task 상태가 바뀌면 후보를 지우고 다시 센다 | 사건이 늦으면 옛 task 상태로 세거나, task 없음으로 해제된다. 늦은 사건이 들어오는 순간 "상태 바뀜"으로 처음부터 다시 센다 | (코드 `AgvStallJudge.java:68-88`) |
+| 경보: 라인 정지 여유(1초) | 차량 목록, task 목록 | 사건이 늦은 만큼 옛 차량·task로 계산한다 | (코드 `LineStopMarginCalculator.java:92,324`) |
+| ETA 출처(1초) | task 목록 | 같음 | (코드 `BfPickupEtaSource.java:59`, `AgvPositionEtaSource.java:138`) |
+| 화면 설비 응답 | 설비 상태 + 설비 이벤트 목록을 보낼 때 함께 읽음 | 이벤트가 늦게 붙어 나간다. 다음 알림 때 맞춰진다 | (코드 `RealtimeTrackingListener.java:51`, `TrackingQueryService.java:48`) |
+| 사건끼리 | task와 배정, 키트 이벤트와 키트 공급 task | 한 스레드에서 받은 순서대로라 지금과 같다 | (PR3 1안 설계) |
+
+- 정리: 메모리 값끼리 서로 기대는 곳은 **경보 판정**(AGV 진행 없음, AGV 끊김 메모, 라인 정지 여유, ETA)뿐이다. 이들은 AGV 상태(상태 길)와 task·차량(사건 길)을 함께 읽는다.
+- 지금도 두 길은 같은 순간의 값이 아니다. 경보 판정은 `AlertService`의 잠금으로 돌고, 메시지 처리는 `TrackingService`의 잠금으로 돈다. 서로 다른 잠금이라 판정 도중에 메시지가 반영될 수 있다(코드 `AlertService.java:167-168,189-190`, `TrackingService.java:138-139`). 또 FMS와 AGV 시뮬레이터는 따로 발행하므로 도착 순서도 보장되지 않는다(계약 `interface.md:48-63` 발행자가 다름). 그래서 이 판정들은 이미 짧은 어긋남을 견뎌야 한다(가정, 테스트로 확인 안 함).
+- 바뀌는 것은 어긋남의 **길이**다. 지금은 메시지 몇 건 처리 시간이다. 옮긴 뒤에는 사건 저장 시간이고, DB가 멈추면 끝없이 길어진다.
+- 대책(PR3에 넣음): 응답 안 한 사건의 가장 오래된 나이가 재시도 경고 시간을 넘는 동안, 위 경보 판정 결과에 "사건 반영 밀림"을 로그로 남긴다. 판정을 멈추거나 "모름"으로 바꿀지는 경보 동작이 바뀌는 일이라 PR3 구현 전에 다시 묻는다(D14).
+- 테스트: AGV state(orderId=T1)가 먼저 오고 task T1이 저장 지연 뒤 들어오는 경우, AGV 진행 없음 판정이 (a) task 없는 동안 경보를 열지 않고 (b) task가 들어온 뒤 처음부터 센다(지금 코드 동작을 고정하는 테스트).
+  - 다른 스레드에서 `messageArrivedComplete`를 불러도 되는지 확인 필요(Paho 원본 `ClientComms.internalSend` 동기화 읽기 + 테스트).
+- 2안: 콜백 스레드에서 바로 재시도(T3-116 2단계 안). 단순하다. 대신 재시도 동안 상태 처리도 멈춘다. 판정 시간(5초) 안에 끝나지 않으면 거짓 끊김이 생긴다.
+- 결정 D8.
+
+**중복 기억 위치.** 지금은 반영 전에 기록한다(1.2 순서 5). 바꾼 뒤: 반영 전에는 "본 적 있나"만 보고, 기록은 커밋 뒤에 한다. DB 쪽은 이미 msg_id UNIQUE + `ON CONFLICT DO NOTHING`이라 두 번 와도 1행이다(`V2:67`, `V5:56`, `V5:71`, `V6:32`). 저장 실패한 사건이 재연결로 다시 오면(dup=1) 이번에는 반영된다.
+
+**알림 경고.** 알림이 커밋 뒤로 간다. 지금 키트 재고가 쓰는 `afterCommit` 방식과 같은 자리다(코드 `TrackingService.java:312-330`).
+
+**경보(사람에게 알림).** 새 경보 종류는 `alert.type` CHECK 변경(마이그레이션)이 필요하다(`V3__create_alert.sql:26`, `V9:11-13`). A 단계에서는 ERROR 로그 + 카운터 + 요약 로그의 "응답 안 한 사건 수·가장 오래된 나이"로 한다. 화면 경보는 결정 D10.
+
+**사건 구독 연결 분리는 PR3에 넣지 않는다.** 재측정 1의 판단 기준을 넘을 때만 별도 PR(PR6)로 한다(3장 "재측정 1").
+
+**바꿀 파일(예상).** `PahoMessageSubscriber`, `MessageSubscriber`, `TrackingRunner`, `TrackingService`(사건 분기), 새 `EventWriter`(서비스), 새 격리 기록기(인터페이스 + 파일 구현, AGENTS §5 외부 연결), PR4 요약 로그, `VehicleTracker`·`TaskTracker`·`EquipReportTracker`(다음 상태 계산과 반영 나누기), 테스트용 가짜 구독자.
+
+**테스트(먼저 실패).**
+- 정상: 사건 1건 → DB 1행 → 메모리 → 알림 → 응답 1번(가짜 구독자가 기록). 순서도 단정.
+- 두 번: 같은 msg_id → 두 번째는 DB 0행, 알림 0, 응답 1번 더(중복도 응답해야 inflight가 비워짐).
+- 범위 밖·빈 값: 거부된 사건 → 저장·알림 없음, 응답함(다시 와도 거부되므로).
+- 저장 실패(일시): DB 예외 2번 뒤 성공 → 응답은 성공 뒤 1번, 메모리·알림도 그 뒤. 그동안 상태 메시지는 처리됨.
+- 저장 실패(영구): N번 실패 → 격리 ERROR(msg_id 포함), 카운터 +1, 응답 1번, 메모리 안 바뀜.
+- 재연결 재전송: 저장 실패 후 같은 msg_id가 dup=1로 다시 옴 → 반영됨(중복으로 버리지 않음).
+- 격리 파일: 영구 오류 1건 → 파일에 1줄, 원본 payload가 바이트 그대로(한글 포함) 들어 있음. 같은 사건이 두 번 격리되면 2줄(덧붙이기만). 빈 payload도 1줄. 파일 쓰기 실패(쓸 수 없는 폴더) → ERROR 로그에 같은 내용, 응답은 함.
+- 격리 집계: 격리 1건 → 요약 로그 격리 누적 1, 그 줄이 WARN.
+- 재시도 시간 경고: 가짜 시계로 경고 시간 직전 → WARN 없음, 넘김 → WARN 1번 + 카운터 1, 성공 → 회복 INFO.
+- 순서: 위 "처리 순서" 표의 테스트.
+- 실제 브로커 시험(Testcontainers Mosquitto 2.0.22 또는 로컬 `qd-mqtt`처럼): 응답 안 한 사건이 backend 재연결 뒤 다시 오는지. Testcontainers Mosquitto는 새 의존성이 아니다(`testcontainers` 일반 컨테이너, 확인 필요).
+
+**끝난 기준.** 테스트 통과. DB를 30초 멈추는 수동 시험(T3-116 계획의 B 시나리오)에서 사건 0건 유실, 상태 화면은 계속 움직임.
+
+**남는 위험.**
+- 재시도가 길어지는 동안 사건은 브로커에 쌓인다. 응답 안 한 사건이 inflight 한도를 채우면 그 뒤 사건은 브로커 대기열로 간다. 그 대기열이 `max_queued_messages`에 닿으면 **브로커가 버린다**(코드 `lib/packet_mosq.c:156-168`, 측정 재현 A). 버린 사건은 다시 연결할 때까지 다시 오지 않는다. 즉 DB 장애가 길면 "커밋 뒤 응답"만으로는 유실을 막지 못한다. 재시도 시간 경고와 브로커 dropped 감시(PR4)가 이 상황을 알리는 장치다. 대기열 크기는 PR5에서 다룬다.
+- 사건 대기열이 OnTrack 메모리에도 있다. 응답 전이라 브로커에도 남지만, 브로커 `persistence false`면 브로커가 꺼질 때 사라진다 → PR5.
+- 사건 저장이 오래 밀리면 화면 사건 표시와 경보 판정(처리 순서 표)도 늦는다. 의도된 동작이고 ADR에 적는다.
+- 격리 파일에 원본 payload가 그대로 남는다. 지금 메시지에는 비밀값이 없다(가정: 계약 `interface.md` 3장 필드에 비밀값 없음). 파일은 커밋하지 않는다.
+
+### PR5. 브로커 설정 변경안
+
+지금 설정은 `listener 1883`, `allow_anonymous true`, `log_dest stdout`, `max_queued_messages 50000`뿐이다(코드 `infra/mosquitto/mosquitto.conf`, c325678). 나머지는 기본값: inflight 20, 바이트 한도 없음, `persistence false`, `autosave_interval 1800`, `queue_qos0_messages false` (코드 `conf.c:156-157`, `:192-206`).
+
+변경안(파일은 바꾸지 않음, 사람이 반영):
+
+| 항목 | 변경안 | 근거 | 한계 |
+| --- | --- | --- | --- |
+| `persistence true` + `persistence_location /mosquitto/data/` | 켠다 | 브로커 재시작 때 지속 세션과 쌓인 QoS 1이 남는다. 지금은 사라진다(기본 false) | 저장 주기 사이에 브로커가 죽으면 그만큼 잃는다. compose에 볼륨 필요(`compose.yml`, 사람 반영) |
+| `autosave_interval` | 1800초보다 짧게(값은 결정 D12) | 기본이면 최대 30분치를 잃는다(코드 `conf.c:156`) | 짧을수록 디스크 쓰기가 잦다. 비용은 측정 안 함 |
+| `max_queued_messages` | 지금 50000 유지, 재측정 2에서 버림이 남으면 다시 정함 | 이 값에 닿으면 버린다(코드 `lib/packet_mosq.c:156-168`) | 올리면 브로커 메모리가 는다. 원인(느린 수신)은 못 고친다 |
+| `max_queued_bytes` | 넣지 않음(추천) | 넣으면 메모리는 막지만 더 일찍 버린다 | - |
+| `max_inflight_messages` | 기본 20 유지 | PR3 1안에서 응답 안 한 사건이 여기서 멈춰 브로커에 쌓인다. 이것이 원하는 동작 | 올리면 OnTrack 쪽 대기가 늘 뿐 |
+
+**설정만으로는 못 막는 것.** 수신자가 계속 느리면 어떤 한도든 결국 찬다. 그래서 PR2(처리량)와 PR3(커밋 뒤 응답), 필요하면 PR6(사건 연결 분리)이 본 대책이고 PR5는 보조다.
+
+**테스트.** 설정 파일은 단위 테스트가 없다. 확인: 브로커 재시작 전 QoS 1 사건 N건을 응답 안 한 채 두고 → 브로커 재시작 → backend 재연결 → N건 도착(수동 시험, 로그 남김).
+
+**끝난 기준.** 사람이 반영. 위 수동 시험 통과. 재측정 2에 설정 차이를 표로 적음.
+
+**남는 위험.** 디스크 쓰기 비용, 볼륨 관리. 시연 PC마다 볼륨 위치가 다를 수 있다.
+
+### 재측정 2 (PR3 + PR5 뒤)
+
+4장 방법 + backend 재시작 절차(4.4). 묻는 것: 사건 유실 0, 중복 0, 버림이 생겨도 재연결 때 다시 오는가.
+
+---
+
+## 4. 재측정 방법
+
+### 4.1 기준선과 같게 둘 것
+
+- 발생기: `tools/loadtest/loadgen.py --scale N --duration 600 --workers 4 --port 1884`. 단계 ×1 → ×10 → ×20, 각 600초, 사이 90초 멈춤(`loadtest-baseline.md` §5).
+- 진짜 공장 ×1: backend, FMS, AGV 시뮬레이터, 생산 시뮬레이터. 계획 발행은 사용자가 화면에서 직접.
+- 측정기: `sampler.py`, `recorder.py`, `measure_proc.ps1`, `jstat`, `loadtest_count.py watch/count`, `analyze.py`.
+- 브로커: `eclipse-mosquitto:2.0.22`. 재측정 1은 기준선과 같은 설정. 재측정 2는 PR5 설정, 차이를 표로 적는다.
+- 같은 PC, 같은 DB 이미지(`postgres:17`). 다르면 적는다.
+
+### 4.2 저장 방식이 바뀌어도 비교할 수 있는 지표
+
+| 지표 | 기준선 방법 | 재측정 방법 | 비교 가능? |
+| --- | --- | --- | --- |
+| 처리량 | sampler가 본 상태 갱신 수/초 | PR4 카운터 "반영"/초(주) + sampler(보조) | 카운터는 PR4를 기준선 코드에서 먼저 돌려 맞춰 본다(결정 D3) |
+| 상태 지연 | DB `last_received_at − last_ts` (sampler, 최근 2초 행) | PR4 히스토그램: 처리 시작 시각 − ts (같은 정의) | 정의가 같다. 2초 창 문제(아래) 때문에 DB 방법은 보조 |
+| DB 반영 지연(새) | 없음 | 일괄 커밋 시각 − 수신 시각 | 새 지표. 장애 때 잃는 폭을 보여 준다 |
+| 사건 지연 | DB `received_at − ts` | 같음 | 사건 저장 방식만 바뀌고 칸 의미는 같다. PR3 뒤에는 `received_at`이 대기열 넣는 시각인지 저장 시각인지 정해 적는다 |
+| 사건 유실·중복 | `loadtest_count.py count` | 같음 | 같음 |
+| 거짓 끊김 | `loadtest_count.py watch`(DB를 1초마다 읽음) | 같음 + PR4 카운터(메모리 판정 수) | DB는 최대 1주기 늦게 보인다. 횟수는 같고 시각만 늦음(가정) |
+| 브로커 버림 | `$SYS/.../dropped` (recorder) | 같음 + PR4 WARN | 같음 |
+| DB 커밋/초 | `xact_commit` 증가량 | 같음 | 줄어드는 것이 의도. 판정 기준에는 넣지 않는다 |
+
+- 2초 창 문제: sampler는 `last_received_at > now() − 2초`인 행만 본다(코드 `sampler.py:29-33`). PR2 뒤에는 행이 최대 1주기 늦게 써지므로, 지연이 큰 행일수록 창 밖으로 빠진다. 그래서 DB 방법은 작은 쪽으로 치우친다(가정). 주 지표를 앱 안 히스토그램으로 바꾼다.
+- 화면 끝까지의 지연(WebSocket 수신 시각)은 이번에 재지 않는다. 로그인이 필요해 측정 클라이언트를 만들 수 없다(로그인 자동화를 하지 않음). 필요하면 사용자가 로그인한 화면에서 따로 정한다.
+
+### 4.3 단계 사이 밀림이 풀렸는지 확인
+
+다음 단계를 시작하기 전에(그리고 마지막에 셀 때) 아래가 모두 맞아야 한다.
+1. 발생기 멈춤.
+2. PR4 요약 로그: "받음"이 2주기 연속 거의 늘지 않음(진짜 공장 몫만), 사건 대기열 0, 응답 안 한 사건 0.
+3. `$SYS/broker/store/messages/count`가 단계 전 값 근처로 돌아옴(측정, 재현 A에서 쓴 값).
+4. 진짜 설비 상태 지연이 평소(기준선에서 최대 0.05초, 측정)로 돌아옴.
+안 풀리면 90초를 넘겨 기다리고, 기다린 시간을 적는다. 기준선도 마지막에 이렇게 확인했다(`loadtest-baseline.md` §5, 01:47:53).
+
+### 4.4 재측정 2의 backend 재시작 절차
+
+목적: 브로커가 버렸지만 inflight로 남긴 사건이 재연결 때 다시 와서 저장되는지.
+
+1. ×20 단계를 돌린다. `$SYS` dropped가 늘었는지 본다. 늘지 않았으면 버림 조건이 안 생긴 것이므로, 재현 A 방식(느린 수신, `ontrack-evidence/2026-12-04-qos1-drop/`)으로 따로 만든다.
+2. 밀림이 풀린 뒤(4.3) `loadtest_count.py count`로 유실 목록(msg_id)을 저장한다.
+3. backend를 정상 종료한다(같은 client id 유지, `ONTRACK_SERVER_NO` 그대로). 정상 종료에서 마지막 상태 저장 로그를 확인한다.
+4. backend를 다시 켠다. 복구 로그와 연결 로그(`MQTT 연결 ... reconnect=`)를 남긴다.
+5. recorder와 앱 로그에서 dup=1로 다시 온 msg_id를 모은다.
+6. 다시 센다. 2의 유실 목록 중 몇 건이 DB에 생겼는지, 새 중복은 0인지.
+7. 같은 절차를 강제 종료(kill)로 한 번 더 한다. 잃은 상태 행 범위를 4.2 "DB 반영 지연"과 비교한다.
+- 한계: 브로커를 다시 켜면 inflight가 사라진다(PR5 전). 이 절차는 브로커를 켜 둔 채로 한다.
+
+### 4.5 결과물
+
+`docs/measure/loadtest-after-a.md`(가칭)에 기준선 표와 같은 열 + "개선 후" 열. 측정 방법과 명령을 같이 적는다(AGENTS §11 숫자 규칙).
+
+---
+
+## 5. 하지 않는 것
+
+- Redis Streams(B 단계), Redis 상태 저장소 구현.
+- Kafka(ADR-0022 목표 구조).
+- 화면(UI) 변경. 화면 API 응답 모양도 바꾸지 않는다.
+- 서버 여러 대(D-049).
+- 복구 SQL 개선(T3-XXX §9의 "3 재시작 복구 SQL"은 별도).
+- 모든 문자열 칸의 길이 검사 정리(PR1에서 orderId만).
+
+---
+
+## 6. 결정 (2026-12-04 사용자)
+
+- **확정:** D0, D3, D8, D9. V11은 이 계획이 쓴다.
+- **추천안대로 가되, PR마다 구현 전에 해당 결정을 다시 보여 준다:** 나머지 전부. "다시 보일 때" 칸이 그 PR이다.
+
+| # | 정할 것 | 상태 | 추천(=지금 따르는 안) | 이유 | 다시 보일 때 |
+| --- | --- | --- | --- | --- | --- |
+| D0 | 기존 계획 T3-116, T3-117과의 관계 | 확정 | 이 계획이 둘을 대신한다. 두 브랜치는 머지하지 않고 테스트 아이디어만 가져온다 | 범위가 겹친다(T3-117 ≈ PR2, T3-116 2단계 ≈ PR3) | - |
+| D1 | "바뀜" 비교 칸 | 추천 | 1안 전부(시각 포함) | 기존 측정 도구·DB 의미 유지. 행 수 증가는 재측정으로 본다 | PR2 |
+| D2 | 저장 주기 | 추천 | 1초, 설정으로 | 상태 재전송 주기와 같다 | PR2 |
+| D3 | PR 순서 | 확정 | PR1 → PR4 → 눈금 맞추기 → PR2 → 재측정1 → PR3 → (조건부 PR6) → PR5 → 재측정2 | 같은 지표를 개선 전에도 찍고 두 방식 차이를 남긴다 | - |
+| D4 | 관측 의존성 | 추천 | 없이(요약 로그) | 승인 대상 변경이 없고 재측정에 충분(가정) | PR4 |
+| D5 | `last_node_id`도 늘릴지 | 추천 | 노드 id 최대 길이를 재고 정함 | 지금 길이를 모름 | PR1 |
+| D6 | 64자 넘는 orderId | 추천 | 검사기에서 거부 | 일괄 저장 한 묶음을 깨지 않게 | PR1 |
+| D7 | 이력 큐 상한 | 추천 | DB 장애 시험에서 재고 정함 | 값을 지어내지 않음 | PR2 |
+| D8 | 사건 재시도 방식 / 영구 오류 N | 확정 | 1안(사건 전용 스레드), N은 3에서 시작해 시험으로 조정 | 상태 처리를 막지 않는다 | - |
+| D9 | V11 번호 | 확정 | 이 계획이 V11을 쓴다 | 이미 반영된 파일은 고치지 않는 규칙(AGENTS §6) | - |
+| D10 | 사건 격리를 화면 경보로도 | 추천 | A 단계는 격리 파일 + 로그 + 카운터(0보다 크면 WARN) | 경보 종류 추가는 마이그레이션 필요 | PR3 |
+| D11 | 사건 구독 연결 분리 | 사용자 지시 | PR3에서 뺀다. 재측정 1 판단 기준을 넘으면 PR6 | 효과를 측정으로 먼저 본다 | 재측정 1 결과 |
+| D12 | `autosave_interval` 값 | 추천 | 재측정 2 전에 후보 2개로 짧게 재 보고 정함 | 디스크 비용을 모름 | PR5 |
+| D13 | 파일 위치 | 사용자 지시 | 개인 저장소 `main`에서 `docs/<번호>-설명` 브랜치, `docs/plan/<번호>-ingest-reliability.md` | GitHub 이슈 규칙(머리말) | - |
+| D14 | 사건 반영이 밀릴 때 경보 판정 | 추천 | 로그만 남기고 판정 동작은 지금대로 | 경보 동작을 바꾸는 일이라 따로 정한다 | PR3 |
+| D15 | 재시도 경고 시간, 격리 폴더 기본 경로 | 추천 | 구현 전에 값을 보여 줌 | 값을 지어내지 않음 | PR3 |
+| D16 | 눈금 맞추기 단계 길이 | 추천 | ×1·×10 각 300초 | "짧게" 지시. 지연이 커지는 모양이 보이는지는 확인 필요 | 눈금 맞추기 전 |
+
+
+---
+
+## 부록 A. ADR 초안 (PR2와 함께 `docs/adr/0024-state-batch-save.md`로)
+
+# ADR-0024: 상태 저장: 건별 커밋 vs 주기 일괄 커밋
+
+- 날짜: (PR 날짜)
+- 상태: 제안
+- 결정한 사람: 팀 (초안 AI 정리, 팀 검토 필요)
+
+## 배경
+상태 메시지(설비·라인·AGV 현재값)도 1건마다 트랜잭션 1개로 저장했다(D-041). ×10·×20에서 처리량이 약 270~300건/s에 멈췄고, 처리 스레드 네이티브 샘플의 84%가 커밋이었다(측정, `loadtest-baseline.md`). 처리가 밀리자 브로커가 사건까지 버렸다(측정, `loadtest-missing-events.md`).
+
+## 선택지
+1. 지금처럼 건별 커밋.
+2. 상태는 메모리가 원본, 바뀐 장비만 모아 주기마다 한 번에 커밋. 사건은 건별 커밋 유지.
+3. 모든 메시지를 일괄 커밋.
+
+## 결정
+2. 상태 표는 화면이 읽지 않고(메모리를 읽음) 재시작 복구에만 쓰인다. 상태 토픽은 retained + 1초 재전송이라 잃어도 곧 다시 온다. 사건은 다시 오지 않으므로 DB를 원본으로 두고 건별로 저장한다.
+
+## 결과
+좋아지는 점: 상태 처리에서 커밋이 빠진다. DB가 느려도 상태 화면과 통신 끊김 판정은 계속된다(가정, 측정으로 확인).
+감수하는 점: 서버가 죽으면 마지막 저장 뒤의 상태와 상태 이력(`equipment_event`)을 잃는다(최대 1주기, DB 장애 중이면 그 동안). 재시작 복구 값이 최대 1주기 옛 값이다. DB의 `last_received_at`으로 지연을 재던 도구를 바꿔야 한다. D-041을 상태 표에 대해 대체한다.
