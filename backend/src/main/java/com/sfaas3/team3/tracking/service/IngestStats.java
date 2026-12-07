@@ -18,6 +18,7 @@ import org.springframework.dao.TransientDataAccessException;
  * <p>개수는 앱 시작 뒤 누적이고 비우지 않는다(D19). 주기 값은 읽는 쪽이 앞 스냅숏과의 차이로 구한다.
  * 메시지마다 하는 일은 LongAdder 증가뿐이다(잠금 없음). 싱글톤에서 여러 스레드가 같이 써도 된다.
  * 거부 이유별 개수는 새로 세지 않고 TrackingService 가 이미 세는 값을 읽는다.
+ * 상태 지연 히스토그램(#6 PR4-b)도 TrackingService 가 기록한 것을 읽어 줄 끝에 붙인다.
  */
 public final class IngestStats {
 
@@ -33,10 +34,18 @@ public final class IngestStats {
     private final LongAdder[][] counts = new LongAdder[Kind.values().length][Outcome.values().length];
     private final LongAdder[] failTypes = new LongAdder[FailType.values().length];
     private final ToLongFunction<RejectReason> rejectedByReason;
+    private final LatencyHistogram stateLatency;
+    /** 앞 요약 줄의 지연 스냅숏. 주기 백분위 = 지금 − 이것. summaryLine(synchronized) 안에서만 읽고 바꾼다 */
+    private LatencyHistogram.Snapshot lastLatency;
 
-    /** @param rejectedByReason 거부 이유별 누적 개수(TrackingService::rejectedCount) */
-    public IngestStats(ToLongFunction<RejectReason> rejectedByReason) {
+    /**
+     * @param rejectedByReason 거부 이유별 누적 개수(TrackingService::rejectedCount)
+     * @param stateLatency     상태 지연 히스토그램(TrackingService::stateLatency, #6)
+     */
+    public IngestStats(ToLongFunction<RejectReason> rejectedByReason, LatencyHistogram stateLatency) {
         this.rejectedByReason = rejectedByReason;
+        this.stateLatency = stateLatency;
+        this.lastLatency = new LatencyHistogram().snapshot(); // 첫 줄의 주기 = 앱 시작부터
         for (LongAdder[] row : counts) {
             for (int i = 0; i < row.length; i++) {
                 row[i] = new LongAdder();
@@ -93,6 +102,11 @@ public final class IngestStats {
      * recv 가 결과 합보다 클 수 있다(문서의 검산 조건).
      */
     public Snapshot snapshot() {
+        return snapshot(stateLatency.snapshot());
+    }
+
+    /** 지연 칸은 요약 줄과 같은 스냅숏 하나에서 읽는다(lat_n = lat_b 합이 한 줄 안에서 맞게) */
+    private Snapshot snapshot(LatencyHistogram.Snapshot latency) {
         Map<String, Long> values = new LinkedHashMap<>();
         for (Kind kind : Kind.values()) {
             String suffix = "_" + kind.name().toLowerCase(Locale.ROOT);
@@ -106,14 +120,29 @@ public final class IngestStats {
         for (RejectReason reason : RejectReason.values()) {
             values.put("rej_" + reason.name(), rejectedByReason.applyAsLong(reason));
         }
+        values.put("lat_n", latency.total());      // #6: 여기부터 기존 키 뒤에 더한 것
+        values.put("lat_neg", latency.negative());
         return new Snapshot(Collections.unmodifiableMap(values));
     }
 
-    /** 요약 로그 한 줄: "ingest_stats period_s=10 recv_state=… …". 키를 지우거나 이름을 바꾸지 않는다(측정 스크립트 약속) */
-    public String summaryLine(Duration period) {
+    /**
+     * 요약 로그 한 줄: "ingest_stats period_s=10 recv_state=… …". 키를 지우거나 이름을 바꾸지 않는다(측정 스크립트 약속).
+     * 지연 백분위(lat_p*_s, lat_pmax_s)는 앞 줄 뒤의 주기 값이다. 그래서 요약 스레드 하나만 불러야 한다(synchronized 는 안전장치).
+     */
+    public synchronized String summaryLine(Duration period) {
+        LatencyHistogram.Snapshot latency = stateLatency.snapshot();
+        LatencyHistogram.Snapshot latencyPeriod = latency.minus(lastLatency);
+        lastLatency = latency;
         StringBuilder line = new StringBuilder("ingest_stats period_s=")
                 .append(BigDecimal.valueOf(period.toMillis(), 3).stripTrailingZeros().toPlainString());
-        snapshot().values().forEach((key, value) -> line.append(' ').append(key).append('=').append(value));
+        snapshot(latency).values().forEach((key, value) -> line.append(' ').append(key).append('=').append(value));
+        line.append(" lat_max_s=").append(latency.maxSeconds())          // 누적, 정확한 값
+                .append(" lat_p50_s=").append(latencyPeriod.percentile(50)) // 주기, 든 칸의 위 경계
+                .append(" lat_p95_s=").append(latencyPeriod.percentile(95))
+                .append(" lat_p99_s=").append(latencyPeriod.percentile(99))
+                .append(" lat_pmax_s=").append(latencyPeriod.highest())
+                .append(" lat_le_s=").append(String.join(",", LatencyHistogram.boundLabels()))
+                .append(" lat_b=").append(latency.countsCsv());             // 누적, 칸별
         return line.toString();
     }
 

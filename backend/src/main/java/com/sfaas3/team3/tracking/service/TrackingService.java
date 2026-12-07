@@ -93,6 +93,8 @@ public class TrackingService {
     private final Set<String> missingNodeStatesLogged = ConcurrentHashMap.newKeySet();
     // 보낸 곳별 최근 시계 차이(수신 시각 − ts). 어느 PC 시계가 틀렸는지 찾는 데 쓴다 (decision D-013)
     private final Map<String, Duration> clockSkews = new ConcurrentHashMap<>();
+    // 상태 지연(수신 시각 − ts) 히스토그램 (#6 PR4-b). 요약 로그 스레드가 읽는다. 안은 LongAdder 라 잠금 없이 같이 써도 된다
+    private final LatencyHistogram stateLatency = new LatencyHistogram();
     // 기준정보 미등록 동안 모르는 ID 거부는 요약만 남긴다 (T3-VVV). handle·reloadMasterData(synchronized) 안에서만 쓴다
     private final UnregisteredRejectLog unregisteredRejects = new UnregisteredRejectLog(log);
 
@@ -150,6 +152,7 @@ public class TrackingService {
             if (!apply(message, ts, receivedAt)) {
                 return HandleResult.stale(); // 옛 revision의 task 등: 상태를 되돌리지 않는다 (T3-26)
             }
+            recordStateLatency(message, ts, receivedAt); // #6: 반영 뒤, 커밋 전(커밋은 프록시가 이 메서드 밖에서)
             return HandleResult.accepted();
         } catch (RejectedMessageException e) {
             rejected.computeIfAbsent(e.reason(), r -> new AtomicLong()).incrementAndGet();
@@ -159,6 +162,17 @@ public class TrackingService {
                 log.warn("메시지 거부 topic={} {} msg_key={}", topic, e.getMessage(), logKey(message)); // #5: 키만 덧붙임
             }
             return HandleResult.rejected(e.reason());
+        }
+    }
+
+    /**
+     * 상태 지연 기록 (#6 PR4-b, D20): 설비 status·라인 status·AGV state 만. 설비 data(DB에 안 씀)와 사건은 넣지 않는다.
+     * apply 뒤에 부르므로 저장 SQL 이 실패한 메시지(apply 안에서 예외)는 들어가지 않는다. 커밋 단계 실패는 들어간다.
+     */
+    private void recordStateLatency(IncomingMessage message, Instant ts, Instant receivedAt) {
+        if (message instanceof EquipStatusMessage || message instanceof LineStatusMessage
+                || message instanceof AgvStateMessage) {
+            stateLatency.record(Duration.between(ts, receivedAt)); // 음수 = 0~5초 미래 ts (D22)
         }
     }
 
@@ -522,6 +536,11 @@ public class TrackingService {
     /** nodeStates·edgeStates가 없어 "작업 여부 모름"으로 받은 AGV state 수 (D-065) */
     public long missingNodeStatesCount() {
         return missingNodeStates.get();
+    }
+
+    /** 상태 지연 히스토그램(#6). 요약 로그(IngestStats)가 읽는다 */
+    public LatencyHistogram stateLatency() {
+        return stateLatency;
     }
 
     public long rejectedCount() {
