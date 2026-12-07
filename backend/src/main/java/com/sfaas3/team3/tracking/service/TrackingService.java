@@ -137,8 +137,9 @@ public class TrackingService {
      */
     @Transactional
     public synchronized HandleResult handle(String topic, String payload) {
+        IncomingMessage message = null; // 거부 WARN 의 msg_key 용. 파싱 전에 거부되면 null(→ unknown)
         try {
-            IncomingMessage message = parser.parse(topic, payload);
+            message = parser.parse(topic, payload);
             Instant ts = active.validator().validate(message);
             Instant receivedAt = clock.instant();
             clockSkews.put(sourceOf(message), Duration.between(ts, receivedAt)); // 미래 시각 거부 전에 기록
@@ -155,7 +156,7 @@ public class TrackingService {
             if (e.reason() == RejectReason.UNKNOWN_ID && active.masterData().isEmpty()) {
                 unregisteredRejects.rejected(topic, clock.instant()); // 미등록: 모든 메시지가 여기로 온다. 요약만
             } else {
-                log.warn("메시지 거부 topic={} {}", topic, e.getMessage());
+                log.warn("메시지 거부 topic={} {} msg_key={}", topic, e.getMessage(), logKey(message)); // #5: 키만 덧붙임
             }
             return HandleResult.rejected(e.reason());
         }
@@ -525,6 +526,27 @@ public class TrackingService {
 
     public long rejectedCount() {
         return rejected.values().stream().mapToLong(AtomicLong::get).sum();
+    }
+
+    /**
+     * 로그에서 메시지 하나를 따라갈 키(#5 PR4-a, 로그 키 msg_key). 값은 중복 판단 키와 같다.
+     * 저장 실패 ERROR 처럼 handle 밖에서 키가 필요할 때만 부른다(메시지마다 부르지 않음).
+     * 파서는 상태가 없어 잠금 없이 불러도 된다.
+     */
+    public String msgKeyOf(String topic, String payload) {
+        try {
+            return logKey(parser.parse(topic, payload));
+        } catch (RuntimeException e) { // 파싱할 수 없음
+            return UNKNOWN_KEY;
+        }
+    }
+
+    private static final String UNKNOWN_KEY = "unknown";
+
+    /** 파싱 전(null)이거나 키 필드가 비었으면 unknown */
+    private static String logKey(IncomingMessage message) {
+        String key = message == null ? null : dedupKey(message);
+        return key == null ? UNKNOWN_KEY : key;
     }
 
     /** 시계 차이를 기록할 보낸 곳: 설비·구역·AGV ID, 차량 이벤트는 토픽 하나 */
