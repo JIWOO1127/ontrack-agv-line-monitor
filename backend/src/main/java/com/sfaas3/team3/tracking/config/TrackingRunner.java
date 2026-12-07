@@ -1,6 +1,8 @@
 package com.sfaas3.team3.tracking.config;
 
 import com.sfaas3.team3.tracking.mqtt.MessageSubscriber;
+import com.sfaas3.team3.tracking.service.HandleResult;
+import com.sfaas3.team3.tracking.service.IngestStats;
 import com.sfaas3.team3.tracking.service.ResyncRequestService;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Duration;
@@ -53,6 +55,13 @@ public class TrackingRunner implements SmartLifecycle {
     private final Duration resyncRetryEvery;
     private final int resyncMaxAttempts;
     private ScheduledExecutorService commLostTimer;
+    private final IngestStats stats;
+    private final Duration statsLogInterval;
+    /**
+     * 요약 로그 전용 스레드. commLostTimer 와 같이 쓰지 않는다: 그 작업은 synchronized 서비스 메서드를 불러서
+     * handle 이 잠금을 오래 잡으면 요약도 밀린다(계획 #1 PR4 공통 원칙). 주기가 0 이면 만들지 않는다
+     */
+    private ScheduledExecutorService statsTimer;
     private volatile boolean running;
     /** 다음 구독 완료 때 보낼 요청(since 를 미리 정해 둔 것). 켜질 때·연결이 끊긴 때 만든다 */
     private volatile ResyncRequestService.Request nextResync;
@@ -69,11 +78,29 @@ public class TrackingRunner implements SmartLifecycle {
      */
     public TrackingRunner(TrackingService service, MessageSubscriber subscriber, ResyncRequestService resync,
                           Duration resyncRetryEvery, int resyncMaxAttempts) {
+        // 요약 로그 없이(0). 개수는 그대로 센다 (#5)
+        this(service, subscriber, resync, resyncRetryEvery, resyncMaxAttempts,
+                new IngestStats(service::rejectedCount), Duration.ZERO);
+    }
+
+    /**
+     * @param stats            받은 메시지의 처리 결과 개수 (#5 PR4-a)
+     * @param statsLogInterval 요약 로그 주기. 0 이면 요약 로그를 끈다. 음수면 시작하지 않는다
+     */
+    public TrackingRunner(TrackingService service, MessageSubscriber subscriber, ResyncRequestService resync,
+                          Duration resyncRetryEvery, int resyncMaxAttempts,
+                          IngestStats stats, Duration statsLogInterval) {
+        if (statsLogInterval.isNegative()) { // 설정 실수를 켜질 때 바로 알린다(빈 생성 실패 → 앱 시작 실패)
+            throw new IllegalArgumentException(
+                    "ontrack.tracking.stats-log-interval 은 0 이상이어야 한다: " + statsLogInterval);
+        }
         this.service = service;
         this.subscriber = subscriber;
         this.resync = resync;
         this.resyncRetryEvery = resyncRetryEvery;
         this.resyncMaxAttempts = resyncMaxAttempts;
+        this.stats = stats;
+        this.statsLogInterval = statsLogInterval;
     }
 
     @Override
@@ -85,6 +112,11 @@ public class TrackingRunner implements SmartLifecycle {
         // 타이머를 구독보다 먼저 만든다: 구독이 곧바로 끝나는 구현은 subscribe 안에서 subscribed() 를 부른다
         commLostTimer = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "tracking-comm-lost"));
         commLostTimer.scheduleAtFixedRate(this::checkCommLost, 1, 1, TimeUnit.SECONDS);
+        if (!statsLogInterval.isZero()) {
+            statsTimer = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "tracking-ingest-stats"));
+            long periodMs = statsLogInterval.toMillis();
+            statsTimer.scheduleAtFixedRate(this::logStats, periodMs, periodMs, TimeUnit.MILLISECONDS);
+        }
         subscriber.subscribe(TOPICS, this::onMessage, new MessageSubscriber.SubscriptionListener() {
             @Override
             public void subscribed(boolean reconnect) {
@@ -182,11 +214,30 @@ public class TrackingRunner implements SmartLifecycle {
 
     /** 받은 메시지 → TrackingService(파싱 → 검사 → 반영 → 저장). 저장이 실패해도 다음 메시지는 받는다 */
     private void onMessage(String topic, String payload) {
+        IngestStats.Kind kind = IngestStats.kindOf(topic);
+        stats.received(kind);
         try {
-            service.handle(topic, payload);
+            HandleResult result = service.handle(topic, payload); // 프록시가 커밋까지 끝내고 돌아온다
+            stats.handled(kind, result);
         } catch (RuntimeException e) {
-            log.error("메시지 저장 실패 topic={}", topic, e);
+            stats.failed(kind, e);
+            // 예외가 프록시 밖으로 나와 키를 모르므로, 실패 때만 payload 를 다시 읽어 키를 얻는다
+            log.error("메시지 저장 실패 topic={} msg_key={}", topic, service.msgKeyOf(topic, payload), e);
         }
+    }
+
+    /** 요약 로그 한 줄 (#5). 예외가 나가면 scheduleAtFixedRate 가 다음 요약을 멈춘다 */
+    private void logStats() {
+        try {
+            log.info(stats.summaryLine(statsLogInterval));
+        } catch (RuntimeException e) {
+            log.error("요약 로그 실패", e);
+        }
+    }
+
+    /** 요약 로그가 켜졌는지(테스트용) */
+    boolean statsLogScheduled() {
+        return statsTimer != null;
     }
 
     /** 1초마다: 통신 끊김 판정, 끝난 task 정리 (T3-26) */
@@ -204,6 +255,9 @@ public class TrackingRunner implements SmartLifecycle {
         running = false;
         if (commLostTimer != null) {
             commLostTimer.shutdownNow();
+        }
+        if (statsTimer != null) {
+            statsTimer.shutdownNow();
         }
         subscriber.close();
     }

@@ -7,6 +7,16 @@
 > 줄 번호 기준: `main` = `c325678`. Paho는 1.2.5 원본, Mosquitto는 2.0.22 원본.
 > 이 문서는 계획이다. 제품 코드, 마이그레이션, build.gradle, compose.yml, mosquitto.conf는 바꾸지 않았다. 필요한 변경은 "변경안"으로만 적는다.
 
+**이 저장소에서 일하는 규칙 (사용자 지시, AGENTS.md와 다른 부분. 새 대화는 이것부터 읽는다)**
+- 이슈는 Jira가 아니라 개인 저장소 GitHub 이슈. 브랜치 `feat/<이슈번호>-짧은설명`(`fix/`, `docs/`), 커밋 `feat: #<이슈번호> ...`, PR 본문 `Closes #<이슈번호>`.
+- 커밋, PR, 이슈에 Claude 표시(Co-Authored-By, Generated with 등)를 넣지 않는다.
+- 커밋, push, 이슈 생성, PR 생성은 사용자가 하라고 할 때만 한다.
+- 히스토리를 고치지 않는다(rebase, amend, force push 금지).
+- `build.gradle` 의존성, `compose.yml`, `infra/` 설정, 마이그레이션은 변경안만 보여 주고 사용자가 승인하면 반영한다. 이미 있는 마이그레이션 파일은 고치지 않는다.
+- 비밀값, `.env`를 읽거나 출력하지 않는다.
+- 숫자는 측정한 값만 쓰고, 측정/계산/가정을 구분해 적는다. 확인하지 못한 것은 "확인 필요".
+- 작업 하나 = 대화 하나. 이 파일의 진행 상황 표를 보고 이어 간다.
+
 ## 0. 목표와 근거
 
 목표 두 가지.
@@ -123,7 +133,7 @@
 | 순서 | PR | 한 줄 | 마이그레이션 |
 | --- | --- | --- | --- |
 | 1 | PR1 | `agv_state.order_id` 길이 버그 | 변경안 V11(사람이 반영) |
-| 2 | PR4 | 처리 결과 카운터, 브로커 dropped 감시, 로그에 msg_id, 격리 건수 자리 | 없음 |
+| 2 | PR4 (4-a → 4-b → 4-c, D17) | 처리 결과 카운터·요약 로그·로그 식별자 / 상태 지연 히스토그램 / 브로커 dropped 감시 | 없음 |
 | 3 | 눈금 맞추기 측정 | PR4만 들어간 상태에서 ×1·×10 짧게. 앱 히스토그램 vs DB 방식 상태 지연 비교 | - |
 | 4 | PR2 | 상태는 메모리 원본 + 바뀐 것만 주기 일괄 저장 | 없음(가정) |
 | 5 | 재측정 1 | 처리량·지연 비교 + 사건 연결 분리 판단(3장 "재측정 1") | - |
@@ -177,34 +187,158 @@ a와 b가 orderId 하나만 다르므로 b의 실패 원인은 order_id다. 이 
 
 **남는 위험.** 다른 문자열 칸도 길이 검사가 없다. 칸 길이 표와 검사기를 맞추는 일은 이 PR 범위 밖이다(이슈로 남김).
 
-### PR4. 관측: 처리 결과 카운터, 브로커 dropped, 로그의 msg_id
+### PR4. 관측: 처리 결과 카운터, 상태 지연 히스토그램, 브로커 dropped, 로그 식별자
 
-**의존성.** 지금 Actuator·Micrometer가 없다 (코드 `build.gradle:21-38`에 없음). ADR-0014는 "제안" 상태다.
-- 1안(추천): 의존성 없이. 메모리 카운터(`LongAdder`/`AtomicLong`, `ConcurrentHashMap`) + N초마다 INFO 한 줄 요약 로그. 측정 스크립트가 로그를 읽는다.
-- 2안: `spring-boot-starter-actuator`(+ Prometheus 레지스트리). 이름 있는 지표와 HTTP 노출을 얻는다. `build.gradle` 변경이라 사람 승인(AGENTS §10), PR에 이유를 적는다. 엔드포인트 보안 설정도 생긴다.
-- 추천 이유: A 단계의 목적은 재측정 비교다. 로그 한 줄로 충분하고 바꿀 곳이 적다(가정). 2안은 B 단계나 ADR-0014 채택 때(결정 D4).
+> 2026-12-07 사용자 결정으로 PR 3개(4-a → 4-b → 4-c), 이슈 3개로 나눈다(D17). 새 대화는 이 절과 맨 위 "이 저장소에서 일하는 규칙"만 읽고 PR4-a를 시작할 수 있게 썼다.
+> 이 절의 줄 번호 기준: `main` = `a2a4f80`(PR1 머지 뒤). 각 PR 시작 때 줄 번호를 다시 확인한다.
 
-**카운터.** 토픽 종류(상태/사건)별로.
-- 받음, 반영(accepted), 중복(duplicate), 옛 값(stale), 거부(rejected, 이유별: 이미 있음 `TrackingService.java:90,154`), 저장 실패(일시/영구), 일괄 저장 행 수·커밋 수·실패 수(PR2 뒤), 응답 안 한 사건 수·가장 오래된 나이·격리 건수·재시도 시간 초과 건수(PR3 뒤).
-- PR4는 요약 로그에 PR3용 칸을 미리 두지 않는다(쓰지 않는 코드를 만들지 않음). PR3이 같은 요약 로그에 칸을 더한다.
-- 경고 규칙: 격리 건수가 0보다 크면 요약 로그 줄을 WARN으로 낸다(PR3에서 더함).
-- 상태 지연: 처리 시작 시각 − 메시지 ts. 기준선 DB 지표와 같은 정의다(`loadtest-baseline.md` §2: `last_received_at − last_ts`). 요약 로그에 구간별 p50/p95/p99/최대.
-- 계산 방법: 고정 구간 막대(히스토그램) 배열. 구간 경계는 측정 기준(1초·5초)이 보이게 정한다(값은 구현 때, 숫자 지어내지 않음).
+**진행 상황**
 
-**브로커 dropped 감시.** OnTrack이 `$SYS/broker/publish/messages/dropped`를 QoS 0으로 구독한다. 늘면 WARN + 카운터. 재현 A에서 이 값이 버림과 함께 늘었다(측정, `loadtest-missing-events.md` §9). 한계: 브로커 전체 값이다. 어느 클라이언트 몫인지 모른다. 10초 주기(`sys_interval` 기본, 코드 `conf.c:192-206`)라 늦다. 브로커가 `$SYS`를 막으면 못 쓴다.
+| PR | 한 줄 | 이슈 | PR | 상태 |
+| --- | --- | --- | --- | --- |
+| 4-a | 처리 결과 카운터 + 요약 로그 + 로그 식별자 | #5 | - | 구현·테스트 끝, 실제 앱 확인 끝(fixture 재생, ×1 아님), 커밋 전 (브랜치 `feat/5-ingest-stats`). 실패 키는 `fail_transient/nontransient/other`로 바꿈 |
+| 4-b | 상태 지연 히스토그램 | #6 | - | 계획 (구간 경계 값 승인 필요) |
+| 4-c | 브로커 dropped 감시 | #7 | - | 계획 |
 
-**로그의 msg_id.** 거부 WARN(`TrackingService.java:158`), 저장 실패 ERROR(`TrackingRunner.java:188`)에 msg_id와 토픽을 넣는다. 파싱 전 실패면 `msg_id=모름`.
+**목적.** 다음 부하 측정에서 아래를 OnTrack 스스로 보여 주게 한다. 지금은 부하 도구와 로그를 사람이 맞춰 봐야만 안다.
+1. 받은 수, 반영(커밋까지) 수, 저장 실패 수, 중복으로 버린 수 (카운터)
+2. 상태 지연 분포 (히스토그램)
+3. 브로커가 버린 메시지 수 (`$SYS` 감시)
+4. 로그에서 메시지 하나를 끝까지 따라갈 식별자
 
-**테스트.**
-- 정상: 사건 1건 → 받음 1, 반영 1.
-- 두 번: 같은 msg_id 두 번 → 반영 1, 중복 1.
-- 범위 밖: 미래 ts·모르는 ID → 거부 이유별 +1. 빈 payload → 거부 MALFORMED +1, 로그 `msg_id=모름`.
-- 저장 실패: 가짜 저장소가 예외 → 저장 실패 +1, ERROR 로그에 msg_id(로그 캡처 테스트).
-- dropped: 가짜 `$SYS` 메시지 0 → 5 → WARN 1번, 카운터 5.
+근거: backend 로그에는 메시지마다 받음·저장을 적는 줄이 없어서 "로그에 없음"만으로 받았는지 가릴 수 없었다(측정, `loadtest-missing-events.md` §2.1). 저장 실패 ERROR에 msg_id가 없다(코드 `TrackingRunner.java:188`, 1.4).
 
-**끝난 기준.** 테스트 통과. ×1 실제 앱에서 요약 로그가 주기마다 나오고 카운터 합이 맞음(받음 = 반영 + 중복 + 옛 값 + 거부 + 실패).
+**모든 4-x 공통 원칙**
+- 동작을 바꾸지 않는다. 저장 순서, 응답 시점, 실패 처리 방식은 그대로다. "보이게 하는 것"만 한다.
+- 새 의존성 없음(D4 확정). JDK `LongAdder`·`AtomicLong`·`ConcurrentHashMap`과 로그만 쓴다. Actuator·Micrometer는 `build.gradle:20-39`에 없다(코드).
+- 싱글톤 빈의 공유 상태에 일반 `HashMap`을 쓰지 않는다(AGENTS §5).
+- 메시지마다 INFO 로그를 찍지 않는다. 식별자는 지금도 WARN/ERROR가 나는 자리에만 더한다.
+- **카운터와 히스토그램 구간은 비우지 않는다(누적, `sumThenReset` 쓰지 않음).** 요약 스레드가 지난번 스냅숏과의 차이로 주기 값을 계산한다(D19).
+- 요약 로그: 별도 스케줄 스레드 1개가 10초(설정, D18)마다 INFO 한 줄. **누적 값은 반드시 넣는다.** 주기별 p50/p95/p99는 읽기 편하라고 덧붙인다(4-b).
+  기존 `commLostTimer`(`TrackingRunner.java:55`)와 같이 쓰지 않는다. 그 작업은 `synchronized` 서비스 메서드를 불러서, `handle`이 잠금을 오래 잡으면 요약도 밀린다(가정).
+- 외부 연결(브로커 감시)은 인터페이스 뒤에 두고 테스트에서 가짜로 바꾼다(AGENTS §5).
+- 테스트 먼저(AGENTS §9). 꼭 넣는 것: 정상, 같은 메시지 두 번, 비었거나 범위 밖(예: 미래 ts로 지연이 음수).
+- 요약 로그 형식(`key=value`)은 문서 `docs/measure/ingest-stats-log.md`(새 파일, 4-a)에 적는다. 측정 스크립트가 이 형식을 읽는다. 키는 더하기만 하고 지우거나 이름을 바꾸지 않는다.
 
-**남는 위험.** 요약 로그 자체의 비용(가정: 주기당 한 줄이라 작음, 측정으로 확인). `$SYS` 구독은 브로커 설정에 기댄다.
+**지금 코드에서 쓰는 자리 (코드, `a2a4f80`)**
+- 흐름: `PahoMessageSubscriber.messageArrived`(`mqtt/PahoMessageSubscriber.java:79-86`) → `TrackingRunner.onMessage`(`config/TrackingRunner.java:184-190`) → `TrackingService.handle`(`service/TrackingService.java:138-162`, `@Transactional` 프록시, `config/TrackingConfig.java:61-68`).
+- `handle`은 `HandleResult`(ACCEPTED/DUPLICATE/STALE/REJECTED, `service/HandleResult.java:13`)를 돌려준다. Runner는 지금 이 값을 버린다(`TrackingRunner.java:186`).
+- `return HandleResult.accepted()`(`TrackingService.java:152`)는 **커밋 전**이다. 커밋은 프록시가 메서드 밖에서 한다(1.3). 그래서 "커밋까지 성공"은 Runner에서 `handle`이 정상 반환한 뒤에만 확실하다.
+- 중복 판정 `:146-147`, 옛 값 `:149-150`, 거부 `:153-160`.
+- 거부는 이미 이유별로 센다: `rejected` 맵(`:90`), 조회 `rejectedCount(reason)` `:516`, `rejectedCount()` `:526`. 새로 세지 않고 이것을 읽는다.
+- 중복 키 `dedupKey`(`:549-560`): 사건·설비·라인은 `msg_id`, AGV는 `agv:{serialNumber}:{headerId}:{timestamp}`(`:556`). 계약: 모든 메시지에 `msg_id`(UUID, `interface.md:27`). VDA 5050 state만 `msg_id`가 없고 `serialNumber + headerId + timestamp`로 중복을 막는다(`interface.md:73`, `:258`).
+- 지연의 두 시각: `ts = validate(...)`(`:142`), `receivedAt = clock.instant()`(`:143`). `:144`가 이미 `Duration.between(ts, receivedAt)`를 만든다. DB `last_received_at`이 이 `receivedAt`이다(`tools/loadtest/analyze.py:3-4`).
+- 저장 실패 ERROR `TrackingRunner.java:188` `메시지 저장 실패 topic={}`. 거부 WARN `TrackingService.java:158` `메시지 거부 topic={} {}`.
+
+#### PR4-a. 처리 결과 카운터 + 요약 로그 + 로그 식별자
+
+**바꿀 파일(예상).**
+- 새 `backend/src/main/java/com/sfaas3/team3/tracking/service/IngestStats.java`: 종류별·결과별 `LongAdder`, 실패 종류별 `LongAdder`, 스냅숏, 요약 줄 만들기.
+- `config/TrackingRunner.java`: handle 전에 받음 +1, handle 정상 반환 뒤 `HandleResult`로 결과 +1, catch에서 실패 +1(예외 종류), 요약 스케줄 시작·종료, ERROR 줄에 `msg_key`.
+- `service/TrackingService.java`: 거부 WARN에 `msg_key`. 실패 때만 쓰는 키 얻기 메서드(파싱 실패면 `unknown`).
+- `config/TrackingConfig.java`, `src/main/resources/application.yml`: 요약 주기 설정(기본 10초).
+- 새 `docs/measure/ingest-stats-log.md`: 요약 로그 형식.
+
+**구분.**
+- 종류: 토픽이 `/status`, `/data`, `/state`로 끝나면 STATE, 아니면 EVENT. `TrackingRunner.SNAPSHOT_TOPICS`(`:44-48`)와 같은 묶음이다.
+- 결과: `ok`(반영, 커밋까지), `dup`, `stale`, `rej`, `fail`.
+- 실패 종류(실패 때만 `instanceof`): `transient`(`TransientDataAccessException`), `nontransient`(`NonTransientDataAccessException`), 그 밖(`other`). 2026-12-07 사용자 결정: Spring 분류 그대로 세고 키 이름은 `fail_nontransient`(영구라는 뜻이 아님). 확인함(spring-tx·spring-jdbc 7.0.10 javap): DB 연결 실패 `CannotGetJdbcConnectionException` → nontransient, 커밋 실패 `TransactionSystemException` → other. 테스트로 고정.
+
+**식별자.** 로그 키 이름은 `msg_key`, 값은 `dedupKey`와 같다. 파싱 전에 실패하면 `msg_key=unknown`. 요약 로그와 WARN/ERROR에 넣는 `key=value`의 키와 값은 영문만 쓴다. 저장 실패 ERROR는 예외가 프록시 밖으로 나와 Runner가 키를 모르므로, **실패 때만** payload를 다시 파싱해 키를 얻는다(메시지마다 하는 일은 늘지 않는다).
+
+**요약 로그 형식 (초안. 4-a에서 확정해 `docs/measure/ingest-stats-log.md`에 적는다).**
+```
+ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… …
+```
+- 한 줄, 공백으로 나눈 `key=value`. 키와 값은 영문만 쓴다. 값에 공백 없음. 수는 모두 앱 시작 뒤 누적이다. 주기 값은 읽는 쪽이 앞 줄과의 차이로 구한다.
+- 거부 이유 키는 `RejectReason` 값 전부를 0이어도 적는다.
+- 검산식: 종류마다 `recv = ok + dup + stale + rej + fail`. `rej_state + rej_event = rej_<이유> 합`.
+  - **조건: 처리 중인 메시지가 없을 때 정확히 맞는다.** 실행 중에는 처리 중인 수만큼 `recv`가 클 수 있다(지금은 콜백 스레드 1개, 1.1). 테스트는 처리가 끝난 뒤 비교한다.
+  - 이 조건을 `docs/measure/ingest-stats-log.md`에도 그대로 적는다.
+
+**메시지마다 하는 일.** `LongAdder.increment()` 2번, 토픽 `endsWith` 최대 3번. 잠금 없음. 새 객체 없음(가정: 경합 없는 `LongAdder`). 비용은 눈금 맞추기에서 ×10 처리량을 기준선과 비교해 확인한다.
+
+**테스트(먼저 실패).**
+- `IngestStatsTest`(단위): 증가·스냅숏·차이, 요약 줄 형식(키 순서, 누적값), 0이어도 키가 나옴.
+- Runner 단위 테스트(가짜 subscriber, `TrackingRunnerResyncTest` 방식).
+  - 정상: 상태 1건 → `recv_state` 1, `ok_state` 1. 사건 1건 → `recv_event` 1, `ok_event` 1.
+  - 두 번: 같은 msg_id 사건 두 번 → `ok_event` 1, `dup_event` 1.
+  - 범위 밖: 빈 payload → `rej` +1, `rej_MALFORMED` +1, WARN에 `msg_key=unknown`. 5초 넘게 미래인 ts → `rej_FUTURE_TS` +1. 모르는 ID → `rej_UNKNOWN_ID` +1.
+  - 저장 실패: 가짜 저장소 예외 → `fail` +1, ERROR 줄에 `msg_key`(로그 캡처).
+  - 검산식이 맞음(처리가 끝난 뒤 비교).
+- 백엔드 전체 테스트 통과.
+
+**끝난 기준.** 위 테스트와 전체 테스트 통과. ×1 실제 앱에서 요약 줄이 10초마다 나오고 검산식이 맞는다(실행해서 확인).
+
+**확인 결과 (측정, 2026-12-07).** 단위·전체 테스트: backend 1231개, 실패 0, 건너뜀 45(환경 변수 `T3_IT_DB_URL`·`T3_IT_MQTT_URL`가 있어야 도는 8개 클래스).
+실제 앱: **fixture 재생으로 확인한 것이다. ×1 부하가 아니다.** ×1 부하에서의 확인은 눈금 맞추기 측정에서 한다.
+- 조건: `docker compose up -d db mqtt`(프로젝트 `ontrack-agv-line-monitor`, 새로 만든 볼륨 `ontrack-agv-line-monitor_db-data`). Flyway는 빈 스키마에서 V1~V11을 새로 적용했다. 백엔드는 `bootRun`(기본 설정, 요약 주기 10초)으로 켰다. 재생은 `python tools/replay/replay.py tools/replay/scenarios/basic.jsonl`(재생기 출력 "메시지 2782개", 약 134초)로 했다.
+- 주기: 요약 줄 18줄이 20:52:32.618부터 20:55:22.617까지 나왔다. 간격은 모두 10.000초(±0.002초)다.
+- 마지막 줄(20:55:22, 재생이 끝나고 20초 뒤, 앞 줄과 값이 같아 처리가 끝난 상태): `recv_state=2686 ok_state=2685 rej_state=1 recv_event=96 ok_event=95 dup_event=1 rej_FUTURE_TS=1`, 나머지는 0.
+  - state: 2686 = 2685 + 0 + 0 + 1 + 0. 맞음.
+  - event: 96 = 95 + 1 + 0 + 0 + 0. 맞음.
+  - 거부: `rej_state + rej_event` = 1 = `rej_FUTURE_TS` 1. 맞음. 실패: 0 = 0. 맞음.
+  - `recv` 합 2782가 재생기가 보낸 수 2782와 같다.
+- 거부 WARN 끝에 `msg_key=<msg_id>`가 붙었다(시나리오의 6초 미래 ts 1건). ERROR 줄은 0이다(저장 실패 없음). 저장 실패 ERROR의 `msg_key`는 단위 테스트로만 확인했다.
+- 로그 파일: `backend/build/pr4a-run.log`(커밋하지 않음).
+
+#### PR4-b. 상태 지연 히스토그램
+
+**범위(D20).** 설비 status, 라인 status, AGV state 중 반영(ACCEPTED)된 것. 설비 data(DB에 안 씀)와 사건은 넣지 않는다. 거부·중복·옛 값은 들어가지 않는다.
+
+**정의.** `receivedAt − ts`(`TrackingService.java:142-144`). DB 방식 `last_received_at − last_ts`와 같은 두 시각이다.
+
+**기록 위치.** `handle` 안에서 반영 뒤(`:149-152` 근처). 커밋 전이다. **한계: 저장 실패한 메시지도 히스토그램에 들어간다.** 문서에 적는다.
+
+**구간.** 누적 `LongAdder` 배열(비우지 않음). 경계는 기준선 범위(×1 p99 0.070초 ~ ×20 p99 214.5초, 측정 `loadtest-baseline.md` §2)를 덮고, 통과 기준값 1초(p99 ≤ 1 s)와 5초(최대 < 5 s)(`loadtest-baseline.md` §3)를 경계에 넣는다. **경계 값 목록은 4-b에서 제안하고 사용자 승인을 받는다(D24, 아직 정하지 않음).**
+
+**음수(D22).** ts가 0~5초 미래면 받아들이므로(`:145`, `:63`) 지연이 음수가 된다. 음수는 `lat_neg`로 따로 세고, 가장 낮은 구간에도 넣는다.
+
+**요약 로그에 더할 것(초안).**
+- 누적: `lat_n`, `lat_neg`, `lat_b=`(구간별 누적 수, 쉼표 목록).
+- 주기(앞 스냅숏과의 차이로 계산): `lat_p50_s`, `lat_p95_s`, `lat_p99_s`. 그 백분위가 든 구간의 위 경계로 적는다(정확한 값 아님). 표본 0이면 `-`.
+- 최대: 비우지 않는 원칙과 맞추는 방법은 4-b에서 제안한다(후보: 누적 최대만 정확히, 주기 최대는 "그 주기에 수가 늘어난 가장 높은 구간"). "최대 < 5 s" 판정은 5초 경계 위 구간의 주기 차이가 0인지로 할 수 있다(계산).
+
+**한계(문서에 적는다).** 저장 실패한 메시지도 들어간다. 백분위는 구간 폭만큼 거칠다. DB 방식은 장비마다 2초 창의 마지막 값만 본다(`sampler.py:28-33`, `--window` 기본 2.0 `:60`). 그래서 표본 수가 다르다.
+
+**바꿀 파일(예상).** 새 `service/LatencyHistogram.java`, `service/TrackingService.java`(기록), `service/IngestStats.java`(요약 칸), `docs/measure/ingest-stats-log.md`.
+
+**테스트(먼저 실패).** 경계와 같은 값이 맞는 구간에 들어감, 음수(가장 낮은 구간 + `lat_neg`), 표본 0인 주기, 같은 상태 두 번이면 한 번만 기록(중복은 기록 전에 빠짐), 설비 data·사건·거부는 안 들어감, 누적 값이 주기를 넘어 줄지 않음.
+
+#### PR4-c. 브로커 dropped 감시
+
+**확인한 것 (측정, 2026-12-07).** 임시 `eclipse-mosquitto:2.0.22` 컨테이너에 저장소 `infra/mosquitto/mosquitto.conf`를 읽기 전용으로 붙여 `mosquitto_sub`로 봤다.
+- `$SYS/broker/publish/messages/dropped`가 있다. 같은 묶음에 `.../received`, `.../sent`.
+- 새로 구독하자마자 `retain=1`로 현재 값이 온다.
+- 갱신 주기: 이미지 기본 설정 주석 `#sys_interval 10`, "Time in seconds between updates of the $SYS tree"(이미지 안 `/mosquitto/config/mosquitto.conf:190-192`). 저장소 설정에 `sys_interval`이 없으므로 기본 10초.
+- 25초 관찰에서 `sent`는 약 11초 간격으로 두 번, `dropped`는 한 번만 왔다. 값이 바뀔 때만 다시 발행하는 것으로 보인다(가정, 관찰이 짧음).
+- 지금 설정으로 구독이 된다: `allow_anonymous true`, ACL 없음.
+
+**설계(D23).**
+- 별도 MQTT 연결, 별도 client id. 처리용 연결(`ontrack-1`)과 같이 쓰지 않는다. 이유(가정): 그 연결이 밀릴 때 `$SYS` 알림도 같은 줄에 서서 늦거나 버려질 수 있다.
+- 인터페이스(가칭 `BrokerStatsSource`) 뒤에 Paho 구현을 둔다. 테스트는 가짜 구현.
+- 감시기(가칭 `BrokerDropWatcher`): 받은 값을 직전 값과 비교한다.
+  - **구독 직후 받은 첫 값은 시작점으로만 쓴다**(WARN 없음, 증가분 0). retain 값이라 OnTrack이 켜지기 전의 누적이다.
+  - 늘면: WARN 한 줄 + 증가분을 누적.
+  - 같으면: 아무것도 안 한다.
+  - **줄면: 브로커 재시작으로 보고 초기화**한다(그 값을 새 기준으로, 로그 한 줄).
+  - 숫자가 아니면: 무시하고 WARN.
+- **값은 브로커 전체 누적이다. 어느 클라이언트 몫인지 모른다**(`loadtest-missing-events.md` §10 ①). 이 점과 "줄면 초기화"를 코드 주석과 문서에 적는다.
+- 요약 로그에 `broker_dropped`(마지막 값, 못 받았으면 `-`), `broker_dropped_inc`(OnTrack이 본 누적 증가분)를 더한다.
+
+**바꿀 파일(예상).** 새 인터페이스·Paho 구현·감시기, `config/TrackingConfig.java`, `application.yml`(켜기/끄기, client id), `service/IngestStats.java`, `docs/measure/ingest-stats-log.md`.
+
+**테스트(먼저 실패).** 첫 값이 5: WARN 없음, 증가분 0(시작점). 가짜 소스 0 → 5: WARN 1번, 증가분 5. 같은 값 두 번: WARN 없음. 숫자가 아님: 무시 + WARN. 감소 0 → 5 → 0 → 3: 초기화 뒤 3을 더해 증가분 8. 연결이 실패해도 메시지 처리에 영향 없음. 실제 브로커로 1개(Testcontainers Mosquitto. 기존 `MqttEndToEndTest` 방식을 쓸 수 있는지 확인 필요).
+
+**확인 필요.**
+- 기존 `MessageSubscriber`·`PahoMessageSubscriber`(`cleanSession=false` 고정 `PahoMessageSubscriber.java:98`, QoS는 `MqttSettings`)를 두 번째 연결로 다시 쓸 수 있는지, `$SYS`에 `cleanSession=false`가 괜찮은지.
+- `dropped`가 바뀔 때만 발행되는지(더 긴 관찰).
+
+#### PR4 전체에 남는 위험
+
+- 요약 로그와 카운터의 비용은 "작다"로 추정만 했다(가정). 눈금 맞추기에서 확인한다.
+- 요약 로그 형식이 측정 스크립트와의 약속이 된다. 키를 바꾸면 스크립트가 깨진다.
+- `$SYS` 감시는 브로커 설정(`sys_interval`, 익명 접속, ACL)에 기댄다.
 
 ### 눈금 맞추기 측정 (PR4 뒤, PR2 전)
 
@@ -217,7 +351,12 @@ a와 b가 orderId 하나만 다르므로 b의 실패 원인은 order_id다. 이 
 **두 방식을 같은 장비·같은 구간으로 맞춘다.**
 - DB 방식: `sampler.py` + `analyze.py`(기준선 명령 그대로), `last_received_at − last_ts`.
 - 앱 방식: PR4 요약 로그 히스토그램, 처리 시작 시각 − ts.
-- 대상: 같은 단계 `devices.csv` + 진짜 장비. 앱 히스토그램도 진짜/복제를 나눠 센다(ID가 `LT###-`로 시작하는지, `loadgen.py:55`).
+- 대상(D21, 2026-12-07 바꿈): 앱 히스토그램은 진짜/복제를 나누지 않는다(제품 코드에 시험 도구 규칙을 넣지 않음). 앱은 처리한 상태 메시지 전부를 센다. 그래서 DB 방식을 **두 모집단으로** 계산해 비교한다.
+  - 앱과 같은 모집단: 전체 장비(복제 거르기 없음). 지금 `analyze.py`는 복제가 있는데 `--devices`가 없으면 멈춘다(`analyze.py:156-159`, `ap.error`). 그래서 거르지 않는 선택지를 더해야 한다(눈금 맞추기 전에 할 일, 확인 필요).
+  - 기준선과 같은 모집단: 진짜 + 그 단계 `devices.csv`(`latency_all`, 기준선 명령 그대로).
+- 기준선 숫자의 모집단(확인함). 기준선 표의 상태 지연은 `analyze.py`의 `latency_all`(진짜 + 그 단계 활성 복제, 멈춘 복제 제외)이다. 확인 방법: 원시 결과 `C:\study\ontrack-evidence\2026-12-03-loadtest\run\x1\analyze.json`, `x10\analyze.json`의 값을 표와 대조했다(측정).
+  - ×1: `latency_all` p99 0.06984초(표 0.070), n 20,246, `active_replicas` 0. 진짜 장비만이고 `latency_real`과 같다.
+  - ×10: `latency_all` p99 57.729초(표 57.73), n 180,139, `active_replicas` 306. 참고로 `latency_real` p99 57.710초(n 18,445), `latency_replica` p99 57.742초(n 161,694).
 - 구간: 요약 로그 주기 경계에 맞춰 DB 쪽 구간도 자른다.
 
 **문서에 남길 것.** 단계별로 두 방식의 p50/p95/p99/최대와 그 차이, 표본 수(DB 방식은 2초 창 때문에 표본이 적다, 4.2). 차이가 왜 생기는지 아는 것만 적는다(예: 히스토그램 구간 폭, sampler 창). 모르는 것은 "모름".
@@ -324,6 +463,7 @@ ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한�
   - 일시 오류: 같은 사건을 간격을 늘리며 계속 재시도(응답 안 함). 그동안 뒤 사건도 기다린다(순서 유지). 응답 안 한 QoS 1이 브로커 inflight 한도(기본 20, `conf.c:192-206`)를 채우면 브로커가 새 사건을 자기 대기열에 쌓는다 → 사건은 브로커에 남는다. 이때 QoS 0 상태가 계속 오는지 확인 필요(`src/database.c:38,65`).
   - **재시도 시간 경고:** 한 사건의 재시도가 정해진 시간(설정 `ontrack.tracking.event-retry-warn-after`, 값은 PR3 구현 전에 다시 보여 줌)을 넘으면 WARN 1번(msg_id, 토픽, 시도 횟수, 첫 실패 시각) + 카운터 "재시도 시간 초과" +1. 계속 실패하면 같은 시간마다 다시 WARN. 성공하면 INFO로 "회복, 걸린 시간". 요약 로그에 "응답 안 한 사건 수·가장 오래된 나이"를 같이 낸다.
   - 영구 오류(제약 위반 등): N번(D8 확정: 3에서 시작, 시험으로 조정) 뒤 격리하고 응답한다. 응답하지 않으면 inflight 한 칸을 영원히 차지한다.
+  - 재시도 대상을 Spring 분류 그대로 정하면 DB 연결 실패가 빠진다(`CannotGetJdbcConnectionException`은 `NonTransientDataAccessException` 쪽, spring-tx 7.0.10 javap로 확인, #5). PR3에서 따로 정한다.
 
 **격리한 사건 남기기.**
 - 원본 메시지를 파일로 남긴다. 한 줄에 한 건(JSON Lines): 격리 시각, 토픽, msg_id(파싱 실패면 null), QoS, 원본 payload 문자열 그대로, 실패 종류(예외 클래스, SQLState), 시도 횟수.
@@ -490,7 +630,7 @@ ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한�
 | D1 | "바뀜" 비교 칸 | 추천 | 1안 전부(시각 포함) | 기존 측정 도구·DB 의미 유지. 행 수 증가는 재측정으로 본다 | PR2 |
 | D2 | 저장 주기 | 추천 | 1초, 설정으로 | 상태 재전송 주기와 같다 | PR2 |
 | D3 | PR 순서 | 확정 | PR1 → PR4 → 눈금 맞추기 → PR2 → 재측정1 → PR3 → (조건부 PR6) → PR5 → 재측정2 | 같은 지표를 개선 전에도 찍고 두 방식 차이를 남긴다 | - |
-| D4 | 관측 의존성 | 추천 | 없이(요약 로그) | 승인 대상 변경이 없고 재측정에 충분(가정) | PR4 |
+| D4 | 관측 의존성 | 확정(12-07) | 없이(요약 로그) | 승인 대상 변경이 없고 재측정에 충분(가정) | - |
 | D5 | `last_node_id`도 늘릴지 | 추천 | 노드 id 최대 길이를 재고 정함 | 지금 길이를 모름 | PR1 |
 | D6 | 64자 넘는 orderId | 추천 | 검사기에서 거부 | 일괄 저장 한 묶음을 깨지 않게 | PR1 |
 | D7 | 이력 큐 상한 | 추천 | DB 장애 시험에서 재고 정함 | 값을 지어내지 않음 | PR2 |
@@ -503,6 +643,14 @@ ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한�
 | D14 | 사건 반영이 밀릴 때 경보 판정 | 추천 | 로그만 남기고 판정 동작은 지금대로 | 경보 동작을 바꾸는 일이라 따로 정한다 | PR3 |
 | D15 | 재시도 경고 시간, 격리 폴더 기본 경로 | 추천 | 구현 전에 값을 보여 줌 | 값을 지어내지 않음 | PR3 |
 | D16 | 눈금 맞추기 단계 길이 | 추천 | ×1·×10 각 300초 | "짧게" 지시. 지연이 커지는 모양이 보이는지는 확인 필요 | 눈금 맞추기 전 |
+| D17 | PR4 나누기 | 확정(12-07) | PR 3개 4-a(카운터·요약 로그·식별자) → 4-b(지연 히스토그램) → 4-c(브로커 dropped), 이슈도 3개 | 리뷰 15분 크기. PR 하나 = 이슈 하나 | - |
+| D18 | 요약 로그 주기 | 확정(12-07) | 기본 10초, 설정으로 바꿈 | `$SYS` 주기(기본 10초)와 같다. 300초 단계면 30개 구간(계산) | - |
+| D19 | 카운터·구간을 비우는지 | 확정(12-07) | 비우지 않는다(누적). 요약 스레드가 앞 스냅숏과의 차이로 주기 값을 계산. 요약 로그에 누적 값 필수, 주기 백분위는 덧붙임 | 주기 경계에서 수가 섞이거나 잃지 않게. 스크립트가 아무 구간이나 다시 계산할 수 있게 | - |
+| D20 | 지연 히스토그램 범위 | 확정(12-07) | 설비 status, 라인 status, AGV state 중 반영된 것 | DB 방식(상태 표 3개)과 같은 범위 | - |
+| D21 | 진짜/복제 구분 | 확정(12-07) | 제품 코드에 넣지 않는다. 눈금 맞추기에서 DB 방식을 앱과 같은 모집단(전체 장비)으로도 계산 | 시험 도구 규칙을 제품 코드에 넣지 않음 | - |
+| D22 | 음수 지연 | 확정(12-07) | `lat_neg`로 따로 세고 가장 낮은 구간에도 넣는다 | 0~5초 미래 ts는 받아들인다(`TrackingService.java:145`) | - |
+| D23 | `$SYS` 감시 연결 | 확정(12-07) | 별도 연결, 별도 client id. 값은 브로커 전체 누적, 줄면 초기화로 본다(주석·문서에 적음) | 처리 연결이 밀릴 때 같이 밀리지 않게(가정) | - |
+| D24 | 히스토그램 구간 경계 값 | 사용자 승인 필요 | 4-b에서 제안. 0.070~214.5초를 덮고 1초·5초를 경계에 넣는다 | 값을 지어내지 않음 | PR4-b |
 
 
 ---

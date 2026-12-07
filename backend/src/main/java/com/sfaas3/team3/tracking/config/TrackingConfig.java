@@ -11,6 +11,7 @@ import com.sfaas3.team3.tracking.repository.JdbcTrackingRepository;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import com.sfaas3.team3.tracking.service.DuplicateFilter;
+import com.sfaas3.team3.tracking.service.IngestStats;
 import com.sfaas3.team3.tracking.service.MasterDataProvider;
 import com.sfaas3.team3.tracking.service.RealtimeTrackingListener;
 import com.sfaas3.team3.tracking.service.TrackingQueryService;
@@ -107,8 +108,12 @@ public class TrackingConfig {
 
     @Bean
     TrackingRunner trackingRunner(TrackingService trackingService, MessageSubscriber messageSubscriber,
-                                  ResyncRequestService resyncRequestService) {
+                                  ResyncRequestService resyncRequestService,
+                                  // 요약 로그 주기(#5, D18). 0 = 끔, 음수 = TrackingRunner 가 거부해 시작 실패
+                                  @Value("${ontrack.tracking.stats-log-interval:10s}")
+                                  java.time.Duration statsLogInterval) {
         return new TrackingRunner(trackingService, messageSubscriber, resyncRequestService,
-                java.time.Duration.ofSeconds(2), 30); // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
+                java.time.Duration.ofSeconds(2), 30, // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
+                new IngestStats(trackingService::rejectedCount), statsLogInterval);
     }
 }
