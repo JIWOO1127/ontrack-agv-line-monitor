@@ -159,8 +159,10 @@
 
 a와 b가 orderId 하나만 다르므로 b의 실패 원인은 order_id다. 이 네 개는 마이그레이션 전 `main`에서 실패/통과가 위 표대로 나와야 한다(빨강 확인).
 
+**확인됨 (#3): 넘친 칸은 `order_id`다.** 확인 방법: V11 전에 `JdbcTrackingRepositoryTest`의 a(40자)는 통과, b(FMS PARK-STAGE 모양 41자)는 `value too long for type character varying(40)`로 실패했다(테스트 실행, 문구에 칸 이름 없음). SQLState `22001`은 같은 조건(`postgres:17`, `varchar(40)` 칸에 같은 41자 값)에서 `psql` VERBOSITY verbose로 따로 확인했다. #3에서는 c·d를 만들지 않았다(사용자 결정).
+
 **바꿀 것.**
-- 변경안 `V11__widen_agv_state_order_id.sql`: `ALTER TABLE agv_state ALTER COLUMN order_id TYPE varchar(64);` (AGENTS §10: AI는 파일을 만들고 사람이 리뷰해 반영). 늘리는 변경이라 기존 행은 그대로다(가정: PostgreSQL varchar 늘리기는 표 다시 쓰기 없음, 확인 필요).
+- 변경안 `V11__widen_agv_state_order_id.sql`: `ALTER TABLE agv_state ALTER COLUMN order_id TYPE varchar(64);` (AGENTS §10: AI는 파일을 만들고 사람이 리뷰해 반영). 늘리는 변경이라 기존 행은 그대로다. **확인됨 (#3): 표를 다시 쓰지 않는다.** 확인 방법: 임시 `postgres:17`에서 행 1개를 넣고 `ALTER ... TYPE varchar(64)` 전후 `pg_relation_filenode`가 같았고(16384), 값도 그대로였다.
 - `last_node_id`는 FMS·AGV 노드 id 최대 길이를 모름. 기준정보 노드 시트에서 최대 길이를 재고, 40을 넘을 수 있으면 같은 변경안에 넣는다(결정 D5).
 - `MessageValidator`: AGV state의 `orderId`가 64자를 넘으면 `INVALID_VALUE`로 거부(결정 D6). 이유: PR2 뒤에는 한 행의 길이 오류가 일괄 저장 전체를 실패시킨다(PR2 저장 실패 참고). 거부는 카운터와 WARN 로그로 보인다.
 - V11은 이 계획이 쓴다(D9 확정). T3-116 계획의 V11(배정 reason CHECK)은 쓰지 않는다(D0 확정: 이 계획이 T3-116·T3-117을 대신함). 그 CHECK 변경이 여전히 필요하면 V12 이후로 따로 낸다.

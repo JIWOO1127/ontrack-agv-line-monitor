@@ -311,7 +311,7 @@
 
 - 오류: `INSERT INTO agv_state … ON CONFLICT … DO UPDATE` 실패, `PSQLException: ERROR: value too long for type character varying(40)` (측정, `logs/backend.out.log` 61~101줄 등). 호출 경로 `TrackingRunner.onMessage:186` → `TrackingService.handle:149` → `apply:276` → `JdbcTrackingRepository.saveAgv:165` (측정, 스택).
 - 오류 메시지는 컬럼 이름을 주지 않는다(측정). `agv_state`에서 varchar(40)은 `last_node_id`, `order_id` 둘뿐이다 (코드 `V2__create_tracking.sql:139,142`. 뒤 마이그레이션에서 `agv_state`를 바꾼 것 없음).
-- **`order_id`로 판단한다 (측정+계산):** FMS가 보낸 PARK-STAGE 주문 ID 34개의 길이는 39자 2개, 40자 29개, **41자 3개**였다(`logs/fms.out.log`). 41자 3개와 오류 시각이 맞는다:
+- **`order_id`로 판단한다 (측정+계산):** (덧붙임: #3 테스트 a·b로 확인됨. V11 전에 40자 orderId는 저장되고 FMS PARK-STAGE 모양 41자는 같은 오류로 실패했다. 두 테스트는 orderId만 다르다. `docs/plan/1-ingest-reliability.md` PR1) FMS가 보낸 PARK-STAGE 주문 ID 34개의 길이는 39자 2개, 40자 29개, **41자 3개**였다(`logs/fms.out.log`). 41자 3개와 오류 시각이 맞는다:
 
 | FMS가 보낸 주문 (41자) | 보낸 시각 | 그 AGV의 저장 실패 |
 | --- | --- | --- |
