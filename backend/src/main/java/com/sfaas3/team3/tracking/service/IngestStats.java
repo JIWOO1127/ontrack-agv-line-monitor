@@ -19,6 +19,7 @@ import org.springframework.dao.TransientDataAccessException;
  * 메시지마다 하는 일은 LongAdder 증가뿐이다(잠금 없음). 싱글톤에서 여러 스레드가 같이 써도 된다.
  * 거부 이유별 개수는 새로 세지 않고 TrackingService 가 이미 세는 값을 읽는다.
  * 상태 지연 히스토그램(#6 PR4-b)도 TrackingService 가 기록한 것을 읽어 줄 끝에 붙인다.
+ * 브로커가 버린 수(#7 PR4-c)는 BrokerDropWatcher 가 받은 값을 읽어 그 뒤에 붙인다.
  */
 public final class IngestStats {
 
@@ -35,16 +36,25 @@ public final class IngestStats {
     private final LongAdder[] failTypes = new LongAdder[FailType.values().length];
     private final ToLongFunction<RejectReason> rejectedByReason;
     private final LatencyHistogram stateLatency;
+    private final BrokerDropWatcher brokerDrops;
     /** 앞 요약 줄의 지연 스냅숏. 주기 백분위 = 지금 − 이것. summaryLine(synchronized) 안에서만 읽고 바꾼다 */
     private LatencyHistogram.Snapshot lastLatency;
+
+    /** 브로커 감시 없이(요약 줄 broker_dropped=-). 테스트와 감시를 쓰지 않는 곳용 */
+    public IngestStats(ToLongFunction<RejectReason> rejectedByReason, LatencyHistogram stateLatency) {
+        this(rejectedByReason, stateLatency, BrokerDropWatcher.disabled());
+    }
 
     /**
      * @param rejectedByReason 거부 이유별 누적 개수(TrackingService::rejectedCount)
      * @param stateLatency     상태 지연 히스토그램(TrackingService::stateLatency, #6)
+     * @param brokerDrops      브로커 dropped 감시(#7). 요약 줄 맨 끝에 붙인다
      */
-    public IngestStats(ToLongFunction<RejectReason> rejectedByReason, LatencyHistogram stateLatency) {
+    public IngestStats(ToLongFunction<RejectReason> rejectedByReason, LatencyHistogram stateLatency,
+                       BrokerDropWatcher brokerDrops) {
         this.rejectedByReason = rejectedByReason;
         this.stateLatency = stateLatency;
+        this.brokerDrops = brokerDrops;
         this.lastLatency = new LatencyHistogram().snapshot(); // 첫 줄의 주기 = 앱 시작부터
         for (LongAdder[] row : counts) {
             for (int i = 0; i < row.length; i++) {
@@ -143,6 +153,9 @@ public final class IngestStats {
                 .append(" lat_pmax_s=").append(latencyPeriod.highest())
                 .append(" lat_le_s=").append(String.join(",", LatencyHistogram.boundLabels()))
                 .append(" lat_b=").append(latency.countsCsv());             // 누적, 칸별
+        BrokerDropWatcher.Reading broker = brokerDrops.reading();           // #7: 기존 키 뒤에 더한 것
+        line.append(" broker_dropped=").append(broker.last())               // 브로커 전체 누적, 못 받았으면 '-'
+                .append(" broker_dropped_inc=").append(broker.increase());  // 앱 시작 뒤 누적 증가분(주기 값 아님)
         return line.toString();
     }
 

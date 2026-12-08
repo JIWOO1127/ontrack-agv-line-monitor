@@ -49,7 +49,25 @@ class IngestStatsTest {
                 + " rej_INVALID_VALUE=0 rej_FUTURE_TS=0"
                 // #6 PR4-b: 기존 키 뒤에 더하기만 한다
                 + " lat_n=0 lat_neg=0 lat_max_s=- lat_p50_s=- lat_p95_s=- lat_p99_s=- lat_pmax_s=-"
-                + " lat_le_s=" + LE + " lat_b=" + EMPTY_BUCKETS);
+                + " lat_le_s=" + LE + " lat_b=" + EMPTY_BUCKETS
+                // #7 PR4-c: 줄 끝에 더한다. 감시기가 없거나 값을 못 받았으면 '-'
+                + " broker_dropped=- broker_dropped_inc=0");
+    }
+
+    /** #7 PR4-c: 감시기 값이 줄 맨 끝에 붙는다. inc 는 앱 시작 뒤 누적 증가분(이번 주기 값이 아님) */
+    @Test
+    void brokerDroppedKeysComeLastWithWatcherValues() {
+        BrokerDropWatcherTest.FakeSubscriber subscriber = new BrokerDropWatcherTest.FakeSubscriber();
+        BrokerDropWatcher watcher = new BrokerDropWatcher(subscriber);
+        IngestStats withWatcher = new IngestStats(r -> 0L, latency, watcher);
+        watcher.start();
+        subscriber.send("0");
+        subscriber.send("5");
+
+        String line = withWatcher.summaryLine(Duration.ofSeconds(10));
+        assertThat(line).endsWith(" lat_b=" + EMPTY_BUCKETS + " broker_dropped=5 broker_dropped_inc=5");
+        // 다음 줄에도 그대로다(누적, 비우지 않음 D19)
+        assertThat(withWatcher.summaryLine(Duration.ofSeconds(10))).endsWith(" broker_dropped=5 broker_dropped_inc=5");
     }
 
     /** 누적 값(lat_n, lat_neg, lat_max_s, lat_b)은 줄지 않고, 백분위·pmax 는 앞 줄과의 차이(그 주기)로 구한다 */
@@ -63,7 +81,9 @@ class IngestStatsTest {
         String first = stats.summaryLine(Duration.ofSeconds(10));
         assertThat(first).contains(" lat_n=101 lat_neg=1 lat_max_s=0.04 lat_p50_s=0.05 lat_p95_s=0.05"
                 + " lat_p99_s=0.05 lat_pmax_s=0.05 ");
-        assertThat(first).endsWith(" lat_b=1,0,0,0,100," + String.join(",", java.util.Collections.nCopies(26, "0")));
+        // #7: lat_b 뒤에 broker_dropped 키가 붙어서 endsWith 대신, 값 전체 + 바로 다음 키까지 본다
+        assertThat(first).contains(" lat_b=1,0,0,0,100," + String.join(",", java.util.Collections.nCopies(26, "0"))
+                + " broker_dropped=");
 
         String empty = stats.summaryLine(Duration.ofSeconds(10)); // 이 주기에는 표본 없음
         assertThat(empty).contains(" lat_n=101 lat_neg=1 lat_max_s=0.04 lat_p50_s=- lat_p95_s=- lat_p99_s=-"

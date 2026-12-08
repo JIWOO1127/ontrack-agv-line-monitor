@@ -197,8 +197,8 @@ a와 b가 orderId 하나만 다르므로 b의 실패 원인은 order_id다. 이 
 | PR | 한 줄 | 이슈 | PR | 상태 |
 | --- | --- | --- | --- | --- |
 | 4-a | 처리 결과 카운터 + 요약 로그 + 로그 식별자 | #5 | #8 | 머지됨, PR #8 |
-| 4-b | 상태 지연 히스토그램 | #6 | - | 구현·테스트 끝, 커밋 전 (브랜치 `feat/6-state-latency-histogram`). 경계 D24 확정. 실제 앱은 fixture 재생(`basic.jsonl`, ×1 아님)으로 요약 줄 확인: `lat_n=2685`, `lat_b` 합 2685, 로그 `backend/build/pr4b-run.log`(커밋 안 함) |
-| 4-c | 브로커 dropped 감시 | #7 | - | 계획 |
+| 4-b | 상태 지연 히스토그램 | #6 | #9 | 머지됨, PR #9 |
+| 4-c | 브로커 dropped 감시 | #7 | - | 구현·테스트 끝, PR 올림 (브랜치 `feat/7-broker-drop-watch`). D25 확정. 끝난 기준 측정(브로커 켜짐·꺼짐) |
 
 **목적.** 다음 부하 측정에서 아래를 OnTrack 스스로 보여 주게 한다. 지금은 부하 도구와 로그를 사람이 맞춰 봐야만 안다.
 1. 받은 수, 반영(커밋까지) 수, 저장 실패 수, 중복으로 버린 수 (카운터)
@@ -307,6 +307,8 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 **바꿀 파일(예상).** 새 `service/LatencyHistogram.java`, `service/TrackingService.java`(기록), `service/IngestStats.java`(요약 칸), `docs/measure/ingest-stats-log.md`.
 > 실제(#6): 위 넷 + `IngestStats` 생성자에 히스토그램을 넘기려고 `config/TrackingRunner.java`(5인자 생성자)·`config/TrackingConfig.java`(`trackingRunner` 빈)의 생성자 호출만 바꿨다.
 
+**확인 결과 (측정, #6).** 실제 앱은 fixture 재생(`basic.jsonl`, ×1 아님)으로 요약 줄을 확인했다: `lat_n=2685`, `lat_b` 합 2685. 로그 `backend/build/pr4b-run.log`(커밋 안 함).
+
 **테스트(먼저 실패).** 경계와 같은 값이 맞는 구간에 들어감, 음수(가장 낮은 구간 + `lat_neg`), 표본 0인 주기, 같은 상태 두 번이면 한 번만 기록(중복은 기록 전에 빠짐), 설비 data·사건·거부는 안 들어감, 누적 값이 주기를 넘어 줄지 않음.
 
 #### PR4-c. 브로커 dropped 감시
@@ -334,9 +336,21 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 
 **테스트(먼저 실패).** 첫 값이 5: WARN 없음, 증가분 0(시작점). 가짜 소스 0 → 5: WARN 1번, 증가분 5. 같은 값 두 번: WARN 없음. 숫자가 아님: 무시 + WARN. 감소 0 → 5 → 0 → 3: 초기화 뒤 3을 더해 증가분 8. 연결이 실패해도 메시지 처리에 영향 없음. 실제 브로커로 1개(Testcontainers Mosquitto. 기존 `MqttEndToEndTest` 방식을 쓸 수 있는지 확인 필요).
 
-**확인 필요.**
+**확인 필요.** (아래 "확인 결과 (#7)"로 풀었다)
 - 기존 `MessageSubscriber`·`PahoMessageSubscriber`(`cleanSession=false` 고정 `PahoMessageSubscriber.java:98`, QoS는 `MqttSettings`)를 두 번째 연결로 다시 쓸 수 있는지, `$SYS`에 `cleanSession=false`가 괜찮은지.
 - `dropped`가 바뀔 때만 발행되는지(더 긴 관찰).
+
+**확인 결과 (#7, 2026-12-08).**
+- 다시 쓴다(코드). client id·QoS는 `MqttSettings`를 하나 더 만들면 된다(`new MqttSettings(url, "ontrack-sys-1", 0)`). cleanSession만 고정이라 `PahoMessageSubscriber(MqttSettings, boolean cleanSession)` 생성자를 더했다. 기존 생성자는 `false` 그대로다. 로그 끝에 `client_id=`만 덧붙였다. `BrokerStatsSource` 인터페이스는 만들지 않고 `MessageSubscriber`를 쓴다(사용자 결정).
+- 바뀔 때만 발행된다(측정, 95초). 갱신 주기는 약 11초였다. 방법과 값은 `docs/measure/ingest-stats-log.md` 2.3.
+- 테스트: `BrokerDropWatcherTest`(11), `IngestStatsTest`(+1, 기존 2개는 줄 끝 키 때문에 기대값을 늘림), `TrackingRunnerIngestStatsTest`(+1), `BrokerDropWatcherMosquittoTest`(실제 Mosquitto 2.0.22, 테스트 리소스 `mosquitto/broker-watch.conf`: 대기열 5, `sys_interval 1`, 고정 sleep 없이 최대 60초 기다림). backend 전체 1266개, 실패 0, 건너뜀 45.
+- 실제 앱(측정, 2026-12-08): `docker compose up -d db mqtt` + `bootRun`(기본 설정). 두 연결이 `client_id=ontrack-sys-1`, `client_id=ontrack-1`로 따로 붙었다. 시작점 `broker_dropped=0`(INFO), 요약 줄 6줄 모두 끝이 `broker_dropped=0 broker_dropped_inc=0`. 버림이 생기는 상황은 실제 앱에서 만들지 않았다(단위·Mosquitto 테스트로만 확인). 로그 `backend/build/pr4c-run.log`(커밋 안 함).
+
+**끝난 기준 (측정, #7, 2026-12-08).** 같은 PC, 기본 설정 `bootRun`, 로그는 `backend/build/`(커밋 안 함).
+- 브로커가 켜진 경우(`docker compose up -d db mqtt`): `Started Team3Application in 2.515 seconds`. 요약 줄 끝 `broker_dropped=0 broker_dropped_inc=0`(`pr4c-run.log`).
+- 브로커가 꺼진 채 시작(`docker compose up -d db`만): `Started Team3Application in 2.495 seconds`. 켜진 경우와 차이 없음(1회씩 잰 값). 요약 줄은 10초 간격으로 나왔고 끝은 `broker_dropped=- broker_dropped_inc=0`(`pr4c-nobroker-run.log`).
+  - 감시 연결 실패 WARN `MQTT 연결 실패 … client_id=ontrack-sys-1`은 한 번이 아니라 **5초 재시도마다 쌓인다**. 처리용 연결(`client_id=ontrack-1`)과 같은 방식이다(약 55초 동안 연결마다 10줄). `브로커 감시 시작 실패` WARN은 0줄(연결 실패는 예외가 아니라 뒤에서 재시도).
+- 그 상태에서 `docker compose up -d mqtt`(11:08:05.8): 감시 연결이 다음 재시도에 스스로 붙었다(11:08:10.7, `reconnect=false`, 첫 연결이므로). 시작점 `broker_dropped=0`, 다음 요약 줄(11:08:20.5)부터 `broker_dropped=0 broker_dropped_inc=0`. 처리용 연결도 11:08:10.9에 붙었다.
 
 #### PR4 전체에 남는 위험
 
@@ -657,6 +671,7 @@ ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한�
 | D22 | 음수 지연 | 확정(12-07) | `lat_neg`로 따로 세고 가장 낮은 구간에도 넣는다 | 0~5초 미래 ts는 받아들인다(`TrackingService.java:145`) | - |
 | D23 | `$SYS` 감시 연결 | 확정(12-07) | 별도 연결, 별도 client id. 값은 브로커 전체 누적, 줄면 초기화로 본다(주석·문서에 적음) | 처리 연결이 밀릴 때 같이 밀리지 않게(가정) | - |
 | D24 | 히스토그램 구간 경계 값 | 확정(12-07) | 1–1.5–2–3–5–7 반복, 0.01~700초 경계 30개 + 넘침 칸. `(아래, 위]` | 기준선 0.070~215.8초를 덮고 1초·5초가 경계라 그 판정은 칸 폭과 무관. 칸별 오차 최대 67%(계산). 더 촘촘한 안(경계 약 46개)은 로그가 길고, 1-2-5 안은 ×1 값을 구분 못 함 | PR4-b |
+| D25 | 다시 연결한 뒤 dropped 첫 값 | 확정(12-08) | 앱 시작 뒤 처음 받은 값만 시작점. 다시 연결한 뒤 값은 직전 값과 비교, 줄면 초기화. 한계(재시작 뒤 값이 더 크면 잘못 더함)는 문서에 적음. uptime으로 재시작 구분은 나중 과제 | 끊긴 동안 생긴 버림도 센다 | PR4-c |
 
 
 ---
