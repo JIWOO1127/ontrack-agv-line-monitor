@@ -366,8 +366,8 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 
 | PR | 한 줄 | 이슈 | PR | 상태 |
 | --- | --- | --- | --- | --- |
-| A | 요약 로그를 단계별로 읽는 도구 `tools/loadtest/ingest_log.py` | #11 | #12 | PR 올림 (브랜치 `feat/11-ingest-log-reader`). 도구 테스트 101개 통과(로컬) |
-| B | `analyze.py` 전체 장비 모집단·같은 경계 칸별 수, 비교표 스크립트, 판정 기준·측정 절차 | - | - | 대기 |
+| A | 요약 로그를 단계별로 읽는 도구 `tools/loadtest/ingest_log.py` | #11 | #12 | 머지됨, PR #12 |
+| B | `analyze.py` 전체 장비 모집단·같은 경계 칸별 수, 비교표 스크립트, 판정 기준·측정 절차 | #13 | - | 구현·테스트 끝, PR 올림 (브랜치 `feat/13-analyze-bins-compare`). 도구 테스트 136개 통과(로컬). 기준선 ×1 `analyze.json` 9개 항목 모두 같음 |
 | C | 측정 결과 `docs/measure/loadtest-calibration.md` | - | - | 대기(측정 뒤) |
 
 **목적.** PR2 뒤에는 상태 지연을 앱 히스토그램으로만 잰다. 기준선은 DB 방식으로 쟀다. 두 방식이 같은 상태에서 얼마나 다른지 먼저 재 두어야 개선 전후를 비교할 수 있다.
@@ -389,12 +389,77 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 - 앱 방식: PR4 요약 로그 히스토그램, 처리 시작 시각 − ts.
 - 대상(D21, 2026-12-07 바꿈): 앱 히스토그램은 진짜/복제를 나누지 않는다(제품 코드에 시험 도구 규칙을 넣지 않음). 앱은 처리한 상태 메시지 전부를 센다. 그래서 DB 방식을 **두 모집단으로** 계산해 비교한다.
   - 앱과 같은 모집단: 전체 장비(복제 거르기 없음). 지금 `analyze.py`는 복제가 있는데 `--devices`가 없으면 멈춘다(`analyze.py:156-159`, `ap.error`). 그래서 거르지 않는 선택지를 더해야 한다(눈금 맞추기 전에 할 일, 확인 필요).
+    > 해결(#13): `analyze.py --all-devices`. `--devices`를 주면 거르지 않은 값 `latency_unfiltered`도 같이 낸다.
   - 기준선과 같은 모집단: 진짜 + 그 단계 `devices.csv`(`latency_all`, 기준선 명령 그대로).
 - 기준선 숫자의 모집단(확인함). 기준선 표의 상태 지연은 `analyze.py`의 `latency_all`(진짜 + 그 단계 활성 복제, 멈춘 복제 제외)이다. 확인 방법: 원시 결과 `C:\study\ontrack-evidence\2026-12-03-loadtest\run\x1\analyze.json`, `x10\analyze.json`의 값을 표와 대조했다(측정).
   - ×1: `latency_all` p99 0.06984초(표 0.070), n 20,246, `active_replicas` 0. 진짜 장비만이고 `latency_real`과 같다.
   - ×10: `latency_all` p99 57.729초(표 57.73), n 180,139, `active_replicas` 306. 참고로 `latency_real` p99 57.710초(n 18,445), `latency_replica` p99 57.742초(n 161,694).
 - 구간: 요약 로그 주기 경계에 맞춰 DB 쪽 구간도 자른다.
 - **할 일(#6에서 정함): DB 쪽 지연 값도 앱 히스토그램과 같은 경계(D24, 요약 줄 `lat_le_s`)로 나눠 칸별 수를 비교한다.** 앱 백분위는 칸의 위 경계라 칸 폭만큼 거칠다. 같은 경계로 나누면 두 방식의 차이에서 칸 폭 오차가 사라진다. 정확한 값끼리의 비교(DB p50/p95/p99/최대)는 그대로 따로 적는다. `analyze.py`에 같은 경계로 세는 선택지를 더해야 한다(확인 필요).
+  > 해결(#13): `analyze.py --ingest <ingest_log 결과>`(D28). 비교표는 `compare_latency.py`. 값이 0인 로그의 재시작 감지(PID로 실행 나누기)는 #14로 따로 한다.
+
+**판정 기준 (2026-12-08 사용자 승인, #13). 이 기준은 측정 전에 정했고 측정 뒤에는 바꾸지 않는다.**
+
+원문(받은 그대로):
+
+> 판정 기준 (단계마다)
+> 1. 포함 관계(필수): 모든 칸에서 DB 수 ≤ 앱 수 (구간 경계 오차 ±1 허용).
+>    깨지면 전제가 틀린 것이므로 원인부터 찾는다.
+> 2. 판정 일치(필수): "p99 ≤ 1초", "최대 < 5초(5초 위 칸이 0)" 가 두 방식에서 같다.
+> 3. 백분위 칸: DB 를 칸으로 센 p50/p95/p99 가 앱과 같은 칸이면 같다고 본다.
+>    한 칸 차이는 "경계 근처" 로 원인을 적고, 두 칸 이상이면 "다르다" 로 보고 PR 2 전에 원인을 본다.
+> 4. 기록만 할 것(문턱 없음): 표본 비율 DB n / 앱 lat_n, 칸 경계마다 누적 비율 차이의 최대값,
+>    DB 정확한 pXX 와 앱 칸 위 경계의 차이(초).
+
+비교표(`tools/loadtest/compare_latency.py`)가 내는 방법(사용자 지시, 2026-12-08).
+- 기준 1, 2는 통과/실패. 기준 3은 같음/한 칸 차이/다름(p50·p95·p99 각각). 기준 4는 값만.
+- 앱이나 DB 표본이 0이면 "판정 불가".
+- 판정은 "전체 장비" 모집단(앱과 같은 모집단, D21)으로 한다. "진짜 장비 + devices.csv" 값은 참고로 같이 낸다.
+- 구현에서 정한 것: 기준 2의 DB 쪽 p99도 칸으로 센 값으로 본다(1초가 경계라 정확한 값으로 봐도 결과가 같다(계산)). 5초 칸은 "5초 이하"라 정확히 5초인 표본은 통과로 잡힌다(4-b와 같음). 기준 4의 누적 비율 차이는 `DB 누적/DB n − 앱 누적/앱 n`이고, 절댓값이 가장 큰 경계의 부호 있는 값을 낸다.
+
+**측정 절차 (#13, 2026-12-08 사용자 승인. 측정 날 사용자가 따른다)**
+
+준비 (시작 전)
+1. 쓸 커밋을 정하고 `git diff 14301a2 <커밋> -- backend fms simulators infra compose.yml`가 0줄인지 본다. 커밋을 결과 문서에 적는다.
+2. 빈 DB로 시작한다. 기준선처럼 부하 전용 DB·브로커(`lt-db`, `lt-mqtt` 1884)를 쓴다(4.1). 기존 컨테이너와 볼륨은 켜거나 지우지 않는다.
+   - 추천안(2026-12-08 사용자): 볼륨을 건드리지 않고, 단계마다 새 DB 이름을 만든다(예: `<날짜>_x1`, `<날짜>_x10`). Flyway가 빈 DB에 V1~V11을 새로 적용한다. backend DB 접속 설정과 `sampler.py --db`를 단계마다 그 이름으로 바꾼다. 그래서 backend는 단계마다 새로 켜고 로그 파일도 단계마다 나뉜다(3번). 확인 필요: 측정 직전에 확정한다(DB를 만드는 명령, 접속 설정을 바꾸는 방법, 쓴 DB 이름을 결과 문서에 적는다).
+3. backend 표준 출력을 파일로 남긴다(`ingest_log.py` 입력). 요약 주기는 기본 10초(D18). backend를 다시 켜면 새 파일에 남긴다(실행 하나 = 로그 파일 하나). 같은 파일에 들어가도 고른 구간이 한 실행 안이면 계산된다(#13).
+4. 진짜 공장 ×1(backend, FMS, AGV 시뮬레이터, 생산 시뮬레이터)을 4.1처럼 켠다. 계획 발행은 사용자가 화면에서 직접 한다.
+5. 측정기를 켠다(세 도구 모두 단계 내내 한 번): `sampler.py`(`--window` 기본 2초), `recorder.py`, `measure_proc.ps1`, `jstat`, `loadtest_count.py watch`. 기준선 `loadtest-baseline.md` §5와 같은 명령.
+6. 단계 실행 스크립트는 저장소 밖에 두고, 실제로 쓴 것을 결과 폴더에 저장한다(D27).
+
+순서
+1. ×1 300초(복제 없음, D16).
+2. 밀림이 풀렸는지 확인한다(4.3). 풀릴 때까지 기다린 시간을 적는다.
+3. ×10 600초: `loadgen.py --scale 10 --duration 600 --workers 4 --port 1884 --out <결과>/x10`.
+4. 밀림 확인(4.3).
+5. 기록: backend 로그 복사, `loadtest_count.py count`, DB `max(length(order_id))`, FMS 로그.
+6. 41자 주문 ID가 저절로 나오지 않았으면, 모든 단계와 기록이 끝난 뒤 맨 마지막에 한 건을 넣어 확인한다(D26). 측정 구간에 섞지 않는다.
+7. 분석(단계마다). 단계 구간은 단계 실행 스크립트가 남긴 시작·끝 시각으로 한다.
+   ```bash
+   python tools/loadtest/ingest_log.py <backend 로그> --from <단계 시작> --to <단계 끝> > <결과>/x10/ingest.json
+   python tools/loadtest/analyze.py <결과>/run --ingest <결과>/x10/ingest.json --sampler-commits 3 \
+       --devices <결과>/x10/devices.csv > <결과>/x10/analyze-calib.json
+   python tools/loadtest/compare_latency.py --stage x1 <x1 ingest> <x1 analyze-calib> \
+       --stage x10 <x10 ingest> <x10 analyze-calib> > <결과>/compare.md
+   ```
+   - `--sampler-commits 3`은 기준선 분석 명령과 같다(`loadtest-baseline.md` §5).
+   - ×1에 devices.csv가 없으면 `--all-devices`를 쓴다(복제가 없으면 두 모집단이 같다).
+   - 기준선 표와 같은 방식의 값(구간 `[from, to)`)이 필요하면 기준선 명령을 그대로도 돌린다.
+
+같이 확인할 것 (단계마다)
+- `ingest_log.py` 결과: 검산식 `checks`에 "불일치"가 없는지, `gaps`, `broken_lines`, `duplicate_lines`, `fail_*`(41자 저장 실패), `broker.dropped_inc`.
+- 비교표 기준 1이 실패면 결과를 해석하기 전에 원인부터 찾는다(판정 기준 원문).
+- 발생기 `summary.json`의 `validity.valid`, sampler의 "1초 넘은 샘플" 수.
+- backend `메시지 저장 실패` 줄 수.
+- ×10 처리량(`per_s.ok_state`)을 기준선 ×10과 비교한다(관측 코드 비용, D16의 이유).
+
+PC에서 미리 할 일 (측정 전)
+- `python -m unittest discover -s tools/loadtest -v` 통과 확인.
+- 도구 리허설: 짧은 ×1(예: 60초)로 로그 파일 → `ingest_log.py` → `analyze.py --ingest` → `compare_latency.py`가 끝까지 도는지 본다. 결과는 측정에 쓰지 않는다.
+- JDK 21, Python 3.11, `paho-mqtt==2.2.0`, 이미지 태그(`postgres:17`, `eclipse-mosquitto:2.0.22`) 확인.
+- 결과 폴더를 저장소 밖에 만든다(예: `C:\study\ontrack-evidence\<날짜>-calibration\`). 기준선 폴더는 읽기만 한다.
+- 같은 PC에서 잰다(4.1). 다르면 적는다.
 
 **문서에 남길 것.** 단계별로 두 방식의 p50/p95/p99/최대와 그 차이, 표본 수(DB 방식은 2초 창 때문에 표본이 적다, 4.2). 차이가 왜 생기는지 아는 것만 적는다(예: 히스토그램 구간 폭, sampler 창). 모르는 것은 "모름".
 
@@ -691,6 +756,7 @@ ADR 초안은 부록 A. D-041(건별 저장)을 상태 표에 대해 대체한�
 | D25 | 다시 연결한 뒤 dropped 첫 값 | 확정(12-08) | 앱 시작 뒤 처음 받은 값만 시작점. 다시 연결한 뒤 값은 직전 값과 비교, 줄면 초기화. 한계(재시작 뒤 값이 더 크면 잘못 더함)는 문서에 적음. uptime으로 재시작 구분은 나중 과제 | 끊긴 동안 생긴 버림도 센다 | PR4-c |
 | D26 | 41자 주문 ID가 측정 중 안 나올 때 | 확정(12-08) | 모든 단계·기록이 끝난 뒤 맨 마지막에 한 건을 넣어 확인. 측정 구간에 섞지 않음. FMS 반응도 로그로 봄 | PR1 끝난 기준을 "조건 미발생"으로 남기지 않으려고 | - |
 | D27 | 눈금 맞추기 PR 나누기 | 확정(12-08) | A(`ingest_log.py`, #11) → B(`analyze.py` a·b, 비교표, 판정 기준·절차) → C(결과 문서). 단계 실행 스크립트는 저장소 밖, 쓴 것을 결과 폴더에 저장 | 리뷰 15분 크기. B는 A의 파서를 쓴다 | - |
+| D28 | 눈금 맞추기 도구 형식 | 확정(12-08) | `analyze.py --all-devices`(거르지 않음), `--ingest <ingest_log 결과>`로 구간과 경계를 함께 받음(`--from/--to`와 같이 못 씀), 비교표 `compare_latency.py`. 칸 넣기는 나노초 정수 비교(경계는 Decimal, Java `bucketOf`와 같음). `--ingest` 구간은 (시작, 끝], 기존 경로는 [from, to) 그대로 | 구간과 경계를 한 파일에서 받아 어긋남을 막는다. 소수 비교로 경계 값이 다른 칸에 들어가는 일을 막는다. 앱 요약 줄 두 개 사이와 같은 쪽으로 센다 | - |
 
 
 ---

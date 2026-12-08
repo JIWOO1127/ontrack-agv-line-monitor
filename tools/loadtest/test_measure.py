@@ -172,5 +172,153 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual([], r["missing"])
 
 
+# ---- #13: 전체 장비 모집단, 앱과 같은 경계로 칸별 수 ----
+
+LE_TEXT = "0.01,0.015,0.02,0.03,0.05,0.07,0.1,0.15,0.2,0.3,0.5,0.7,1,1.5,2,3,5,7,10,15,20,30,50,70,100,150,200,300,500,700"
+T_US = 1_795_000_000 * 10**6   # T를 마이크로초 정수로
+
+
+def us_line(kind, device_id, ts_us, recv_us):
+    """sampler 줄을 마이크로초 정수로 만든다(psql extract(epoch)가 소수 6자리로 내는 모양)."""
+    return f"{kind},{device_id},{ts_us // 10**6}.{ts_us % 10**6:06d},{recv_us // 10**6}.{recv_us % 10**6:06d}"
+
+
+def lat_line(device_id, recv_s, lat_us, kind="e"):
+    """T + recv_s 초에 받은, 지연 lat_us 마이크로초인 갱신."""
+    recv = T_US + round(recv_s * 10**6)
+    return us_line(kind, device_id, recv - lat_us, recv)
+
+
+class AnalyzeCliTest(unittest.TestCase):
+
+    def run_main(self, sample_lines, *args, devices=None, ingest=None):
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+
+        from analyze import main
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "samples.csv").write_text("\n".join(sample_lines) + "\n", encoding="utf-8")
+            (d / "stats.csv").write_text("epoch,xact_commit,query_s\n", encoding="utf-8")
+            argv = [str(d), *args]
+            if devices is not None:
+                (d / "devices.csv").write_text("device_id,kind,source_id,unit,period_s,phase_s\n"
+                                               + "".join(f"{x},equip,S2-EQ1,2,1.0,0.1\n" for x in devices),
+                                               encoding="utf-8")
+                argv += ["--devices", str(d / "devices.csv")]
+            if ingest is not None:
+                (d / "ingest.json").write_text(ingest, encoding="utf-8")
+                argv += ["--ingest", str(d / "ingest.json")]
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = main(argv)
+            return rc, json.loads(out.getvalue())
+
+    def mixed(self):
+        """진짜 1대 + 이번 단계 복제 1대 + 멈춘 복제 1대(어떤 이유로 구간 안에 보임)."""
+        lines = [lat_line("S2-EQ1", i + 0.5, 20_000) for i in range(10)]
+        lines += [lat_line("LT002-S2-EQ1", i + 0.5, 40_000) for i in range(10)]
+        lines += [lat_line("LT050-S2-EQ1", 5.5, 600 * 10**6)]
+        return lines
+
+    def ingest_json(self, a=0, b=10, le=LE_TEXT):
+        return ('{"window": [%s, %s], "latency": {"n": 0, "le_s": [%s]}}'
+                % (repr(float(T_US // 10**6 + a)), repr(float(T_US // 10**6 + b)), le))
+
+    def test_replicas_without_devices_or_all_devices_still_stop(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(self.mixed(), "--from", str(T), "--to", str(T + 10))
+
+    def test_all_devices_counts_every_device(self):
+        rc, r = self.run_main(self.mixed(), "--from", str(T), "--to", str(T + 10), "--all-devices")
+        self.assertEqual(rc, 0)
+        self.assertEqual(r["latency_all"]["n"], 21)
+        self.assertEqual(r["latency_unfiltered"], r["latency_all"])
+        self.assertIsNone(r["active_replicas"])
+
+    def test_devices_keeps_old_values_and_adds_unfiltered(self):
+        lines = self.mixed()
+        rc, r = self.run_main(lines, "--from", str(T), "--to", str(T + 10), devices=["LT002-S2-EQ1"])
+        s = parse_samples(lines)
+        active = {"LT002-S2-EQ1"}
+        self.assertEqual(r["latency_all"], latency_stats(s, T, T + 10, active=active))
+        self.assertEqual(r["latency_real"], latency_stats(s, T, T + 10, replica=False))
+        self.assertEqual(r["latency_replica"], latency_stats(s, T, T + 10, replica=True, active=active))
+        self.assertEqual(r["latency_all"]["n"], 20)
+        self.assertEqual(r["latency_unfiltered"], latency_stats(s, T, T + 10))
+        self.assertEqual(r["latency_unfiltered"]["n"], 21)
+        self.assertEqual(r["window_rule"], "[from, to)")
+        self.assertNotIn("latency_bins", r)
+
+    def test_ingest_counts_bins_with_integer_rule(self):
+        lines = [
+            lat_line("S2-EQ1", 1, 30_000),             # 0.03 경계와 같음 → 3번 칸
+            lat_line("S2-EQ1", 2, 30_001),             # 1마이크로초 큼 → 4번 칸
+            lat_line("S2-EQ1", 3, 70_000),             # 0.07: float 빼기면 0.0700000x로 6번 칸에 갈 수 있다
+            lat_line("S2-EQ1", 4, -2_000),             # 음수 → 0번 칸 + neg
+            lat_line("S2-EQ1", 5, 701 * 10**6),        # 넘침 칸
+        ]
+        rc, r = self.run_main(lines, ingest=self.ingest_json())
+        self.assertEqual(rc, 0)
+        lb = r["latency_bins"]
+        self.assertEqual(lb["le_s"][3], 0.03)
+        u = lb["unfiltered"]
+        self.assertEqual((u["n"], u["neg"]), (5, 1))
+        self.assertEqual((u["bins"][0], u["bins"][3], u["bins"][4], u["bins"][5], u["bins"][30]), (1, 1, 1, 1, 1))
+        self.assertEqual(sum(u["bins"]), 5)
+        from ingest_log import bin_percentile
+        le = tuple(lb["le_s"])
+        for p in (50, 95, 99):
+            self.assertEqual(u[f"p{p}"], bin_percentile(u["bins"], le, p))
+        self.assertEqual(u["max_bin"], "inf")
+        self.assertIsNone(lb["filtered"])
+        self.assertEqual(r["window"], [T, T + 10])
+        self.assertEqual(r["window_rule"], "(from, to]")
+
+    def test_ingest_window_excludes_start_and_includes_end(self):
+        lines = [lat_line("S2-EQ1", 0, 10_000), lat_line("S2-EQ1", 10, 10_000), lat_line("S2-EQ1", 5, 10_000)]
+        rc, r = self.run_main(lines, ingest=self.ingest_json())
+        self.assertEqual(r["latency_bins"]["unfiltered"]["n"], 2)
+        self.assertEqual(r["latency_unfiltered"]["n"], 2)
+        self.assertEqual(r["latency_all"]["n"], 2)
+        # 기존 경로는 [from, to)라 시작 표본이 들고 끝 표본이 빠진다
+        rc, old = self.run_main(lines, "--from", str(T), "--to", str(T + 10))
+        self.assertEqual(old["latency_all"]["n"], 2)
+        self.assertEqual(old["latency_all"]["max"], latency_stats(parse_samples(lines), T, T + 10)["max"])
+
+    def test_ingest_filtered_population_when_devices_given(self):
+        rc, r = self.run_main(self.mixed(), devices=["LT002-S2-EQ1"], ingest=self.ingest_json())
+        lb = r["latency_bins"]
+        self.assertEqual(lb["unfiltered"]["n"], 21)
+        self.assertEqual(lb["filtered"]["n"], 20)
+        self.assertEqual(lb["unfiltered"]["max_bin"], 700.0)   # 600초 멈춘 복제는 전체 장비에만 든다
+        self.assertEqual(lb["filtered"]["max_bin"], 0.05)
+
+    def test_ingest_empty_window(self):
+        rc, r = self.run_main([lat_line("S2-EQ1", 20, 10_000)], ingest=self.ingest_json())
+        u = r["latency_bins"]["unfiltered"]
+        self.assertEqual((u["n"], u["neg"], sum(u["bins"]), len(u["bins"])), (0, 0, 0, 31))
+        self.assertEqual((u["p50"], u["p95"], u["p99"], u["max_bin"]), (None, None, None, None))
+
+    def test_ingest_same_samples_twice_counts_once(self):
+        lines = [lat_line("S2-EQ1", i + 0.5, 30_000 + i) for i in range(5)]
+        rc, once = self.run_main(lines, ingest=self.ingest_json())
+        rc, twice = self.run_main(lines + lines, ingest=self.ingest_json())
+        self.assertEqual(twice["latency_bins"], once["latency_bins"])
+
+    def test_ingest_input_errors(self):
+        lines = [lat_line("S2-EQ1", 1, 10_000)]
+        with self.assertRaises(SystemExit):                 # 구간이 두 개가 된다
+            self.run_main(lines, "--from", str(T), ingest=self.ingest_json())
+        with self.assertRaises(SystemExit):                 # 경계 없음
+            self.run_main(lines, ingest='{"window": [1, 2], "latency": {}}')
+        with self.assertRaises(SystemExit):                 # 구간 없음
+            self.run_main(lines, ingest='{"latency": {"le_s": [0.01]}}')
+        with self.assertRaises(SystemExit):                 # 구간도 --ingest도 없음
+            self.run_main(lines)
+
+
 if __name__ == "__main__":
     unittest.main()

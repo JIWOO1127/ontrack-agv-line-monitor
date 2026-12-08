@@ -9,13 +9,15 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Sequence
 
 KINDS = ("state", "event")
 RESULTS = ("ok", "dup", "stale", "rej", "fail")
@@ -135,16 +137,69 @@ def parse_log(lines: Iterable[str]) -> ParsedLog:
     if not out:
         raise IngestLogError("요약 줄 없음")
     out.sort(key=lambda s: s.epoch)
-    first = out[0]
-    for s in out[1:]:
+    return ParsedLog(out, broken, dup)
+
+
+def _check_continuous(lines: list[StatsLine]) -> None:
+    """고른 구간 안의 줄이 한 실행에서 나왔는지 본다(#13). 구간 밖의 재시작은 보지 않는다.
+
+    한 로그 파일에 실행이 두 번 들어 있을 수 있다(측정 날 backend를 다시 켬). 구간이 재시작에 걸치면 멈춘다.
+    """
+    first = lines[0]
+    for s in lines[1:]:
         if s.le_s != first.le_s:
             raise IngestLogError(f"lat_le_s가 줄마다 다르다: 줄 {first.lineno}, {s.lineno}")
-    for a, b in zip(out, out[1:]):
+    for a, b in zip(lines, lines[1:]):
         va, vb = _monotonic_values(a), _monotonic_values(b)
         for k, v in va.items():
             if k in vb and vb[k] < v:
                 raise IngestLogError(f"누적 값이 줄었다(앱 재시작으로 봄): {k} {v} → {vb[k]}, 줄 {a.lineno} → {b.lineno}")
-    return ParsedLog(out, broken, dup)
+
+
+def to_ns(x: str | Decimal | int) -> int:
+    """경계·값 → 나노초 정수. Java LatencyHistogram이 BigDecimal(문자열).movePointRight(9)로 하는 것과 같다.
+
+    float는 받지 않는다. "0.07"이 float를 거치면 0.07000000000000000666…이 되어 경계 비교가 틀릴 수 있다.
+    """
+    if isinstance(x, (float, bool)) or not isinstance(x, (str, Decimal, int)):
+        raise TypeError(f"문자열·Decimal·int만 받는다: {x!r}")
+    try:
+        ns = Decimal(x).scaleb(9)
+    except InvalidOperation:
+        raise ValueError(f"숫자가 아니다: {x!r}") from None
+    if ns != ns.to_integral_value():
+        raise ValueError(f"나노초로 나누어떨어지지 않는다: {x!r}")
+    return int(ns)
+
+
+def bounds_ns(le_s: Sequence[str | Decimal | int]) -> list[int]:
+    """경계 목록 → 나노초 정수 목록. 비었거나 커지는 순서가 아니면 ValueError."""
+    out = [to_ns(x) for x in le_s]
+    if not out:
+        raise ValueError("경계가 없다")
+    if any(b <= a for a, b in zip(out, out[1:])):
+        raise ValueError("경계가 커지는 순서가 아니다")
+    return out
+
+
+def bin_index(value_ns: int, bounds: Sequence[int]) -> int:
+    """값 이상인 첫 경계의 칸 = (아래, 위] 칸. 음수는 0번 칸, 마지막 경계보다 크면 넘침 칸(len(bounds)).
+
+    Java LatencyHistogram.bucketOf(Arrays.binarySearch)와 같은 결과. 정수끼리만 비교한다.
+    """
+    if isinstance(value_ns, bool) or not isinstance(value_ns, int):
+        raise TypeError(f"나노초 정수만 받는다: {value_ns!r}")
+    if not bounds:
+        raise ValueError("경계가 없다")
+    return bisect.bisect_left(bounds, value_ns)
+
+
+def count_bins(values_ns: Iterable[int], bounds: Sequence[int]) -> list[int]:
+    """값(나노초 정수)들을 칸별로 센다. 칸 수 = 경계 수 + 1(넘침 칸)."""
+    out = [0] * (len(bounds) + 1)
+    for v in values_ns:
+        out[bin_index(v, bounds)] += 1
+    return out
 
 
 def bin_percentile(bins: Iterable[int], le_s: tuple[float, ...], p: int) -> float | str | None:
@@ -192,6 +247,7 @@ def stage(parsed: ParsedLog, t_from: float, t_to: float, gap_factor: float = 1.5
     inside = [s for s in parsed.lines if t_from <= s.epoch <= t_to]
     if len(inside) < 2:
         raise IngestLogError(f"구간 안 요약 줄이 2줄보다 적다({len(inside)}줄): {t_from} ~ {t_to}")
+    _check_continuous(inside)
     a, b = inside[0], inside[-1]
     seconds = b.epoch - a.epoch
     d = {k: b.counts[k] - a.counts.get(k, 0) for k in b.counts}
