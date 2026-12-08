@@ -8,7 +8,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ingest_log import IngestLogError, bin_percentile, main, parse_log, stage
+from decimal import Decimal
+
+from ingest_log import IngestLogError, bin_index, bin_percentile, bounds_ns, count_bins, main, parse_log, stage, to_ns
 
 # 실제 줄 그대로 (pr4b-run.log 마지막 줄: #7 전 형식이라 broker_* 키가 없다)
 REAL_PR4B = (
@@ -232,12 +234,12 @@ class ParseTest(unittest.TestCase):
     def test_decreasing_cumulative_value_is_an_error(self):
         lines = [make_line(0, recv_state=10, ok_state=10), make_line(10, recv_state=3, ok_state=3)]
         with self.assertRaisesRegex(IngestLogError, "recv_state"):
-            parse_log(lines)
+            stage(parse_log(lines), E0, E0 + 10)   # #13: 검사는 고른 구간 안에서 한다
 
     def test_decreasing_bin_is_an_error(self):
         lines = [make_line(0, bins={2: 4}), make_line(10, bins={2: 3, 5: 1})]   # lat_n은 4 그대로, 칸만 줆
         with self.assertRaisesRegex(IngestLogError, "lat_b"):
-            parse_log(lines)
+            stage(parse_log(lines), E0, E0 + 10)
 
     def test_decreasing_broker_dropped_is_not_an_error(self):
         lines = [make_line(0, broker=(9, 0)), make_line(10, broker=(2, 0))]
@@ -246,12 +248,98 @@ class ParseTest(unittest.TestCase):
     def test_different_bounds_between_lines_is_an_error(self):
         other = LE.replace(",700", ",800")
         with self.assertRaisesRegex(IngestLogError, "lat_le_s"):
-            parse_log([make_line(0), make_line(10, le=other)])
+            stage(parse_log([make_line(0), make_line(10, le=other)]), E0, E0 + 10)
 
     def test_lines_are_sorted_by_time(self):
         lines = three_lines()
         p = parse_log([lines[2], lines[0], lines[1]])
         self.assertEqual([s.epoch for s in p.lines], [E0, E0 + 10, E0 + 20])
+
+
+class RestartTest(unittest.TestCase):
+    """#13: 한 로그 파일에 실행이 두 번 들어 있어도 고른 구간이 한 실행 안이면 계산한다."""
+
+    def two_runs(self, le_first=LE):
+        run1 = [make_line(0, le=le_first, recv_state=10, ok_state=10),
+                make_line(10, le=le_first, recv_state=20, ok_state=20),
+                make_line(20, le=le_first, recv_state=30, ok_state=30)]
+        run2 = [make_line(40), make_line(50, recv_state=5, ok_state=5), make_line(60, recv_state=9, ok_state=9)]
+        return run1 + run2
+
+    def test_window_inside_second_run_is_computed(self):
+        r = stage(parse_log(self.two_runs()), E0 + 40, E0 + 60)
+        self.assertEqual(r["counts"]["state"]["recv"], 9)
+
+    def test_window_inside_first_run_is_computed(self):
+        r = stage(parse_log(self.two_runs()), E0, E0 + 20)
+        self.assertEqual(r["counts"]["state"]["recv"], 20)
+
+    def test_window_across_restart_is_an_error(self):
+        with self.assertRaisesRegex(IngestLogError, "앱 재시작"):
+            stage(parse_log(self.two_runs()), E0 + 10, E0 + 50)
+
+    def test_other_bounds_outside_window_are_ignored(self):
+        lines = self.two_runs(le_first=LE.replace(",700", ",800"))
+        self.assertEqual(stage(parse_log(lines), E0 + 40, E0 + 60)["counts"]["state"]["recv"], 9)
+        with self.assertRaisesRegex(IngestLogError, "lat_le_s"):
+            stage(parse_log(lines), E0 + 20, E0 + 40)
+
+    def test_same_two_run_log_twice_gives_same_result(self):
+        lines = self.two_runs()
+        once = stage(parse_log(lines), E0 + 40, E0 + 60)
+        twice = stage(parse_log(lines + lines), E0 + 40, E0 + 60)
+        self.assertEqual(twice["counts"], once["counts"])
+        self.assertEqual(twice["latency"], once["latency"])
+
+
+class BinIndexTest(unittest.TestCase):
+    """#13: DB 값을 앱(LatencyHistogram.bucketOf)과 같은 칸에 넣는다. 나노초 정수로만 비교한다."""
+    TEXT = LE.split(",")
+    B = bounds_ns(TEXT)
+    US = 1_000   # 1마이크로초 = 1000나노초
+
+    def test_bound_text_becomes_exact_nanoseconds_without_float(self):
+        self.assertEqual(to_ns("0.015"), 15_000_000)
+        self.assertEqual(to_ns("0.07"), 70_000_000)
+        self.assertEqual(to_ns(Decimal("0.03")), 30_000_000)
+        self.assertEqual(to_ns("700"), 700_000_000_000)
+        self.assertEqual(to_ns(1), 1_000_000_000)
+        with self.assertRaises(TypeError):
+            to_ns(0.03)                       # float는 받지 않는다
+        with self.assertRaises(ValueError):
+            to_ns("0.0000000001")             # 나노초로 나누어떨어지지 않음
+
+    def test_value_equal_to_bound_goes_to_that_bound_bin(self):
+        for text in ("0.01", "0.03", "0.07", "1", "5", "700"):
+            i = self.TEXT.index(text)
+            self.assertEqual(bin_index(to_ns(text), self.B), i, text)
+
+    def test_one_microsecond_above_bound_goes_to_next_bin(self):
+        for text in ("0.01", "0.03", "0.07", "1", "5", "700"):
+            i = self.TEXT.index(text)
+            self.assertEqual(bin_index(to_ns(text) + self.US, self.B), i + 1, text)
+        self.assertEqual(bin_index(to_ns("700") + self.US, self.B), 30)   # 넘침 칸
+
+    def test_zero_and_negative_go_to_first_bin(self):
+        self.assertEqual(bin_index(0, self.B), 0)
+        self.assertEqual(bin_index(-1, self.B), 0)
+        self.assertEqual(bin_index(-5 * 10**9, self.B), 0)
+
+    def test_float_value_and_bad_bounds_are_rejected(self):
+        with self.assertRaises(TypeError):
+            bin_index(0.03, self.B)
+        with self.assertRaises(ValueError):
+            bounds_ns([])
+        with self.assertRaises(ValueError):
+            bounds_ns(["0.03", "0.02"])
+
+    def test_count_bins(self):
+        values = [to_ns("0.01"), to_ns("0.01") + self.US, -self.US, to_ns("700") + self.US]
+        b = count_bins(values, self.B)
+        self.assertEqual(len(b), 31)
+        self.assertEqual((b[0], b[1], b[30], sum(b)), (2, 1, 1, 4))
+        self.assertEqual(count_bins(values, self.B), b)          # 같은 입력 두 번
+        self.assertEqual(count_bins([], self.B), [0] * 31)       # 빈 입력
 
 
 class BinPercentileTest(unittest.TestCase):

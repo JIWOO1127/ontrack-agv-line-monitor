@@ -14,7 +14,8 @@
 | `recorder.py` | 기록용 구독자. 사건 msg_id와 브로커 `$SYS` 값을 남긴다 |
 | `sampler.py` | 부하 DB의 상태 표·커밋 수를 1초마다 읽는다(`docker exec psql`) |
 | `analyze.py` | 샘플로 지연 p50/p95/p99/최대, 지연 추세, 진짜 장비 갱신 간격, 커밋/s, msg_id 대조를 계산한다 |
-| `ingest_log.py` | backend 로그의 요약 줄(`ingest_stats`)에서 단계 값(끝 줄 − 시작 줄)과 구간에 든 첫·마지막 줄 시각을 낸다(#11) |
+| `ingest_log.py` | backend 로그의 요약 줄(`ingest_stats`)에서 단계 값(끝 줄 − 시작 줄)과 구간에 든 첫·마지막 줄 시각을 낸다(#11). 앱과 같은 칸 규칙(`bin_index`, `count_bins`)과 칸 백분위(`bin_percentile`)도 여기 있다(#13) |
+| `compare_latency.py` | 눈금 맞추기 비교표. 단계마다 앱 히스토그램(`ingest_log.py` 결과)과 DB 방식(`analyze.py --ingest` 결과)을 나란히 놓고 판정 기준 1~4를 낸다(#13) |
 | `measure_proc.ps1` | backend·FMS 프로세스와 DB·브로커 컨테이너의 CPU·메모리를 기록한다 |
 
 ## 복제 규칙
@@ -52,7 +53,24 @@ python tools/loadtest/analyze.py <결과>/x20 --from <시작> --to <끝> --devic
 
 # 6) 요약 로그 단계 값 (형식: docs/measure/ingest-stats-log.md). window는 그 단계에서 고른 두 요약 줄의 시각
 python tools/loadtest/ingest_log.py <backend 로그> --from <시작> --to <끝>
+
+# 7) 눈금 맞추기(#13): 6)의 결과로 DB 지연을 앱과 같은 구간·경계로 세고, 둘을 나란히 놓는다
+python tools/loadtest/ingest_log.py <backend 로그> --from <시작> --to <끝> > <결과>/x10/ingest.json
+python tools/loadtest/analyze.py <결과> --ingest <결과>/x10/ingest.json --sampler-commits 3 --devices <결과>/x10/devices.csv > <결과>/x10/analyze-calib.json
+python tools/loadtest/compare_latency.py --stage x10 <결과>/x10/ingest.json <결과>/x10/analyze-calib.json [--stage ...] [--json]
 ```
+
+`analyze.py`의 구간과 모집단.
+
+| 선택지 | 구간 | 새로 더한 출력 |
+| --- | --- | --- |
+| `--from/--to` (기존) | `[from, to)`: 시작 시각 표본은 들고 끝 시각 표본은 빠진다 | `window_rule`, `latency_unfiltered` |
+| `--ingest <ingest_log 결과>` | `(시작, 끝]`: 앱 요약 줄 두 개 사이와 같은 쪽. 시작 시각 표본은 빠지고 끝 시각 표본은 든다. `window`와 경계(`le_s`)를 그 파일에서 받는다. `--from/--to`와 같이 못 쓴다 | 위 둘 + `latency_bins`(칸별 수, 음수 수, 칸 백분위) |
+
+- 복제 장비가 있으면 `--devices`(그 단계 devices.csv)나 `--all-devices`(거르지 않음, 앱과 같은 모집단)를 준다. 둘 다 없으면 멈춘다.
+- `latency_all`·`latency_real`·`latency_replica`는 기존 뜻 그대로다. `latency_unfiltered`는 늘 거르지 않은 값이다.
+- `--ingest` 경로에서도 `trend`, `real_max_gap`, `commit_per_s`는 기존처럼 `[from, to)`로 센다.
+- `ingest_log.py`는 누적 값 감소와 `lat_le_s` 일치를 고른 구간 안의 줄에서만 본다. 그래서 한 로그 파일에 실행이 두 번 있어도 구간이 한 실행 안이면 계산하고, 구간이 재시작에 걸치면 멈춘다.
 
 Windows Git Bash에서 `ingest_log.py`의 한글 오류 문구가 깨지면 `PYTHONIOENCODING=utf-8`을 앞에 붙인다(PowerShell에서는 확인하지 않았다).
 
@@ -72,3 +90,6 @@ python -m unittest discover -s tools/loadtest -v
 - 라인 7개 몫은 설비 status로 보낸다. 저장 비용(UPSERT 1회 + 커밋 1회)은 같지만, 설비는 상태가 바뀌면 이력 1행이 더 쌓인다.
 - 복제 사건은 `equip_event_message` 1행만 쓴다. 진짜 사건(`fms/task`, `vehicle/event`)은 표를 더 많이 쓴다.
 - 발생기·앱·DB·브로커가 PC 한 대에서 돈다. 화면(WebSocket 구독자)은 띄우지 않는다.
+- 칸 넣기는 정수끼리 비교한다. DB 값은 마이크로초(psql `extract(epoch)`의 소수 6자리), 앱은 나노초(`Duration.toNanos`)다. DB 값은 ×1000 해서 나노초 경계와 비교한다. 그래서 경계와 1마이크로초 안으로 가까운 값은 두 방식에서 다른 칸에 들어갈 수 있다(DB 시각이 마이크로초로 반올림되는지 잘리는지는 확인 필요).
+- DB 방식은 장비마다 2초 창의 마지막 값만 본다(`sampler.py --window`). 그래서 DB 표본은 앱 표본보다 적다.
+- `ingest_log.py`는 누적 값이 줄어야 재시작으로 안다. 앱이 놀고 있어(값이 모두 0) 줄지 않으면 재시작에 걸친 구간을 못 알아챈다. 이때 `gaps`에 긴 간격이 보인다(PID로 실행을 나누는 개선은 #14).
