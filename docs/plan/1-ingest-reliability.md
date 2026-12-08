@@ -349,7 +349,7 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 **끝난 기준 (측정, #7, 2026-12-08).** 같은 PC, 기본 설정 `bootRun`, 로그는 `backend/build/`(커밋 안 함).
 - 브로커가 켜진 경우(`docker compose up -d db mqtt`): `Started Team3Application in 2.515 seconds`. 요약 줄 끝 `broker_dropped=0 broker_dropped_inc=0`(`pr4c-run.log`).
 - 브로커가 꺼진 채 시작(`docker compose up -d db`만): `Started Team3Application in 2.495 seconds`. 켜진 경우와 차이 없음(1회씩 잰 값). 요약 줄은 10초 간격으로 나왔고 끝은 `broker_dropped=- broker_dropped_inc=0`(`pr4c-nobroker-run.log`).
-  - 감시 연결 실패 WARN `MQTT 연결 실패 … client_id=ontrack-sys-1`은 한 번이 아니라 **5초 재시도마다 쌓인다**. 처리용 연결(`client_id=ontrack-1`)과 같은 방식이다(약 55초 동안 연결마다 10줄). `브로커 감시 시작 실패` WARN은 0줄(연결 실패는 예외가 아니라 뒤에서 재시도).
+  - 감시 연결 실패 WARN `MQTT 연결 실패 … client_id=ontrack-sys-1`은 한 번이 아니라 **5초 재시도마다 쌓인다**. 처리용 연결(`client_id=ontrack-1`)과 같은 방식이다(브로커가 꺼져 있던 11:07:10~11:08:05, 약 55초 동안 연결마다 12줄). `브로커 감시 시작 실패` WARN은 0줄(연결 실패는 예외가 아니라 뒤에서 재시도).
 - 그 상태에서 `docker compose up -d mqtt`(11:08:05.8): 감시 연결이 다음 재시도에 스스로 붙었다(11:08:10.7, `reconnect=false`, 첫 연결이므로). 시작점 `broker_dropped=0`, 다음 요약 줄(11:08:20.5)부터 `broker_dropped=0 broker_dropped_inc=0`. 처리용 연결도 11:08:10.9에 붙었다.
 
 #### PR4 전체에 남는 위험
