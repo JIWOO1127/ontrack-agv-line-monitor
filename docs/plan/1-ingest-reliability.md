@@ -366,7 +366,7 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 
 | PR | 한 줄 | 이슈 | PR | 상태 |
 | --- | --- | --- | --- | --- |
-| A | 요약 로그를 단계별로 읽는 도구 `tools/loadtest/ingest_log.py` | #11 | - | 구현 중 (브랜치 `feat/11-ingest-log-reader`) |
+| A | 요약 로그를 단계별로 읽는 도구 `tools/loadtest/ingest_log.py` | #11 | #12 | PR 올림 (브랜치 `feat/11-ingest-log-reader`). 도구 테스트 101개 통과(로컬) |
 | B | `analyze.py` 전체 장비 모집단·같은 경계 칸별 수, 비교표 스크립트, 판정 기준·측정 절차 | - | - | 대기 |
 | C | 측정 결과 `docs/measure/loadtest-calibration.md` | - | - | 대기(측정 뒤) |
 
