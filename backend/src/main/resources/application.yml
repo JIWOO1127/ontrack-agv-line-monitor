@@ -39,6 +39,12 @@ ontrack:
     # 처리 결과 요약 로그(ingest_stats) 주기(#5). 0이면 끈다. 음수면 시작하지 않는다.
     # 형식: docs/measure/ingest-stats-log.md
     stats-log-interval: ${TRACKING_STATS_LOG_INTERVAL:10s}
+    # 브로커가 버린 메시지 수($SYS) 감시(#7). 처리용과 다른 연결·client id 로 붙는다(url 은 ontrack.mqtt.url).
+    # false 면 붙지 않고 요약 줄은 broker_dropped=-. 형식·한계: docs/measure/ingest-stats-log.md 2.3
+    broker-watch:
+      enabled: ${TRACKING_BROKER_WATCH_ENABLED:true}
+      # 계약 1장 client_id 규칙 "프로그램-번호". 처리용(ontrack-번호)과 겹치면 브로커가 서로 끊는다
+      client-id: ontrack-sys-${ONTRACK_SERVER_NO:1}
   mqtt:
     url: ${MQTT_URL:tcp://localhost:1883}
     # 인터페이스 계약 1장 client_id 규칙 "프로그램-번호". 서버를 여러 대 띄우면 번호를 다르게 준다

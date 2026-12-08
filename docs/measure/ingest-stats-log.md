@@ -1,6 +1,6 @@
 # 수집 처리 요약 로그 (`ingest_stats`) 형식
 
-> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a), 상태 지연 키는 이슈 #6 (PR4-b). 측정 스크립트가 이 형식을 읽는다.
+> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a), 상태 지연 키는 이슈 #6 (PR4-b), 브로커 dropped 키는 이슈 #7 (PR4-c). 측정 스크립트가 이 형식을 읽는다.
 > **키는 더하기만 한다. 지우거나 이름을 바꾸지 않는다.** 바꾸면 스크립트가 깨진다.
 
 ## 1. 어디에, 얼마나 자주
@@ -16,14 +16,16 @@
 한 줄이다. 맨 앞은 `ingest_stats`이고, 그 뒤는 공백으로 나눈 `key=value`다. 키와 값은 영문과 숫자만 쓰고, 값에 공백이 없다.
 
 ```
-ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=… lat_n=… lat_neg=… lat_max_s=… lat_p50_s=… lat_p95_s=… lat_p99_s=… lat_pmax_s=… lat_le_s=0.01,0.015,…,700 lat_b=…,…
+ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=… lat_n=… lat_neg=… lat_max_s=… lat_p50_s=… lat_p95_s=… lat_p99_s=… lat_pmax_s=… lat_le_s=0.01,0.015,…,700 lat_b=…,… broker_dropped=… broker_dropped_inc=…
 ```
 
 - 키 순서는 위와 같다. 값이 0이어도 모든 키를 적는다.
 - `period_s`는 설정한 주기(초)다. 1초보다 작으면 소수로 적는다(예: `0.5`).
 - **나머지 값은 `lat_p50_s`·`lat_p95_s`·`lat_p99_s`·`lat_pmax_s`를 빼고 모두 앱이 시작한 뒤의 누적이다.** 요약 로그를 찍어도 0으로 돌아가지 않는다.
   주기 값은 읽는 쪽이 앞 줄과의 차이로 구한다. 앱을 다시 켜면 값이 0부터 다시 시작한다.
+  예외: `broker_dropped`는 앱이 아니라 **브로커**가 시작한 뒤의 누적이다(2.3).
 - `lat_*` 키(#6)는 기존 키 뒤에 붙였다. 기존 키의 순서와 뜻은 그대로다.
+- `broker_*` 키(#7)는 `lat_b` 뒤, 줄 맨 끝에 붙였다. 기존 키의 순서와 뜻은 그대로다.
 
 ### 2.1 키
 
@@ -47,6 +49,8 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 | `lat_pmax_s` | **이번 주기**에 수가 늘어난 가장 높은 칸의 위 경계(초). 주기 최대가 든 칸이다. 표본이 없으면 `-` |
 | `lat_le_s` | 칸의 위 경계 목록(초, 쉼표). 매 줄 같다. 줄만 보고 `lat_b`를 읽을 수 있게 넣었다 |
 | `lat_b` | 칸별 표본 수(누적, 쉼표). 칸 수 = 경계 수 + 1(마지막은 넘침 칸) |
+| `broker_dropped` | 마지막으로 받은 브로커 dropped 값. **브로커 전체 누적**(브로커가 시작한 뒤)이라 다른 클라이언트의 버림도 들어간다. 못 받았거나 감시를 껐으면 `-`. 2.3 |
+| `broker_dropped_inc` | OnTrack이 본 증가분의 누적(앱 시작 뒤, 비우지 않음 D19). **이번 주기의 증가분이 아니다.** 주기 값은 앞 줄과의 차이로 구한다. 2.3 |
 
 - 종류(`<종류>`)는 토픽 끝으로 나눈다.
   - `state`: 토픽이 `/status`, `/data`, `/state`로 끝남. 설비 status·data, 라인 status, AGV state다. `TrackingRunner.SNAPSHOT_TOPICS`와 같은 묶음이다.
@@ -59,7 +63,8 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 
 ### 2.2 상태 지연 히스토그램 (#6 PR4-b)
 
-**무엇을 재나.** 지연 = 수신 시각(서버 시계, `handle`이 메시지를 받은 때) − 메시지 `ts`. DB 방식 `last_received_at − last_ts`와 같은 두 시각이다.
+**무엇을 재나.** 지연 = 수신 시각(서버 시계) − 메시지 `ts`. DB 방식 `last_received_at − last_ts`와 같은 두 시각이다.
+- 수신 시각은 `handle`이 그 메시지의 처리를 시작한 때다(파싱·검사 뒤, `TrackingService.handle`의 `clock.instant()`). **브로커 도착 시각이 아니라서, 앞 메시지를 기다린 대기 시간이 지연에 들어간다.**
 
 **무엇이 들어가나(D20).**
 - 설비 status, 라인 status, AGV state 중 `handle`이 반영한 것(ACCEPTED)만 들어간다.
@@ -88,6 +93,7 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 - 통과 기준 "p99 ≤ 1초"는 구간 폭과 관계없이 그대로 판정된다: 1이 경계이므로 `lat_p99_s ≤ 1` ⇔ 진짜 p99 ≤ 1 (계산).
 - **통과 기준은 "최대 5초 미만"인데, 칸은 "5초 이하"다.** 이 기준은 "5 위 칸(`lat_b`의 17번 칸부터)의 주기 차이가 모두 0"으로 판정한다. 그러면 정확히 5.000000000초인 표본은 5 이하 칸에 들어가 통과로 잡힌다. ns 단위라 실제로 나올 일은 거의 없다(가정).
 - 주기 최대 `lat_pmax_s`도 칸의 위 경계다. 정확한 최대는 누적 `lat_max_s`뿐이다(비우지 않는 원칙, D19).
+- **`lat_max_s`는 ms에서 반올림한 값이다**(ns 값을 소수 셋째 자리에서 `HALF_UP`, `LatencyHistogram.Snapshot.maxSeconds`). 그래서 "5초 미만" 판정에는 쓰지 않고 칸으로 판정한다(위 항목).
 
 **칸별 최대 오차.** 진짜 값이 `(L, U]` 안이면 보고값은 `U`다. 보고값은 진짜 값보다 최대 `U − L`초, 비율로 최대 `U/L − 1`만큼 크다(계산).
 
@@ -127,6 +133,40 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 
 - 기준선 값을 이 칸에 넣으면(계산, `loadtest-baseline.md` §2): ×1 p50 0.032 → `0.05`, p95 0.064 → `0.07`, p99 0.070 → `0.07`, 최대 0.172 → `0.2`. ×1의 p95와 p99는 같은 칸이라 구분되지 않는다.
 - 이 오차는 눈금 맞추기 측정에서 DB 쪽 지연 값도 같은 경계로 나눠 칸별 수를 비교하면 사라진다(계획 `docs/plan/1-ingest-reliability.md` "눈금 맞추기 측정").
+
+### 2.3 브로커가 버린 메시지 수 (#7 PR4-c)
+
+**무엇을 보나.** Mosquitto의 `$SYS/broker/publish/messages/dropped`. 브로커가 시작한 뒤 버린 PUBLISH 수(누적)다.
+- **`$SYS`는 MQTT 표준이 아니다. 브로커마다 주제 이름이 다르다.** 이 구현은 Mosquitto 2.0.22 기준이다. 브로커나 버전을 바꾸면 주제 이름부터 다시 확인한다.
+- **값은 브로커 전체 누적이다.** OnTrack 몫만이 아니라 다른 클라이언트의 버림도 들어간다. 어느 클라이언트 몫인지는 이 값으로 알 수 없다(브로커 로그 `Outgoing messages are being dropped for client …`로 본다).
+
+**어떻게 받나(D23).**
+- 처리용 연결(`ontrack-<번호>`)과 다른 MQTT 연결로 받는다. client id는 `ontrack-sys-<번호>`(설정 `ontrack.tracking.broker-watch.client-id`)다. cleanSession=true, QoS 0으로 이 주제 하나만 구독한다.
+- 켜기/끄기: `ontrack.tracking.broker-watch.enabled`(환경 변수 `TRACKING_BROKER_WATCH_ENABLED`), 기본 `true`.
+- 이 연결이 실패하거나 끊겨도 메시지 처리에는 영향이 없다. 연결에 실패하면 5초마다 다시 시도하고, 끊기면 Paho가 다시 붙는다(`PahoMessageSubscriber`).
+
+**언제 오나 (측정, 2026-12-08).** 임시 `eclipse-mosquitto:2.0.22` 컨테이너로 95초 관찰했다. 설정은 저장소 `infra/mosquitto/mosquitto.conf`에서 `max_queued_messages`만 5로 바꿨다(버림을 일부러 만들려고). 35초쯤 끊긴 영속 세션에 QoS 1 메시지 20건을 보냈다.
+- 구독하자마자 retain 값으로 현재 값이 온다(관찰: 0).
+- **값이 바뀔 때만 발행된다.** 관찰에서 dropped는 구독 직후 0, 버림을 만든 뒤 15, 이렇게 두 번만 왔다. 같은 95초 동안 `sent`·`uptime`은 매 주기 왔다. **그러니 값이 안 온다고 감시가 멈춘 것이 아니다.**
+- **실제 갱신 주기는 약 11초였다**(uptime 11, 22, 33 … 초). 설정은 기본값 `sys_interval 10`이다. 요약 줄 주기(10초)와 달라서 버림이 요약 줄에 한 줄 늦게 보일 수 있다.
+- `sys_interval`이 0이거나 ACL로 `$SYS`가 막혀 있으면 값이 오지 않는다. 그때 요약 줄은 `broker_dropped=-`이다. 감시를 껐을 때도 `-`이다.
+
+**받은 값을 다루는 규칙 (`BrokerDropWatcher`, D25).**
+
+| 받은 값 | 하는 일 |
+| --- | --- |
+| 앱 시작 뒤 첫 값 | 시작점으로만 쓴다. 증가분 0, WARN 없음(INFO `브로커 dropped 시작점 broker_dropped=…`). OnTrack이 켜지기 전의 누적이라서다 |
+| 직전보다 큼 | 차이를 `broker_dropped_inc`에 더한다. WARN `브로커가 메시지를 버렸다(브로커 전체 누적) broker_dropped=… inc=… broker_dropped_inc=…` |
+| 직전과 같음 | 아무것도 하지 않는다 |
+| 직전보다 작음 | 브로커 재시작으로 보고 그 값을 새 기준으로 삼는다. INFO `브로커 dropped 값이 줄어 초기화한다(브로커 재시작으로 봄) before=… broker_dropped=…`. 증가분은 그대로 둔다 |
+| 0 이상의 정수가 아님 | 무시한다. WARN 한 줄 |
+
+- 다시 연결한 뒤 받은 값은 시작점이 아니다. 직전 값과 비교한다. 그래서 끊긴 동안 생긴 버림도 센다.
+
+**한계.**
+- 재시작을 "값이 줄었다"로만 안다. 브로커가 재시작한 뒤 금방 버림이 많아져 다시 받은 값이 직전 값보다 크면, 재시작을 모르고 그 차이를 증가로 잘못 더한다.
+- 줄어서 초기화할 때, 재시작 뒤 그 값까지 생긴 버림은 증가분에 넣지 않는다.
+- 브로커 uptime(`$SYS/broker/uptime`)으로 재시작을 구분하는 방법은 나중 과제다. 지금은 구현하지 않는다.
 
 ## 3. 검산식
 
@@ -169,3 +209,4 @@ lat_neg ≤ lat_b 의 0번 칸
 - **백분위는 칸 폭만큼 거칠다**(2.2 표). 정확한 값은 누적 최대 `lat_max_s`뿐이다.
 - 상태 지연은 UPSERT·커밋 시간을 포함하지 않는다. 사건 지연은 재지 않는다.
 - DB 방식(`tools/loadtest/sampler.py`)은 장비마다 2초 창의 마지막 행만 본다. 앱 히스토그램은 반영한 상태 메시지 전부를 센다. 그래서 표본 수가 다르다.
+- **브로커 dropped(#7)는 브로커 전체 누적이다.** OnTrack이 받을 메시지가 버려졌다는 뜻만은 아니다. 재시작 판단의 한계는 2.3에 적었다.

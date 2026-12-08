@@ -17,6 +17,7 @@ import com.sfaas3.team3.tracking.dto.RejectReason;
 import com.sfaas3.team3.tracking.mqtt.MessageSubscriber;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
 import com.sfaas3.team3.tracking.repository.TrackingSnapshot;
+import com.sfaas3.team3.tracking.service.BrokerDropWatcher;
 import com.sfaas3.team3.tracking.service.IngestStats;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import com.sfaas3.team3.tracking.support.Messages;
@@ -129,6 +130,45 @@ class TrackingRunnerIngestStatsTest {
         assertThat(count("ok_state")).isEqualTo(1);
         assertThat(count("recv_event")).isEqualTo(1);
         assertThat(count("ok_event")).isEqualTo(1);
+    }
+
+    /** #7 PR4-c: 브로커 감시 연결은 처리 연결과 따로다. 감시 시작이 실패해도 메시지 처리는 그대로다 */
+    @Test
+    void brokerWatchFailureDoesNotAffectMessageProcessing() {
+        BrokerDropWatcher watcher = new BrokerDropWatcher(new MessageSubscriber() {
+            @Override
+            public void subscribe(List<String> topicFilters, BiConsumer<String, String> h) {
+                throw new IllegalStateException("MQTT 클라이언트를 만들 수 없다: bad-url"); // 연결 실패 흉내
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+        watcher.start(); // 실패해도 예외가 나오지 않는다
+        IngestStats watched = new IngestStats(service::rejectedCount, service.stateLatency(), watcher);
+        @SuppressWarnings("unchecked")
+        BiConsumer<String, String>[] processing = new BiConsumer[1];
+        TrackingRunner other = new TrackingRunner(service, new MessageSubscriber() {
+            @Override
+            public void subscribe(List<String> topicFilters, BiConsumer<String, String> h) {
+                processing[0] = h;
+            }
+
+            @Override
+            public void close() {
+            }
+        }, null, Duration.ofSeconds(2), 30, watched, Duration.ZERO);
+        other.start();
+        try {
+            Msg status = msg.equipStatus("Q-CV1", "RUN");
+            processing[0].accept(status.topic(), status.json());
+
+            assertThat(watched.snapshot().get("ok_state")).isEqualTo(1);
+            assertThat(watched.summaryLine(Duration.ofSeconds(10))).endsWith(" broker_dropped=- broker_dropped_inc=0");
+        } finally {
+            other.stop();
+        }
     }
 
     @Test

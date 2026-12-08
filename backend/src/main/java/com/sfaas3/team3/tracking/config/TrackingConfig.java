@@ -9,6 +9,7 @@ import com.sfaas3.team3.tracking.repository.InMemoryCurrentStateStore;
 import com.sfaas3.team3.tracking.repository.InMemoryDuplicateFilter;
 import com.sfaas3.team3.tracking.repository.JdbcTrackingRepository;
 import com.sfaas3.team3.tracking.repository.TrackingRepository;
+import com.sfaas3.team3.tracking.service.BrokerDropWatcher;
 import com.sfaas3.team3.tracking.service.CurrentStateStore;
 import com.sfaas3.team3.tracking.service.DuplicateFilter;
 import com.sfaas3.team3.tracking.service.IngestStats;
@@ -106,14 +107,31 @@ public class TrackingConfig {
         return new ResyncRequestService(trackingRepository, planMessagePublisher, trackingClock);
     }
 
+    /**
+     * 브로커가 버린 메시지 수 감시(#7, D23). 처리용과 다른 연결·client id, cleanSession=true, QoS 0.
+     * 구독자를 MessageSubscriber 빈으로 내놓지 않는다: 처리용 구독자 주입(타입으로 찾음)이 모호해지지 않게.
+     * start 는 실패해도 예외를 내지 않는다(메시지 처리에 영향 없음)
+     */
+    @Bean(initMethod = "start", destroyMethod = "stop")
+    BrokerDropWatcher brokerDropWatcher(@Value("${ontrack.mqtt.url}") String url,
+                                        @Value("${ontrack.tracking.broker-watch.enabled:true}") boolean enabled,
+                                        @Value("${ontrack.tracking.broker-watch.client-id:ontrack-sys-1}")
+                                        String clientId) {
+        if (!enabled) {
+            return BrokerDropWatcher.disabled();
+        }
+        return new BrokerDropWatcher(new PahoMessageSubscriber(new MqttSettings(url, clientId, 0), true));
+    }
+
     @Bean
     TrackingRunner trackingRunner(TrackingService trackingService, MessageSubscriber messageSubscriber,
-                                  ResyncRequestService resyncRequestService,
+                                  ResyncRequestService resyncRequestService, BrokerDropWatcher brokerDropWatcher,
                                   // 요약 로그 주기(#5, D18). 0 = 끔, 음수 = TrackingRunner 가 거부해 시작 실패
                                   @Value("${ontrack.tracking.stats-log-interval:10s}")
                                   java.time.Duration statsLogInterval) {
         return new TrackingRunner(trackingService, messageSubscriber, resyncRequestService,
                 java.time.Duration.ofSeconds(2), 30, // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
-                new IngestStats(trackingService::rejectedCount, trackingService.stateLatency()), statsLogInterval);
+                new IngestStats(trackingService::rejectedCount, trackingService.stateLatency(), brokerDropWatcher),
+                statsLogInterval);
     }
 }
