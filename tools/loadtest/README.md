@@ -14,6 +14,7 @@
 | `recorder.py` | 기록용 구독자. 사건 msg_id와 브로커 `$SYS` 값을 남긴다 |
 | `sampler.py` | 부하 DB의 상태 표·커밋 수를 1초마다 읽는다(`docker exec psql`) |
 | `analyze.py` | 샘플로 지연 p50/p95/p99/최대, 지연 추세, 진짜 장비 갱신 간격, 커밋/s, msg_id 대조를 계산한다 |
+| `ingest_log.py` | backend 로그의 요약 줄(`ingest_stats`)에서 단계 값(끝 줄 − 시작 줄)과 구간에 든 첫·마지막 줄 시각을 낸다(#11) |
 | `measure_proc.ps1` | backend·FMS 프로세스와 DB·브로커 컨테이너의 CPU·메모리를 기록한다 |
 
 ## 복제 규칙
@@ -48,7 +49,12 @@ python tools/loadtest/loadgen.py --scale 20 --duration 600 --workers 4 --port 18
 
 # 5) 분석 (구간은 epoch 초)
 python tools/loadtest/analyze.py <결과>/x20 --from <시작> --to <끝> --devices <결과>/x20/devices.csv
+
+# 6) 요약 로그 단계 값 (형식: docs/measure/ingest-stats-log.md). window는 그 단계에서 고른 두 요약 줄의 시각
+python tools/loadtest/ingest_log.py <backend 로그> --from <시작> --to <끝>
 ```
+
+Windows Git Bash에서 `ingest_log.py`의 한글 오류 문구가 깨지면 `PYTHONIOENCODING=utf-8`을 앞에 붙인다(PowerShell에서는 확인하지 않았다).
 
 `loadgen.py` 결과: `sent_per_second.csv`(초·종류별 건수, 예정 대비 가장 늦은 발행), `summary.json`(목표, 실제, 유효 여부, QoS 1 PUBACK 수), `events-w*.csv`(보낸 사건 msg_id), `devices.csv`.
 유효 기준: 단계 평균이 목표의 98% 이상이고, 목표의 90% 미만인 초가 5% 이하(처음·마지막 초 제외).
