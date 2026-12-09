@@ -100,6 +100,9 @@ public class TrackingService {
 
     private final TrackingRepository repository;
     private final List<TrackingListener> listeners;
+    // 상태 저장 방식과 바뀜 표시 (#1 계획 PR2, D31·D36). 실행 중에는 바꾸지 않는다
+    private final StateWriteMode stateWriteMode;
+    private final StateChangeBuffer stateChanges;
 
     /** 저장·알림 없이 메모리만 쓴다 (단위 테스트용) */
     public TrackingService(MasterData masterData, Clock clock) {
@@ -119,6 +122,27 @@ public class TrackingService {
      */
     public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
                            List<TrackingListener> listeners, CurrentStateStore store, DuplicateFilter duplicates) {
+        this(masterData, clock, repository, listeners, store, duplicates, StateWriteMode.IMMEDIATE,
+                new StateChangeBuffer());
+    }
+
+    /** 상태 저장 방식을 고른다 (#1 계획 PR2, D36). 현재 상태·중복 기억은 메모리 */
+    public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
+                           List<TrackingListener> listeners, StateWriteMode stateWriteMode,
+                           StateChangeBuffer stateChanges) {
+        this(masterData, clock, repository, listeners, new InMemoryCurrentStateStore(),
+                new InMemoryDuplicateFilter(clock), stateWriteMode, stateChanges);
+    }
+
+    /**
+     * @param stateWriteMode IMMEDIATE 면 상태를 메시지마다 바로 저장, BATCH 면 바뀜만 표시한다 (D36)
+     * @param stateChanges   BATCH 에서 바뀜 표시와 이력을 담는 곳 (D31)
+     */
+    public TrackingService(MasterData masterData, Clock clock, TrackingRepository repository,
+                           List<TrackingListener> listeners, CurrentStateStore store, DuplicateFilter duplicates,
+                           StateWriteMode stateWriteMode, StateChangeBuffer stateChanges) {
+        this.stateWriteMode = stateWriteMode;
+        this.stateChanges = stateChanges;
         this.active = new Active(masterData);
         this.clock = clock;
         this.duplicates = duplicates;
@@ -139,6 +163,24 @@ public class TrackingService {
      */
     @Transactional
     public synchronized HandleResult handle(String topic, String payload) {
+        return process(topic, payload);
+    }
+
+    /**
+     * batch 모드의 상태 메시지 입구 (#1 계획 PR2, D33). 설비 status·data, 라인 status, AGV state 만 받는다.
+     * 트랜잭션이 없다: 상태 분기가 DB 대신 바뀜만 표시하므로, 메시지마다 커넥션을 빌리지 않고 DB가 멈춰도 처리가 돈다.
+     * 사건은 여러 표를 한 묶음으로 써야 하므로 handle(@Transactional)로 보낸다.
+     */
+    public synchronized HandleResult handleState(String topic, String payload) {
+        requireBatch("handleState");
+        if (IngestStats.kindOf(topic) != IngestStats.Kind.STATE) {
+            throw new IllegalArgumentException("handleState 는 상태 토픽만 받는다: " + topic);
+        }
+        return process(topic, payload);
+    }
+
+    /** handle·handleState 의 공통 처리. 트랜잭션은 부른 입구가 정한다(handle 만 @Transactional) */
+    private HandleResult process(String topic, String payload) {
         IncomingMessage message = null; // 거부 WARN 의 msg_key 용. 파싱 전에 거부되면 null(→ unknown)
         try {
             message = parser.parse(topic, payload);
@@ -207,6 +249,86 @@ public class TrackingService {
     }
 
     /**
+     * batch 모드의 통신 끊김 판정 (#1 계획 PR2, D33). 판정은 checkCommLost 와 같고, DB 대신 바뀜만 표시한다.
+     * 트랜잭션이 없다. 1초마다 부른다(Runner 연결은 2-d).
+     */
+    public synchronized void markCommLost() {
+        requireBatch("markCommLost");
+        Instant now = clock.instant();
+        Instant silentSince = now.minus(active.commLostAfter());
+        for (EquipmentEvent event : equipments.checkCommLost(silentSince, now, active.masterData().nonMonitoredEquipIds())) {
+            persistEquipment(event.equipId(), event);
+            notifyChange(TrackingChange.Kind.EQUIPMENT, event.equipId());
+        }
+        for (LineState line : lines.checkCommLost(silentSince)) {
+            persistLine(line.zoneId());
+            notifyChange(TrackingChange.Kind.LINE, line.zoneId());
+        }
+        for (AgvStatus agv : agvs.checkCommLost(silentSince)) {
+            persistAgv(agv.agvId());
+            notifyChange(TrackingChange.Kind.AGV, agv.agvId());
+        }
+    }
+
+    /**
+     * 바뀜 표시를 꺼낸다 (D31). 저장 스레드(2-c)가 1초마다 부른다. 메모리만 읽어 짧다.
+     * 같은 잠금이라 처리 중인 handleState 가 끝난 뒤에 꺼낸다. DB 쓰기는 이 잠금 밖에서 한다.
+     * immediate 모드에서는 표시가 없으므로 늘 빈 묶음이다.
+     */
+    public synchronized StateBatch drainStateChanges() {
+        return stateChanges.drain(equipments::find, lines::find, agvs::find);
+    }
+
+    /** 저장에 실패한 묶음을 되돌린다 (D35). 처음 표시 시각은 그대로, 값은 다음 꺼내기 때 메모리의 최신 값 */
+    public synchronized void requeueStateChanges(StateBatch batch) {
+        stateChanges.requeue(batch);
+    }
+
+    /** 이력 큐 상한을 넘어 버린 이력 수(누적, D7) */
+    public long stateEventsDropped() {
+        return stateChanges.eventsDropped();
+    }
+
+    private void requireBatch(String entry) {
+        if (stateWriteMode != StateWriteMode.BATCH) {
+            throw new IllegalStateException(entry + " 는 batch 모드에서만 부른다. 지금 모드: " + stateWriteMode);
+        }
+    }
+
+    /*
+     * 상태 분기의 "바로 저장 / 표시" (#1 계획 PR2). 모드에 따라 둘 중 하나만 한다.
+     * 부르기 전에 tracker 가 메모리에 반영해 두었다: 순서는 메모리 → 표시 → 이력 (D31).
+     */
+
+    /** @param event 상태가 바뀌었을 때의 이력. 같은 상태면 null */
+    private void persistEquipment(String equipId, EquipmentEvent event) {
+        if (stateWriteMode == StateWriteMode.BATCH) {
+            stateChanges.markEquipment(equipId, clock.instant());
+            if (event != null) {
+                stateChanges.addEvent(event);
+            }
+        } else {
+            repository.saveEquipment(equipments.find(equipId).orElseThrow(), event);
+        }
+    }
+
+    private void persistLine(String zoneId) {
+        if (stateWriteMode == StateWriteMode.BATCH) {
+            stateChanges.markLine(zoneId, clock.instant());
+        } else {
+            repository.saveLine(lines.find(zoneId).orElseThrow());
+        }
+    }
+
+    private void persistAgv(String agvId) {
+        if (stateWriteMode == StateWriteMode.BATCH) {
+            stateChanges.markAgv(agvId, clock.instant());
+        } else {
+            repository.saveAgv(agvs.find(agvId).orElseThrow());
+        }
+    }
+
+    /**
      * 재시작 복구 (통합 I3, decision D-043). DB의 마지막 상태로 메모리 상태를 채운다. 구독을 시작하기 전에 부른다.
      * - 설비·라인·AGV: 상태 표를 그대로 넣는다.
      * - 차량: work_order_event를 받은 순서대로 다시 적용한다. 받은 msg_id는 중복 기억에도 넣는다.
@@ -253,6 +375,7 @@ public class TrackingService {
 
     /**
      * 메모리에 반영하고, 바뀐 상태를 바로 저장한 뒤 바깥에 알린다 (건별 저장, decision D-041).
+     * 상태 3종(설비 status, 라인 status, AGV state)은 batch 모드면 저장 대신 바뀜만 표시한다 (#1 계획 PR2).
      *
      * @return 반영했으면 true. 옛 revision의 task처럼 반영하지 않았으면 false
      */
@@ -260,7 +383,7 @@ public class TrackingService {
         switch (message) {
             case EquipStatusMessage m -> {
                 EquipmentEvent event = equipments.apply(m, ts, receivedAt);
-                repository.saveEquipment(equipments.find(m.equipId()).orElseThrow(), event);
+                persistEquipment(m.equipId(), event); // immediate: 바로 저장, batch: 표시 (#1 PR2)
                 notifyChange(TrackingChange.Kind.EQUIPMENT, m.equipId());
             }
             case EquipEventMessage m -> {
@@ -277,7 +400,7 @@ public class TrackingService {
                 equipReports.applyData(m, ts, receivedAt);
             case LineStatusMessage m -> {
                 lines.apply(m, ts, receivedAt);
-                repository.saveLine(lines.find(m.zoneId()).orElseThrow());
+                persistLine(m.zoneId());
                 notifyChange(TrackingChange.Kind.LINE, m.zoneId());
             }
             case VehicleEventMessage m -> {
@@ -288,7 +411,7 @@ public class TrackingService {
             case AgvStateMessage m -> {
                 countMissingNodeStates(m);
                 agvs.apply(m, ts, receivedAt);
-                repository.saveAgv(agvs.find(m.serialNumber()).orElseThrow());
+                persistAgv(m.serialNumber());
                 notifyChange(TrackingChange.Kind.AGV, m.serialNumber());
             }
             case FmsTaskMessage m -> {

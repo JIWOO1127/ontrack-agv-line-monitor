@@ -483,8 +483,8 @@ PC에서 미리 할 일 (측정 전)
 
 | PR | 한 줄 | 이슈 | PR | 상태 |
 | --- | --- | --- | --- | --- |
-| 2-a | 상태 표 4개를 `batchUpdate`로 쓰는 저장소 메서드 + 이 계획 갱신 | #19 | - | 진행 중 (브랜치 `feat/19-state-batch-repository`) |
-| 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | - | - | 대기 |
+| 2-a | 상태 표 4개를 `batchUpdate`로 쓰는 저장소 메서드 + 이 계획 갱신 | #19 | #21 | 머지됨 (2026-12-09) |
+| 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | #22 | - | 리뷰 중 (브랜치 `feat/22-state-change-buffer`) |
 | 2-c | 주기 묶음 저장기, 실패 처리, 따로 쓰는 키 | - | - | 대기 |
 | 2-d | 저장 방식 설정, 시작·종료 순서, 요약 로그 키, 문서·ADR | - | - | 대기 |
 
@@ -521,7 +521,9 @@ PC에서 미리 할 일 (측정 전)
 
 **바뀜 표시와 꺼내기 (D31).**
 - 표시에는 **키와 처음 표시 시각만** 담는다. 표마다 `ConcurrentHashMap<String, Instant>`(`putIfAbsent`). 값은 꺼낼 때 메모리(`CurrentStateStore`)에서 읽는다. 메모리에는 늘 최신 값만 있으므로 옛 값을 들고 있는 곳이 없다.
-- 설비 상태 변화 이력은 합치지 않고 `ConcurrentLinkedQueue`에 쌓는다(D30). 길이는 `AtomicInteger`로 센다.
+- 설비 상태 변화 이력은 합치지 않고 `ConcurrentLinkedDeque`에 쌓는다(D30). 길이는 `AtomicInteger`로 센다(`size()`는 전체를 센다).
+  - Queue가 아니라 Deque인 이유(2-b에서 바꿈, 사용자 승인): 저장에 실패한 이력을 큐 **앞**으로 원래 순서대로 되돌려야 한다(D35). 그래야 상한을 넘을 때 가장 오래된 것부터 버린다.
+  - 이력의 넣기·버리기·꺼내기·되돌리기는 작은 잠금 하나(`eventLock`) 안에서 한다. 두 곳이 동시에 상한을 맞추다 하나를 더 버리는 일을 막는다. 이력은 초당 몇 건이라(D7 계산) 잠금 비용은 작다. 바뀜 표시(`ConcurrentHashMap`)는 이 잠금을 쓰지 않는다.
 - 쓰는 쪽(`handleState`·`markCommLost`, 서비스 잠금 안): 메모리 반영 → 바뀜 표시 → 이력 큐.
 - 꺼내는 쪽(`drainStateChanges`, 같은 잠금 안): **이력 큐 꺼내기 → 키마다 표시 지우기(`remove`) → 메모리 읽기.** 지운 뒤 새 값이 오면 다시 표시되어 다음 주기에 쓴다(두 번 써도 결과는 같다). 이력을 먼저 꺼내므로, 꺼낸 이력의 상태(또는 더 새 상태)는 같은 커밋에 들어간다. 잠금 안이라 지금은 순서가 섞이지 않지만, 잠금을 빼도(예: Redis 저장소) 놓치지 않게 이 순서를 지킨다.
 - 꺼내기는 메모리만 읽어 짧다. DB 쓰기는 잠금 밖이라 `handle`이 DB를 기다리지 않는다.
@@ -535,7 +537,8 @@ PC에서 미리 할 일 (측정 전)
 **상태 변화 이력 (D30).** `equipment_event`는 설비 status(QoS 0)에서 OnTrack이 만든 기록이다(설비 event 토픽 QoS 1은 `equip_event_message`, 이번 범위 아님). 같은 묶음, 같은 트랜잭션에 넣는다. 프로세스가 죽을 때(kill, 전원) 최대 1주기의 이력 손실을 허용한다(사용자 결정). 정상 종료, DB 일시 장애, 한 행 실패에서는 잃지 않는다.
 
 **트랜잭션 경계 (D33).** 상태 메시지는 트랜잭션이 없는 새 입구 `handleState`, 끊김 판정은 `markCommLost`로 간다. Runner가 모드를 보고 고른다. 사건 입구 `handle`(`@Transactional`)과 `checkCommLost`(`@Transactional`)는 바꾸지 않는다(`immediate` 모드는 이 둘을 그대로 쓴다).
-- 이유: `@Transactional`은 메서드를 시작할 때 커넥션을 잡는다(가정, 2-b에서 테스트로 확인). SQL만 빼고 트랜잭션을 두면 상태 메시지마다 커넥션을 빌리고, DB가 멈추면 상태 처리가 시작부터 실패한다.
+- 2-b에서 한 것(사용자 승인): `handle`의 동작은 그대로다(`@Transactional`, `synchronized`, 처리 순서 같음). 본문만 private `process()`로 옮겨 `handleState`와 같이 쓴다. 트랜잭션은 부른 입구가 정한다(`handle`만 `@Transactional`). `checkCommLost`는 한 줄도 바꾸지 않았다. 같은 메시지를 두 입구에 넣으면 요약 값(recv·ok·dup·rej, 거부 이유, 지연)이 같다(테스트로 고정).
+- 이유: `@Transactional`은 메서드를 시작할 때 커넥션을 잡는다(가정, 2-d에서 테스트로 확인. 2-b는 batch 입구가 저장소를 부르지 않는 것까지만 확인했다). SQL만 빼고 트랜잭션을 두면 상태 메시지마다 커넥션을 빌리고, DB가 멈추면 상태 처리가 시작부터 실패한다.
 
 **묶음 저장 트랜잭션 (D34).** `StateFlusher`는 `TransactionTemplate`(프로그램 방식)을 쓴다. 한 행 다시 쓰기는 savepoint(`PROPAGATION_NESTED`)다.
 - AGENTS §5 "@Transactional은 Service에"의 예외다. 이유: "묶음 시도 → 실패하면 행별 다시"를 한 클래스 안에서 해야 하는데, 같은 클래스 안 호출은 `@Transactional` 프록시를 거치지 않는다(self-invocation).
@@ -545,7 +548,7 @@ PC에서 미리 할 일 (측정 전)
 **저장 실패 (D35).** 실패 종류는 `IngestStats.classify`를 그대로 쓴다.
 - 묶음 전체 실패(일시 오류, 연결 실패, 그 밖): 표시를 되돌린다. 키는 처음 표시 시각을 그대로 두고 다시 넣고, 이력은 큐 앞으로 되돌린다. 다음 주기에 다시 한다. 횟수 제한은 없다(상태는 장비 수만큼만 쌓인다). `flush_fail` +1, 종류별 +1, 연속 실패 수.
   - WARN: 연속 실패의 첫 번째와 그 뒤 30번마다(설정 `state-flush-warn-every`, 기본 30). 근거(계산): 주기 1초면 30초마다 1줄. 장애 중 로그가 넘치지 않고, 요약 로그(10초)와 함께 보면 계속 실패 중인지 알 수 있다. 회복하면 INFO 1줄(연속 실패 수, 걸린 시간).
-- 이력 큐 상한(D7): 10,000행(설정 `state-flush-event-queue-max`). 넘으면 가장 오래된 것부터 버리고 `flush_events_dropped` +1, WARN(위와 같은 간격). 근거(계산): ×20에서 상태 변화(= 이력 행) 약 3.9건/s → 10,000 ÷ 3.9 ≈ 2,560초, 약 43분(계산, ×20 실행에서 잰 값 아님, 진짜 공장 몫은 가정)의 DB 장애를 견딘다. 상한은 10,000 그대로 둔다(2026-12-09 사용자 결정).
+- 이력 큐 상한(D7): 10,000행(설정 `state-flush-event-queue-max`). 넘으면 가장 오래된 것부터 버리고 `flush_events_dropped` +1, WARN(위와 같은 간격). 2-b는 개수만 센다(`StateChangeBuffer.eventsDropped`). WARN은 2-c에서 저장기의 경고 간격과 함께 넣는다(사용자 결정). 근거(계산): ×20에서 상태 변화(= 이력 행) 약 3.9건/s → 10,000 ÷ 3.9 ≈ 2,560초, 약 43분(계산, ×20 실행에서 잰 값 아님, 진짜 공장 몫은 가정)의 DB 장애를 견딘다. 상한은 10,000 그대로 둔다(2026-12-09 사용자 결정).
   - 계산(복제, 발생기 설정값): ×20 = 복제 단위 2~20의 19단위. 설비 19×21 = 399대 × 0.97 Hz × 0.009 = 3.48건/s, 라인 몫(설비 status로 보냄) 19×7 = 133대 × 0.96 Hz × 0.002 = 0.26건/s. 합 3.74건/s. 발생기는 보낼 때마다 이 확률로 RUN↔IDLE을 바꾼다(코드 `tools/loadtest/loadgen.py:45,47,170-172`). 그래서 복제의 "바뀜"은 모두 상태 변화다.
   - 0.97·0.96 Hz와 0.009·0.002의 출처(측정): 리허설 run2 녹화(`C:\study\ontrack-evidence\2026-11-22-rehearsal\run2\mqtt.jsonl`, 3,301초)에서 장비마다 직전 메시지와 비교해 내용이 바뀐 비율(`msg_id`·시각 제외). 기록 `docs/plan/T3-XXX.md:21-29`.
   - 진짜 공장 설비 몫: 21대 × 약 1.0 Hz × 0.009 ≈ 0.19건/s 이하(가정: run2의 "내용 변화"에는 `current_body_no` 변화도 들어 있어 상태 변화는 이보다 적거나 같다). 진짜 공장 라인은 라인 토픽이라 이력을 만들지 않는다.
@@ -618,7 +621,7 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 | `service/StateWriteMode` | 새 | `IMMEDIATE`, `BATCH`, 설정 값 읽기 | 2-b |
 | `service/StateChangeBuffer` | 새 | 바뀜 표시(키 + 처음 표시 시각), 이력 큐와 상한, 꺼내기·다시 넣기 | 2-b |
 | `service/StateBatch` | 새 | 한 번 꺼낸 묶음(행 + 표시 시각, 이력). 바뀌지 않는 record | 2-b |
-| `service/TrackingService` | 변경 | `handleState`, `markCommLost`, `drainStateChanges`, `requeueStateChanges`. 상태 분기는 "바로 저장 / 표시" 중 하나. `handle`·`checkCommLost`는 그대로 | 2-b |
+| `service/TrackingService` | 변경 | `handleState`, `markCommLost`, `drainStateChanges`, `requeueStateChanges`. 상태 분기는 "바로 저장 / 표시" 중 하나. `handle`·`checkCommLost`는 그대로(`handle` 본문은 `process()`로 옮김, 동작 같음) | 2-b |
 | `service/StateFlusher` | 새 | 주기 저장, `TransactionTemplate` 한 커밋, 한 행 실패와 따로 쓰는 키, 다시 넣기, 종료 저장 | 2-c |
 | `service/StateFlushStats` | 새 | flush 개수·시간·밀린 수, `save_lat` 히스토그램(`LatencyHistogram` 재사용) | 2-c |
 | `config/TrackingRunner` | 변경 | 모드에 따라 입구 선택, 시작(복구 → flusher → 판정 → 구독)·종료 순서 | 2-d |
@@ -634,8 +637,8 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 | --- | --- | --- |
 | 2-a | `JdbcStateBatchPostgresTest`: 묶음 정상(`loadAll` 왕복), 같은 묶음 두 번, 한 묶음에 같은 키 두 번, 빈 목록, 한 행 길이 초과·CHECK 위반의 예외 종류와 SQLState, 롤백 뒤 행 0 | Postgres 테스트와 전체 테스트 통과. 앱 동작은 바뀌지 않음(아직 아무도 부르지 않음). 예외 종류 결과를 이 파일에 적음 |
 | 2-b | `StateChangeBufferTest`, `TrackingServiceBatchTest`: 상태 3종 → 꺼내면 3행, 같은 장비 두 번 → 1행, 같은 msg_id 두 번 → 중복·표시 1번, 끊김 판정 → 표시 + 이력 1, 꺼낸 뒤 새 값 → 다음에 새 값, 이력 상한 넘침 → 오래된 것 버림 + 카운트, `immediate`면 표시 0, `handleState`가 트랜잭션·커넥션 없이 돈다(DB 멈춤 가짜) | 단위 테스트와 전체 테스트 통과. `immediate`에서 기존 테스트를 하나도 바꾸지 않음 |
-| 2-c | `StateFlusherTest`(가짜 저장소): 정상 1커밋, 바뀐 것 없으면 DB를 부르지 않음, 일시 실패 → 다음 주기에 같은(또는 더 새) 값, WARN 첫 번째·30번마다, 이력 큐 상한. **한 키가 10주기 연속 실패해도 나머지 행은 매 주기 한 번의 묶음으로 저장된다**(본 묶음 호출 수 = 주기 수, 본 묶음에 그 키 없음). 따로 쓰는 키가 성공하면 다음 주기 본 묶음으로 돌아감. `StateFlusherPostgresTest`: 3행 중 1행 길이 초과 → 2행 저장 + 1행 실패 카운트(savepoint, NESTED 동작 확인) | 테스트 통과. 아직 Runner에 연결하지 않음 |
-| 2-d | `TrackingRunnerStateFlushTest`: `batch`에서 메시지 → `stop()` → DB에 마지막 값, 구독 닫기가 마지막 저장보다 먼저, `immediate`에서 기존 순서 그대로, 설정 값이 틀리면 시작 실패. 요약 줄 키 순서. `test_ingest_log.py` 새 키 | 전체 테스트 통과. ×1 실제 앱 `batch` 모드에서 `flush_n`이 주기마다 약 +1, sampler로 상태 표가 1주기 안에 갱신됨. 문서·ADR 포함 |
+| 2-c | `StateFlusherTest`(가짜 저장소): 정상 1커밋, 바뀐 것 없으면 DB를 부르지 않음, 일시 실패 → 다음 주기에 같은(또는 더 새) 값, WARN 첫 번째·30번마다, 이력 큐 상한과 이력을 버릴 때의 WARN(저장기와 같은 간격, `eventsDropped` 증가를 보고 남김, 2-b에서 미룸). **한 키가 10주기 연속 실패해도 나머지 행은 매 주기 한 번의 묶음으로 저장된다**(본 묶음 호출 수 = 주기 수, 본 묶음에 그 키 없음). 따로 쓰는 키가 성공하면 다음 주기 본 묶음으로 돌아감. `StateFlusherPostgresTest`: 3행 중 1행 길이 초과 → 2행 저장 + 1행 실패 카운트(savepoint, NESTED 동작 확인) | 테스트 통과. 아직 Runner에 연결하지 않음 |
+| 2-d | `TrackingRunnerStateFlushTest`: `batch`에서 메시지 → `stop()` → DB에 마지막 값, 구독 닫기가 마지막 저장보다 먼저, `immediate`에서 기존 순서 그대로, 설정 값이 틀리면 시작 실패. **DB가 멈춰도 `batch` 모드의 상태 처리와 끊김 판정은 계속된다**(Spring 컨텍스트, 커넥션을 빌리지 않음, D33 가정 확인, 2-b에서 미룸). 요약 줄 키 순서. `test_ingest_log.py` 새 키 | 전체 테스트 통과. ×1 실제 앱 `batch` 모드에서 `flush_n`이 주기마다 약 +1, sampler로 상태 표가 1주기 안에 갱신됨. 문서·ADR 포함 |
 
 2-c·2-d가 리뷰 15분을 넘으면 2-d에서 문서를 떼어 PR 5개로 한다.
 
@@ -651,7 +654,7 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 **확인 필요.**
 - 배치 실패가 `DataIntegrityViolationException`으로 오는지, SQLState를 꺼낼 수 있는지 → 2-a 결과.
 - Boot 트랜잭션 관리자에서 NESTED(savepoint)가 되는지 → 2-c.
-- `@Transactional`이 시작할 때 커넥션을 잡는다는 전제 → 2-b.
+- `@Transactional`이 시작할 때 커넥션을 잡는다는 전제 → 2-d(2-b에서 미룸, 사용자 결정). "DB가 멈춰도 batch 모드의 상태 처리와 끊김 판정은 계속된다" 테스트로 확인한다.
 - `SmartLifecycle.stop`이 DataSource 닫기 전인지, Paho `disconnect`가 처리 중 콜백을 기다리는지 → 2-d.
 - ×20에서 batch 한 번이 얼마나 걸리는지 → 재측정 1.
 
@@ -664,6 +667,13 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
   - 같은 트랜잭션에서 먼저 쓴 다른 표의 행도 함께 롤백된다(테스트로 고정). 그래서 한 행 실패 뒤에는 묶음 전체를 다시 써야 한다(D35).
   - `BatchUpdateException` 메시지에 실패한 항목 번호가 나오지만("배치 항목 1", 드라이버가 한국어로 냄) 언어에 따라 바뀌므로 쓰지 않는다. 범인 행은 savepoint로 행별로 다시 써서 찾는다(D35).
 - 테스트: 위 6개 + 기존 `JdbcTrackingRepositoryTest` 10개 통과(건너뜀 0). 백엔드 전체 결과는 PR 본문에 적는다.
+
+**2-b 결과 (#22, 2026-12-09).**
+- 새 클래스: `StateWriteMode`(`IMMEDIATE` 기본, `BATCH`), `StateChangeBuffer`, `StateBatch`(`Marked<T>` = 행 + 처음 표시 시각). `TrackingService`에 batch 입구 4개와 모드를 받는 생성자. 설정·Runner 연결은 2-d라 앱은 아직 `immediate`로만 돈다(새 입구를 부르는 곳은 테스트뿐).
+- 계획과 다르게 한 것(사용자 승인): ① `handle` 본문을 `process()`로 옮김(D33) ② 이력 큐를 Deque + 작은 잠금으로(D31) ③ 테스트 3개 추가(아래).
+- 테스트: `StateChangeBufferTest` 4개, `TrackingServiceBatchTest` 10개. 계획의 2-b 목록 + 결정적 끼어들기, immediate에서 batch 입구를 부르면 예외, `handleState`에 사건 토픽이면 예외, 같은 메시지를 두 입구에 넣으면 요약 줄이 같음. batch 서비스의 가짜 저장소는 "DB 멈춤"(저장을 부르면 예외)이다.
+- 순서 검증: `drainKeys`를 일부러 "메모리 읽기 → 표시 지우기"로 뒤집어 돌렸다. 여러 스레드 테스트는 6번 중 1번만 실패했다(틈이 좁다). 그래서 메모리를 읽은 직후 새 값이 들어오는 순간을 일부러 만드는 결정적 테스트를 더했고, 뒤집으면 항상 실패, 되돌리면 통과했다.
+- 미룬 것: 커넥션 확인은 2-d, 이력을 버릴 때의 WARN은 2-c.
 
 **따로 낸 이슈 #20(이번에 고치지 않음, 사용자 지시 "사").** `agv_state.last_node_id`(varchar(40))처럼 칸 길이를 넘을 수 있는 문자열 칸이 있다. **검사기(`MessageValidator`)는 어떤 문자열 칸의 길이도 보지 않는다**(코드, `ee40f32`: 길이 검사 코드 없음). PR1(#3)은 `agv_state.order_id`를 varchar(64)로 늘렸고(V11), D6(64자 넘는 `orderId` 거부)은 구현하지 않았다(코드, `a2a4f80`에서 `MessageValidator`를 바꾸지 않음). 검사 단계에서 문자열 칸의 길이를 볼지 정한다. PR2 뒤에는 이런 행이 "따로 쓰는 키"로 빠져 매 주기 `flush_rows_dropped`가 는다(본 묶음은 막지 않음). D5와 같은 일이다.
 
@@ -903,9 +913,9 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 | D28 | 눈금 맞추기 도구 형식 | 확정(12-08) | `analyze.py --all-devices`(거르지 않음), `--ingest <ingest_log 결과>`로 구간과 경계를 함께 받음(`--from/--to`와 같이 못 씀), 비교표 `compare_latency.py`. 칸 넣기는 나노초 정수 비교(경계는 Decimal, Java `bucketOf`와 같음). `--ingest` 구간은 (시작, 끝], 기존 경로는 [from, to) 그대로 | 구간과 경계를 한 파일에서 받아 어긋남을 막는다. 소수 비교로 경계 값이 다른 칸에 들어가는 일을 막는다. 앱 요약 줄 두 개 사이와 같은 쪽으로 센다 | - |
 | D29 | 재측정의 비교 기준 | 확정(12-09) | PR2 뒤 재측정의 ×1·×10 개선 전 값은 12-03 기준선이 아니라 눈금 맞추기 측정(`calib_main2`, `docs/measure/loadtest-calibration.md`)을 쓴다. ×20 비교 기준은 정하지 않음(확인 필요) | 개선 전 코드(PR2 전)에서 앱·DB 두 방식을 함께 잰 측정이다. 기준선과 조건이 여러 개 다르다(결과 문서 3.1절). ×10 처리량·지연도 기준선과 달랐고, 원인은 확인 필요다(결과 문서 7절, #17). 기준선과 비교하면 이 차이가 개선 전후 차이에 섞인다 | 재측정 1 |
 | D30 | 설비 상태 변화 이력(`equipment_event`) 저장 | 확정(12-09) | 상태 행과 같은 묶음·같은 트랜잭션. 큐에 쌓고 합치지 않는다. 프로세스가 죽을 때 최대 1주기 손실 허용 | QoS 0 상태에서 만든 이력이다. 쓰는 길을 하나로 두는 쪽이 더 중요하다(사용자) | - |
-| D31 | 바뀜 표시 방식 | 확정(12-09) | 키 + 처음 표시 시각만. 값은 꺼낼 때 메모리에서 읽음. 꺼내기는 서비스 잠금 안, 순서는 이력 꺼내기 → 표시 지우기 → 메모리 읽기. 처음 판의 "레코드 맵 swap + merge"를 대체 | 옛 값을 들고 있는 곳이 없어 실패 뒤 다시 넣어도 옛 값이 끼지 않는다 | - |
+| D31 | 바뀜 표시 방식 | 확정(12-09) | 키 + 처음 표시 시각만. 값은 꺼낼 때 메모리에서 읽음. 꺼내기는 서비스 잠금 안, 순서는 이력 꺼내기 → 표시 지우기 → 메모리 읽기. 표시는 표마다 `ConcurrentHashMap`, 이력은 `ConcurrentLinkedDeque`(실패 시 앞으로 되돌림) + 작은 잠금(`eventLock`)(2-b). 처음 판의 "레코드 맵 swap + merge"를 대체 | 옛 값을 들고 있는 곳이 없어 실패 뒤 다시 넣어도 옛 값이 끼지 않는다 | - |
 | D32 | UPSERT 조건 | 확정(12-09) | 넣지 않는다(처음 판의 `WHERE last_received_at <=` 대체). 여러 대면 서로 덮어씀 → 한 대 전제, ADR에 한계 | 행을 쓰는 길이 하나(확인 표). 끊김 레코드는 `last_received_at`이 그대로라 시각으로 새 것을 못 가름. 서버 시계가 뒤로 가면 정상 값을 막음 | - |
-| D33 | 트랜잭션 경계 | 확정(12-09) | `batch`: 상태는 `handleState`, 끊김은 `markCommLost`(트랜잭션 없음). `handle`·`checkCommLost`(@Transactional)는 그대로 | 트랜잭션은 시작 때 커넥션을 잡는다(가정, 2-b 확인). DB가 멈춰도 상태 처리가 돌게 | - |
+| D33 | 트랜잭션 경계 | 확정(12-09) | `batch`: 상태는 `handleState`, 끊김은 `markCommLost`(트랜잭션 없음). `handle`·`checkCommLost`(@Transactional)는 그대로. `handle`의 동작은 그대로이고 본문을 `process()`로 옮겼다(2-b) | 트랜잭션은 시작 때 커넥션을 잡는다(가정, 2-d 확인). DB가 멈춰도 상태 처리가 돌게 | - |
 | D34 | 묶음 저장 트랜잭션 | 확정(12-09) | `TransactionTemplate` + 행별 savepoint(`PROPAGATION_NESTED`). AGENTS §5의 예외 | 같은 클래스 안 호출은 @Transactional 프록시를 거치지 않는다 | - |
 | D35 | 저장 실패 정책 | 확정(12-09) | 전체 실패: 표시 되돌림, 다음 주기 다시(횟수 제한 없음). WARN 첫 번째와 그 뒤 30번마다(`state-flush-warn-every`). 한 행 실패: 행별 savepoint로 범인만 빼고, 그 키는 "따로 쓰는 키"로 다음 주기부터 본 묶음 밖에서 따로 쓰고 성공하면 되돌림 | 30번 = 주기 1초면 30초마다 1줄(계산). 한 키 때문에 매 주기 전체가 느려지지 않게(사용자 지시 "나") | - |
 | D36 | 저장 방식 설정 | 확정(12-09) | `state-write-mode` = `immediate`(기본) \| `batch`. 재측정 1 통과 뒤 한 줄 PR로 `batch` | 같은 날 번갈아 잼, 기존 동작·테스트 유지, 바로 되돌림 | - |
