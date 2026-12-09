@@ -60,6 +60,26 @@ public interface TrackingRepository {
 
     void saveAgv(AgvStatus status);
 
+    // ---- 상태 묶어 쓰기 (#19, 계획 PR2 D30~D35) ----
+    // 바뀐 상태를 주기마다 한 트랜잭션으로 쓴다. 트랜잭션은 부르는 쪽(StateFlusher)이 연다.
+    // 기본은 저장하지 않는다(메모리만). 테스트의 가짜 저장소가 고치지 않아도 되게 default 로 둔다.
+
+    /** 설비 현재 상태 여러 행. 한 건 저장(saveEquipment)과 같은 UPSERT. 상태 변화 이력은 saveEquipmentEvents 로 따로 */
+    default void saveEquipmentStates(List<EquipmentState> states) {
+    }
+
+    /** 설비 상태 변화 이력 여러 행. 같은 (설비, 시각, 바뀐 상태)는 한 번만 쌓인다 */
+    default void saveEquipmentEvents(List<EquipmentEvent> events) {
+    }
+
+    /** 라인·BF 현재 상태 여러 행 */
+    default void saveLineStates(List<LineState> states) {
+    }
+
+    /** AGV 현재 상태 여러 행 */
+    default void saveAgvStates(List<AgvStatus> states) {
+    }
+
     TrackingSnapshot loadAll();
 
     // ---- FMS task (T3-26) ----
