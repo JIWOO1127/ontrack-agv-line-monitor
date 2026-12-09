@@ -60,6 +60,8 @@ python tools/loadtest/analyze.py <결과> --ingest <결과>/x10/ingest.json --sa
 python tools/loadtest/compare_latency.py --stage x10 <결과>/x10/ingest.json <결과>/x10/analyze-calib.json [--stage ...] [--json]
 ```
 
+눈금 맞추기 측정 결과(2026-12-09, ×1·×10)는 [docs/measure/loadtest-calibration.md](../../docs/measure/loadtest-calibration.md).
+
 `analyze.py`의 구간과 모집단.
 
 | 선택지 | 구간 | 새로 더한 출력 |
