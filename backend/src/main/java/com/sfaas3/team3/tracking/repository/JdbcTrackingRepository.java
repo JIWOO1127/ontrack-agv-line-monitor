@@ -115,68 +115,127 @@ public class JdbcTrackingRepository implements TrackingRepository {
 
     // ---------- 설비·라인·AGV ----------
 
+    // SQL 은 한 건 저장(save*)과 묶어 쓰기(save*States, #19)가 같이 쓴다. 두 길이 같은 행을 같은 모양으로 쓰게 한다.
+    // 상태 표는 UPSERT(덮어쓰기)에 조건을 걸지 않는다: batch 모드에서 이 표를 쓰는 길은 저장 스레드 하나다(계획 D32).
+
+    private static final String EQUIPMENT_STATE_UPSERT = """
+            INSERT INTO equipment_state (equip_id, state, current_body_no, alarm_code, last_ts, last_received_at,
+                                         state_since, run_ms, idle_ms, stop_ms, fault_ms, comm_lost_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (equip_id) DO UPDATE SET
+                state = EXCLUDED.state, current_body_no = EXCLUDED.current_body_no,
+                alarm_code = EXCLUDED.alarm_code, last_ts = EXCLUDED.last_ts,
+                last_received_at = EXCLUDED.last_received_at, state_since = EXCLUDED.state_since,
+                run_ms = EXCLUDED.run_ms, idle_ms = EXCLUDED.idle_ms, stop_ms = EXCLUDED.stop_ms,
+                fault_ms = EXCLUDED.fault_ms, comm_lost_ms = EXCLUDED.comm_lost_ms
+            """;
+
+    // 이력은 쌓는다. 같은 (설비, 시각, 바뀐 상태)는 한 번만: 실패 뒤 다시 보내도 결과가 같다
+    private static final String EQUIPMENT_EVENT_INSERT = """
+            INSERT INTO equipment_event (equip_id, from_state, to_state, at, alarm_code)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (equip_id, at, to_state) DO NOTHING
+            """;
+
+    private static final String LINE_STATE_UPSERT = """
+            INSERT INTO line_state (zone_id, state, occupied, capacity, stop_reason, last_ts, last_received_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (zone_id) DO UPDATE SET
+                state = EXCLUDED.state, occupied = EXCLUDED.occupied, capacity = EXCLUDED.capacity,
+                stop_reason = EXCLUDED.stop_reason, last_ts = EXCLUDED.last_ts,
+                last_received_at = EXCLUDED.last_received_at
+            """;
+
+    // jsonb 칸도 문자열을 ?로 넘기고 SQL에서 형 변환한다 (값을 SQL에 이어 붙이지 않음)
+    private static final String AGV_STATE_UPSERT = """
+            INSERT INTO agv_state (agv_id, x, y, theta, last_node_id, driving, battery_charge, order_id,
+                                   loads, errors, comm_lost, last_header_id, last_ts, last_received_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?)
+            ON CONFLICT (agv_id) DO UPDATE SET
+                x = EXCLUDED.x, y = EXCLUDED.y, theta = EXCLUDED.theta, last_node_id = EXCLUDED.last_node_id,
+                driving = EXCLUDED.driving, battery_charge = EXCLUDED.battery_charge,
+                order_id = EXCLUDED.order_id, loads = EXCLUDED.loads, errors = EXCLUDED.errors,
+                comm_lost = EXCLUDED.comm_lost, last_header_id = EXCLUDED.last_header_id,
+                last_ts = EXCLUDED.last_ts, last_received_at = EXCLUDED.last_received_at
+            """;
+
     @Override
     public void saveEquipment(EquipmentState state, EquipmentEvent event) {
-        StateDurations closed = state.closed();
-        jdbc.update("""
-                INSERT INTO equipment_state (equip_id, state, current_body_no, alarm_code, last_ts, last_received_at,
-                                             state_since, run_ms, idle_ms, stop_ms, fault_ms, comm_lost_ms)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (equip_id) DO UPDATE SET
-                    state = EXCLUDED.state, current_body_no = EXCLUDED.current_body_no,
-                    alarm_code = EXCLUDED.alarm_code, last_ts = EXCLUDED.last_ts,
-                    last_received_at = EXCLUDED.last_received_at, state_since = EXCLUDED.state_since,
-                    run_ms = EXCLUDED.run_ms, idle_ms = EXCLUDED.idle_ms, stop_ms = EXCLUDED.stop_ms,
-                    fault_ms = EXCLUDED.fault_ms, comm_lost_ms = EXCLUDED.comm_lost_ms
-                """,
-                state.equipId(), state.state().name(), state.currentBodyNo(), state.alarmCode(),
-                time(state.lastTs()), time(state.lastReceivedAt()), time(state.stateSince()),
-                closed.of(EquipState.RUN).toMillis(), closed.of(EquipState.IDLE).toMillis(),
-                closed.of(EquipState.STOP).toMillis(), closed.of(EquipState.FAULT).toMillis(),
-                closed.of(EquipState.COMM_LOST).toMillis());
+        jdbc.update(EQUIPMENT_STATE_UPSERT, equipmentArgs(state));
         if (event != null) {
-            jdbc.update("""
-                    INSERT INTO equipment_event (equip_id, from_state, to_state, at, alarm_code)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT (equip_id, at, to_state) DO NOTHING
-                    """,
-                    event.equipId(), event.from() == null ? null : event.from().name(), event.to().name(),
-                    time(event.at()), event.alarmCode());
+            jdbc.update(EQUIPMENT_EVENT_INSERT, equipmentEventArgs(event));
         }
     }
 
     @Override
     public void saveLine(LineState state) {
-        jdbc.update("""
-                INSERT INTO line_state (zone_id, state, occupied, capacity, stop_reason, last_ts, last_received_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (zone_id) DO UPDATE SET
-                    state = EXCLUDED.state, occupied = EXCLUDED.occupied, capacity = EXCLUDED.capacity,
-                    stop_reason = EXCLUDED.stop_reason, last_ts = EXCLUDED.last_ts,
-                    last_received_at = EXCLUDED.last_received_at
-                """,
-                state.zoneId(), state.state().name(), state.occupied(), state.capacity(), state.stopReason(),
-                time(state.lastTs()), time(state.lastReceivedAt()));
+        jdbc.update(LINE_STATE_UPSERT, lineArgs(state));
     }
 
     @Override
     public void saveAgv(AgvStatus status) {
-        // jsonb 칸도 문자열을 ?로 넘기고 SQL에서 형 변환한다 (값을 SQL에 이어 붙이지 않음)
-        jdbc.update("""
-                INSERT INTO agv_state (agv_id, x, y, theta, last_node_id, driving, battery_charge, order_id,
-                                       loads, errors, comm_lost, last_header_id, last_ts, last_received_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?)
-                ON CONFLICT (agv_id) DO UPDATE SET
-                    x = EXCLUDED.x, y = EXCLUDED.y, theta = EXCLUDED.theta, last_node_id = EXCLUDED.last_node_id,
-                    driving = EXCLUDED.driving, battery_charge = EXCLUDED.battery_charge,
-                    order_id = EXCLUDED.order_id, loads = EXCLUDED.loads, errors = EXCLUDED.errors,
-                    comm_lost = EXCLUDED.comm_lost, last_header_id = EXCLUDED.last_header_id,
-                    last_ts = EXCLUDED.last_ts, last_received_at = EXCLUDED.last_received_at
-                """,
+        jdbc.update(AGV_STATE_UPSERT, agvArgs(status));
+    }
+
+    // ---------- 상태 묶어 쓰기 (#19) ----------
+    // batchUpdate: 같은 SQL 에 값 묶음 여러 개를 한 번에 보낸다. 트랜잭션은 부르는 쪽(StateFlusher)이 연다.
+    // 한 행이 실패하면 PostgreSQL 은 그 트랜잭션 전체를 중단 상태로 만든다 → 부르는 쪽이 롤백 뒤 행별로 다시 쓴다(D35).
+
+    @Override
+    public void saveEquipmentStates(List<EquipmentState> states) {
+        batch(EQUIPMENT_STATE_UPSERT, states.stream().map(JdbcTrackingRepository::equipmentArgs).toList());
+    }
+
+    @Override
+    public void saveEquipmentEvents(List<EquipmentEvent> events) {
+        batch(EQUIPMENT_EVENT_INSERT, events.stream().map(JdbcTrackingRepository::equipmentEventArgs).toList());
+    }
+
+    @Override
+    public void saveLineStates(List<LineState> states) {
+        batch(LINE_STATE_UPSERT, states.stream().map(JdbcTrackingRepository::lineArgs).toList());
+    }
+
+    @Override
+    public void saveAgvStates(List<AgvStatus> states) {
+        batch(AGV_STATE_UPSERT, states.stream().map(this::agvArgs).toList());
+    }
+
+    /** 빈 묶음이면 DB 를 부르지 않는다 */
+    private void batch(String sql, List<Object[]> rows) {
+        if (!rows.isEmpty()) {
+            jdbc.batchUpdate(sql, rows); // 값은 모두 ? 바인딩 (AGENTS.md §6)
+        }
+    }
+
+    private static Object[] equipmentArgs(EquipmentState state) {
+        StateDurations closed = state.closed();
+        return new Object[] {
+                state.equipId(), state.state().name(), state.currentBodyNo(), state.alarmCode(),
+                time(state.lastTs()), time(state.lastReceivedAt()), time(state.stateSince()),
+                closed.of(EquipState.RUN).toMillis(), closed.of(EquipState.IDLE).toMillis(),
+                closed.of(EquipState.STOP).toMillis(), closed.of(EquipState.FAULT).toMillis(),
+                closed.of(EquipState.COMM_LOST).toMillis()};
+    }
+
+    private static Object[] equipmentEventArgs(EquipmentEvent event) {
+        return new Object[] {
+                event.equipId(), event.from() == null ? null : event.from().name(), event.to().name(),
+                time(event.at()), event.alarmCode()};
+    }
+
+    private static Object[] lineArgs(LineState state) {
+        return new Object[] {
+                state.zoneId(), state.state().name(), state.occupied(), state.capacity(), state.stopReason(),
+                time(state.lastTs()), time(state.lastReceivedAt())};
+    }
+
+    private Object[] agvArgs(AgvStatus status) {
+        return new Object[] {
                 status.agvId(), status.x(), status.y(), status.theta(), status.lastNodeId(), status.driving(),
                 status.batteryCharge(), status.orderId(),
                 mapper.writeValueAsString(status.loads()), mapper.writeValueAsString(status.errors()),
-                status.commLost(), status.lastHeaderId(), time(status.lastTs()), time(status.lastReceivedAt()));
+                status.commLost(), status.lastHeaderId(), time(status.lastTs()), time(status.lastReceivedAt())};
     }
 
     // ---------- 복구 ----------
