@@ -116,6 +116,16 @@ public class StateChangeBuffer {
         return eventsDropped.get();
     }
 
+    /** 아직 꺼내지 않은 바뀜 표시 수(세 표 합, 지금 값). 요약 로그 flush_pending (2-c) */
+    public int pendingKeys() {
+        return equipments.size() + lines.size() + agvs.size();
+    }
+
+    /** 아직 꺼내지 않은 이력 수(지금 값). 요약 로그 flush_pending_events (2-c) */
+    public int pendingEvents() {
+        return eventCount.get();
+    }
+
     /** eventLock 안에서 부른다 */
     private void dropOverflow() {
         while (eventCount.get() > eventQueueMax && events.pollFirst() != null) {

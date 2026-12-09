@@ -484,8 +484,9 @@ PC에서 미리 할 일 (측정 전)
 | PR | 한 줄 | 이슈 | PR | 상태 |
 | --- | --- | --- | --- | --- |
 | 2-a | 상태 표 4개를 `batchUpdate`로 쓰는 저장소 메서드 + 이 계획 갱신 | #19 | #21 | 머지됨 (2026-12-09) |
-| 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | #22 | - | 리뷰 중 (브랜치 `feat/22-state-change-buffer`) |
-| 2-c | 주기 묶음 저장기, 실패 처리, 따로 쓰는 키 | - | - | 대기 |
+| 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | #22 | #23 | 머지됨 (2026-12-09) |
+| 2-c-1 | 주기 묶음 저장기, 묶음 전체 실패 처리, WARN·INFO, 통계, 종료 저장 | #24 | - | 리뷰 중 (브랜치 `feat/24-state-flusher`) |
+| 2-c-2 | 한 행 실패 savepoint, 따로 쓰는 키, 안전장치(일시 오류가 아닌 실패 연속 N번) | #25 | - | 대기 (2-c-1 머지 뒤) |
 | 2-d | 저장 방식 설정, 시작·종료 순서, 요약 로그 키, 문서·ADR | - | - | 대기 |
 
 **바뀌는 길 (`batch` 모드).** `immediate` 모드(기본값, D36)는 지금과 같다.
@@ -674,6 +675,19 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 - 테스트: `StateChangeBufferTest` 4개, `TrackingServiceBatchTest` 10개. 계획의 2-b 목록 + 결정적 끼어들기, immediate에서 batch 입구를 부르면 예외, `handleState`에 사건 토픽이면 예외, 같은 메시지를 두 입구에 넣으면 요약 줄이 같음. batch 서비스의 가짜 저장소는 "DB 멈춤"(저장을 부르면 예외)이다.
 - 순서 검증: `drainKeys`를 일부러 "메모리 읽기 → 표시 지우기"로 뒤집어 돌렸다. 여러 스레드 테스트는 6번 중 1번만 실패했다(틈이 좁다). 그래서 메모리를 읽은 직후 새 값이 들어오는 순간을 일부러 만드는 결정적 테스트를 더했고, 뒤집으면 항상 실패, 되돌리면 통과했다.
 - 미룬 것: 커넥션 확인은 2-d, 이력을 버릴 때의 WARN은 2-c.
+
+**2-c 나누기 (2026-12-09 사용자 결정).** 2-c를 한 번에 만들어 보니 약 1,270줄(본 코드 약 500 + 테스트 약 770)이라 리뷰 15분을 넘었다. 그래서 2-c-1(#24, 가짜 저장소로 보는 부분)과 2-c-2(#25, Postgres로 보는 부분)로 나눴다. 나누기 전 전체 작업은 로컬 브랜치 `wip/24-state-flusher-full`(push 안 함)에 보관했다.
+
+**2-c-1 결과 (#24, 2026-12-09).**
+- 새 클래스: `StateFlusher`(`flush`, 주기용 `flushScheduled`, 종료용 `flushFinal`), `StateFlushStats`. `StateChangeBuffer`·`TrackingService`에 밀린 수를 읽는 메서드(`pendingKeys`·`pendingEvents`, `pendingStateKeys`·`pendingStateEvents`)만 더했다. Runner·설정 연결은 2-d라 새 코드를 부르는 곳은 테스트뿐이다.
+- `flush` 한 번: `drainStateChanges`(서비스 잠금 안, 메모리만) → 잠금 밖에서 `TransactionTemplate` 한 트랜잭션으로 이력 → 설비 → 라인 → AGV → 커밋 1번. 빈 표는 부르지 않는다. 바뀐 것이 없으면 DB·트랜잭션을 부르지 않는다. `flush`는 `synchronized`라 주기 저장과 종료 저장이 겹치지 않는다.
+- 묶음 전체 실패: `requeueStateChanges`로 되돌림(처음 표시 시각 그대로, 이력은 큐 앞). 종류는 `IngestStats.classify`. WARN은 연속 실패 1번째와 그 뒤 30번마다(1, 31, 61…), 회복하면 INFO(`streak`, `failed_for`). 이력을 버릴 때의 WARN(2-b에서 미룸)도 같은 간격이다: 버린 수가 는 flush가 연속된 수로 세고, 한 번 끊기면 다시 센다.
+- **2-c-1의 한계:** 한 행 실패(`DataIntegrityViolationException`)도 묶음 전체 실패로 다룬다. 늘 실패하는 행이 하나 있으면 묶음 전체가 매 주기 실패한다. 2-c-2(#25)에서 행별 savepoint와 따로 쓰는 키로 고친다. 앱은 아직 이 코드를 부르지 않으므로 영향이 없다.
+- `save_lat`: 커밋에 성공한 뒤 상태 행마다 기록한다(커밋 시각 − 처음 표시 시각). 이력 행은 넣지 않는다. `flush_ms`는 `System.nanoTime`으로 잰다.
+- 테스트: `StateFlusherTest` 10개(가짜 저장소·가짜 트랜잭션 관리자). 정상 1커밋, 바뀐 것 없으면 DB를 부르지 않음, 일시 실패 뒤 새 값만 + 기다린 시간이 `save_lat`에, WARN 1·31번째와 회복 INFO, 실패 중 이력 순서, `flush` 동시 호출, 저장 중 들어온 새 값(서비스를 막지 않음), 이력 버림 WARN, 종료 저장 성공·실패.
+- 일부러 틀리게 바꿔 본 검증: 되돌리기를 빼면 5개 실패, `synchronized`를 빼면 동시 호출 테스트 실패, WARN을 매번 남기면 2개 실패. 되돌린 뒤 통과.
+- 확인 필요 2(NESTED)는 나누기 전 작업에서 Postgres 테스트로 "동작함"을 확인했다(`JdbcTransactionManager` + `postgres:17`). 그 테스트는 2-c-2에 들어간다.
+- 2-c-2로 넘긴 것(사용자 승인 12-09): 따로 쓰는 키는 같은 트랜잭션의 savepoint로 쓴다(주기당 커밋 1번, 처음 판의 "별도 트랜잭션" 대체). 이력 행이 실패하면 버리고 그 설비를 따로 쓰는 키로. 실패한 상태 행은 큐에 되돌리지 않고 다음 표시 때 다시 쓴다. 한 행 실패 ERROR와 이력 버림은 처음 1번 + 30번마다 + 돌아가면 다시 셈. 일시 오류가 아닌 실패 연속 3번(가정, 설정)이면 행별로 가려내는 안전장치. `flush_n` 정의와 재시작 때 이력이 한 번 더 기록될 수 있는 한계를 문서에 적는 것.
 
 **따로 낸 이슈 #20(이번에 고치지 않음, 사용자 지시 "사").** `agv_state.last_node_id`(varchar(40))처럼 칸 길이를 넘을 수 있는 문자열 칸이 있다. **검사기(`MessageValidator`)는 어떤 문자열 칸의 길이도 보지 않는다**(코드, `ee40f32`: 길이 검사 코드 없음). PR1(#3)은 `agv_state.order_id`를 varchar(64)로 늘렸고(V11), D6(64자 넘는 `orderId` 거부)은 구현하지 않았다(코드, `a2a4f80`에서 `MessageValidator`를 바꾸지 않음). 검사 단계에서 문자열 칸의 길이를 볼지 정한다. PR2 뒤에는 이런 행이 "따로 쓰는 키"로 빠져 매 주기 `flush_rows_dropped`가 는다(본 묶음은 막지 않음). D5와 같은 일이다.
 
