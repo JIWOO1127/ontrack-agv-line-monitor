@@ -289,6 +289,16 @@ public class TrackingService {
         return stateChanges.eventsDropped();
     }
 
+    /** 아직 저장하지 않은 바뀜 표시 수(지금 값). 잠금 없이 읽는다(ConcurrentHashMap 크기) */
+    public int pendingStateKeys() {
+        return stateChanges.pendingKeys();
+    }
+
+    /** 아직 저장하지 않은 이력 수(지금 값) */
+    public int pendingStateEvents() {
+        return stateChanges.pendingEvents();
+    }
+
     private void requireBatch(String entry) {
         if (stateWriteMode != StateWriteMode.BATCH) {
             throw new IllegalStateException(entry + " 는 batch 모드에서만 부른다. 지금 모드: " + stateWriteMode);
