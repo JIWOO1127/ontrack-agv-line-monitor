@@ -1,6 +1,6 @@
 # 수집 처리 요약 로그 (`ingest_stats`) 형식
 
-> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a), 상태 지연 키는 이슈 #6 (PR4-b), 브로커 dropped 키는 이슈 #7 (PR4-c). 측정 스크립트가 이 형식을 읽는다.
+> 이슈 #5 (계획 `docs/plan/1-ingest-reliability.md` PR4-a), 상태 지연 키는 이슈 #6 (PR4-b), 브로커 dropped 키는 이슈 #7 (PR4-c), 상태 저장 방식·묶음 저장 키는 이슈 #29 (PR2 2-d). 측정 스크립트가 이 형식을 읽는다.
 > **키는 더하기만 한다. 지우거나 이름을 바꾸지 않는다.** 바꾸면 스크립트가 깨진다.
 
 ## 1. 어디에, 얼마나 자주
@@ -10,13 +10,17 @@
   - `0`이면 요약 로그를 끈다. 개수는 그대로 센다.
   - 음수면 앱이 시작하지 않는다(`TrackingRunner` 생성 때 `IllegalArgumentException`).
 - 첫 줄은 앱이 켜지고 한 주기 뒤에 나온다.
+- **`batch` 모드에서는 앱을 끌 때 한 줄을 더 남긴다**(#29, 마지막 저장 뒤). 이 줄은 주기 줄이 아니다.
+  - 스레드가 `tracking-ingest-stats`가 아니라 종료 스레드다. `period_s`는 설정 값 그대로이고 실제 간격은 그보다 짧다.
+  - 그래서 이 줄의 `lat_p*_s`·`lat_pmax_s`는 앞 줄 뒤부터 끌 때까지의 값이다.
+  - 요약 로그를 껐으면(`0`) 이 줄도 남기지 않는다. `immediate` 모드는 남기지 않는다(지금까지와 같다).
 
 ## 2. 형식
 
 한 줄이다. 맨 앞은 `ingest_stats`이고, 그 뒤는 공백으로 나눈 `key=value`다. 키와 값은 영문과 숫자만 쓰고, 값에 공백이 없다.
 
 ```
-ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=… lat_n=… lat_neg=… lat_max_s=… lat_p50_s=… lat_p95_s=… lat_p99_s=… lat_pmax_s=… lat_le_s=0.01,0.015,…,700 lat_b=…,… broker_dropped=… broker_dropped_inc=…
+ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=… rej_state=… fail_state=… recv_event=… ok_event=… dup_event=… stale_event=… rej_event=… fail_event=… fail_transient=… fail_nontransient=… fail_other=… rej_MALFORMED=… rej_UNKNOWN_TOPIC=… rej_MISSING_FIELD=… rej_UNKNOWN_ID=… rej_INVALID_VALUE=… rej_FUTURE_TS=… lat_n=… lat_neg=… lat_max_s=… lat_p50_s=… lat_p95_s=… lat_p99_s=… lat_pmax_s=… lat_le_s=0.01,0.015,…,700 lat_b=…,… broker_dropped=… broker_dropped_inc=… state_write_mode=… flush_n=… flush_ok=… flush_fail=… flush_fail_transient=… flush_fail_nontransient=… flush_fail_other=… flush_fail_streak=… flush_rows_equip=… flush_rows_line=… flush_rows_agv=… flush_rows_event=… flush_rows_dropped=… flush_events_dropped=… flush_keys_separate=… flush_pending=… flush_pending_events=… flush_ms_sum=… flush_ms_max=… save_lat_n=… save_lat_max_s=… save_lat_b=…,…
 ```
 
 - 키 순서는 위와 같다. 값이 0이어도 모든 키를 적는다.
@@ -25,14 +29,15 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
   주기 값은 읽는 쪽이 앞 줄과의 차이로 구한다. 앱을 다시 켜면 값이 0부터 다시 시작한다.
   예외: `broker_dropped`는 앱이 아니라 **브로커**가 시작한 뒤의 누적이다(2.3).
 - `lat_*` 키(#6)는 기존 키 뒤에 붙였다. 기존 키의 순서와 뜻은 그대로다.
-- `broker_*` 키(#7)는 `lat_b` 뒤, 줄 맨 끝에 붙였다. 기존 키의 순서와 뜻은 그대로다.
+- `broker_*` 키(#7)는 `lat_b` 뒤에 붙였다. 기존 키의 순서와 뜻은 그대로다.
+- `state_write_mode`, `flush_*`, `save_lat_*` 키(#29)는 `broker_dropped_inc` 뒤, 줄 맨 끝에 붙였다. 기존 키의 순서와 이름은 그대로다. 뜻이 달라지는 것은 `batch` 모드의 `ok_state` 하나다(2.4).
 
 ### 2.1 키
 
 | 키 | 뜻 |
 | --- | --- |
 | `recv_<종류>` | 받은 수. `handle`을 부르기 전에 센다 |
-| `ok_<종류>` | 반영한 수. `handle`이 `ACCEPTED`로 정상 반환한 뒤에 센다. 그때는 트랜잭션 프록시가 커밋까지 끝낸 뒤다 |
+| `ok_<종류>` | 반영한 수. `handle`이 `ACCEPTED`로 정상 반환한 뒤에 센다. 그때는 트랜잭션 프록시가 커밋까지 끝낸 뒤다. **`batch` 모드의 `ok_state`는 커밋이 아니라 메모리 반영까지다**(2.4) |
 | `dup_<종류>` | 중복으로 버린 수(`DUPLICATE`) |
 | `stale_<종류>` | 옛 값이라 반영하지 않은 수(`STALE`, 예: 옛 revision의 task) |
 | `rej_<종류>` | 검사에서 거부한 수(`REJECTED`) |
@@ -168,6 +173,55 @@ ingest_stats period_s=10 recv_state=… ok_state=… dup_state=… stale_state=�
 - 줄어서 초기화할 때, 재시작 뒤 그 값까지 생긴 버림은 증가분에 넣지 않는다.
 - 브로커 uptime(`$SYS/broker/uptime`)으로 재시작을 구분하는 방법은 나중 과제다. 지금은 구현하지 않는다.
 
+### 2.4 상태 저장 방식과 묶음 저장 (#29, 계획 PR2 D36·D37)
+
+**`state_write_mode`.** 설정 `ontrack.tracking.state-write-mode`(환경 변수 `TRACKING_STATE_WRITE_MODE`)의 값이다. `immediate`(기본) 또는 `batch`. 다른 값이면 앱이 시작하지 않는다.
+
+| 방식 | 상태 메시지(설비 status·data, 라인 status, AGV state) | `ok_state`의 뜻 | 상태 저장 실패가 세어지는 곳 |
+| --- | --- | --- | --- |
+| `immediate` | `handle`(트랜잭션) 안에서 메시지마다 저장하고 커밋한다 | 커밋까지 끝남 | `fail_state`, `fail_<종류>` |
+| `batch` | `handleState`(트랜잭션 없음)가 메모리에 반영하고 바뀜만 표시한다. 저장 스레드가 주기마다 한 번에 저장한다 | **메모리 반영까지.** DB에는 최대 1주기 뒤에 들어간다 | `flush_fail`, `flush_fail_<종류>`. `fail_state`는 늘지 않는다 |
+
+- 사건(`*_event`)은 두 방식에서 같다(`handle`, 커밋까지).
+- 검산식(3장)은 두 방식에서 그대로 맞는다.
+- 상태 지연(`lat_*`, 2.2)의 정의도 그대로다(처리 시작 시각 − `ts`). `batch`에서는 저장 SQL이 처리 안에 없으므로 "저장 SQL에서 실패해 기록되지 않는" 경우가 없다.
+
+**`immediate` 모드에서 새 키.** 모두 적는다. 값은 `state_write_mode=immediate`, `flush_*`와 `save_lat_n`은 `0`, `save_lat_max_s=-`, `save_lat_b`는 0이 31개다. 저장기가 없어서다. 이렇게 한 이유: 줄의 모양이 방식과 관계없이 같아야 읽는 쪽이 키가 있는지 따로 보지 않는다.
+
+**키.** `flush_fail_streak`, `flush_keys_separate`, `flush_pending`, `flush_pending_events`는 **지금 값**이다. 나머지는 앱 시작 뒤 누적이다(D19).
+
+| 키 | 뜻 |
+| --- | --- |
+| `flush_n` | 묶음 저장을 시도한 수 = `flush_ok` + `flush_fail`. **바뀐 것이 없어 DB를 부르지 않은 주기는 세지 않는다.** 한 행 실패로 행마다 다시 쓴 주기도 1번이다 |
+| `flush_ok` | 커밋한 수(한 행 실패로 버린 행이 있어도 커밋했으면 여기) |
+| `flush_fail` | 묶음 전체가 실패해 되돌린 수. 다음 주기에 다시 쓴다 |
+| `flush_fail_transient` `flush_fail_nontransient` `flush_fail_other` | `flush_fail`을 `IngestStats.classify`로 나눈 것(2.1의 `fail_*`와 같은 분류). **DB가 꺼졌을 때는 `other`로 온다**(아래) |
+| `flush_fail_streak` | 지금 연속으로 실패한 수. 성공하면 0 |
+| `flush_rows_equip` `flush_rows_line` `flush_rows_agv` | 커밋한 상태 행 수(표별) |
+| `flush_rows_event` | 커밋한 설비 상태 변화 이력(`equipment_event`) 행 수 |
+| `flush_rows_dropped` | 한 행 실패(길이 초과·CHECK 위반)로 버린 행 수(상태 + 이력) |
+| `flush_events_dropped` | 이력 큐 상한(`state-flush-event-queue-max`)을 넘어 버린 이력 수 |
+| `flush_keys_separate` | 지금 "따로 쓰는 키" 수(한 행 실패가 난 뒤 본 묶음에서 떼어 낸 키) |
+| `flush_pending` | 지금 저장을 기다리는 바뀜 표시 수(설비 + 라인 + AGV 키) |
+| `flush_pending_events` | 지금 저장을 기다리는 이력 수 |
+| `flush_ms_sum` `flush_ms_max` | 묶음 저장에 걸린 시간의 합·최대(ms, 꺼내기부터 커밋 또는 실패까지). 평균 = `flush_ms_sum` ÷ `flush_n` |
+| `save_lat_n` | 저장까지의 지연 표본 수 = 커밋한 상태 행 수. `save_lat_b` 합과 같다 |
+| `save_lat_max_s` | 저장까지의 지연 최대(누적, 초, ms까지). 표본이 없으면 `-` |
+| `save_lat_b` | 칸별 표본 수(누적, 쉼표). **칸 경계는 `lat_le_s`와 같다**(2.2) |
+
+- **저장까지의 지연(`save_lat`) = 커밋한 시각 − 그 키를 처음 바뀜으로 표시한 시각.** 커밋한 상태 행마다 1개다. 이력 행은 넣지 않는다.
+  - `last_received_at`으로 재지 않는다. 끊김으로 바뀐 행은 그 시각이 옛 값이라 지연이 크게 잘못 나온다.
+  - 실패 뒤 다시 쓴 행은 기다린 시간이 들어간다.
+  - 주기 백분위 키(`save_lat_p*`)는 없다. 필요하면 두 줄의 `save_lat_b` 차이로 구한다.
+- 통과 기준(p99 ≤ 1초, 최대 < 5초)은 `lat_*`로 판정한다. `save_lat_*`는 판정에 넣지 않고 따로 본다.
+- 새 키의 이름은 `rej_`·`fail_`로 시작하지 않는다. 값은 비우지 않고(없으면 `-`) 공백이 없다. `tools/loadtest/ingest_log.py`는 모르는 키를 무시한다(테스트 `test_reads_line_with_state_flush_keys_and_ignores_them`). 이 스크립트가 `flush_*`를 뽑게 하는 일은 아직 하지 않았다.
+
+**DB가 꺼졌을 때 오는 예외 (측정, 2026-12-10, `StateBatchDbDownSpringTest`, `postgres:17` 컨테이너를 끔, Hikari `connection-timeout` 500ms).**
+- 끈 직후 1번: `TransactionSystemException: JDBC rollback failed`(쓰다가 끊겨 롤백도 실패). 풀에 남은 커넥션으로 쓰기 시작한 경우다. 실행에 따라 나오지 않기도 했다. 예외 사슬은 확인하지 못했다(확인 필요).
+- 그 뒤 계속: `CannotCreateTransactionException` ← `java.sql.SQLTransientConnectionException`(SQLState `08001`) ← `PSQLException`(`08001`) ← `ConnectException` 또는 `EOFException`.
+- **둘 다 `DataAccessException`이 아니어서 `flush_fail_other`로 센다.** `flush_fail_transient`·`flush_fail_nontransient`는 늘지 않는다.
+- DB가 응답 없이 멈춘 경우(연결은 되는데 답이 없음)는 재지 않았다.
+
 ## 3. 검산식
 
 종류마다 아래가 맞아야 한다.
@@ -178,6 +232,9 @@ rej_state + rej_event = rej_MALFORMED + rej_UNKNOWN_TOPIC + rej_MISSING_FIELD + 
 fail_state + fail_event = fail_transient + fail_nontransient + fail_other
 lat_n = lat_b 의 합
 lat_neg ≤ lat_b 의 0번 칸
+flush_n = flush_ok + flush_fail
+flush_fail = flush_fail_transient + flush_fail_nontransient + flush_fail_other
+save_lat_n = save_lat_b 의 합
 ```
 
 - **처리 중인 메시지가 없을 때만 정확히 맞는다.**
@@ -186,6 +243,8 @@ lat_neg ≤ lat_b 의 0번 칸
 - 칸마다 따로 읽으므로 한 줄이 한 순간의 값이 아니다(잠금 없음).
 - `lat_n = lat_b 합`은 실행 중에도 항상 맞는다(한 줄의 `lat_n`을 그 줄의 `lat_b`에서 더해 만든다). `lat_neg ≤ 0번 칸`도 항상 맞는다(기록은 칸 → 음수 순서, 읽기는 음수 → 칸 순서).
 - `lat_n`과 `ok_state`는 같지 않다(2.2).
+- `flush_*` 식은 저장이 돌고 있지 않을 때만 정확히 맞는다(칸마다 따로 읽는다). `save_lat_n = save_lat_b 합`은 항상 맞는다.
+- `save_lat_n`은 `flush_rows_equip + flush_rows_line + flush_rows_agv`와 같아야 한다. 저장이 도는 중에 읽으면 한 묶음만큼 어긋날 수 있다.
 
 ## 4. 로그 식별자 `msg_key`
 
@@ -201,7 +260,7 @@ lat_neg ≤ lat_b 의 0번 칸
 
 - **기준정보가 비었을 때**(미등록 상태) 모르는 ID 거부는 메시지마다 WARN을 남기지 않는다. 요약만 남긴다(`UnregisteredRejectLog`, 기존 동작). 그래서 이때는 `msg_key`가 로그에 나오지 않는다. 개수는 `rej_UNKNOWN_ID`와 `rej_<종류>`에 들어간다.
 - **실패 분류는 맨 바깥 예외만 본다.** 다른 예외 안에 감싸인 DB 예외(cause로 들어 있는 `DataAccessException`)는 `fail_other`로 센다.
-- `ok`는 커밋까지 성공했다는 뜻이다. 브로커 응답(PUBACK)을 보냈는지는 세지 않는다. 지금은 `messageArrived`가 반환되면 Paho가 응답한다.
+- `ok`는 커밋까지 성공했다는 뜻이다(`batch` 모드의 `ok_state`는 메모리 반영까지, 2.4). 브로커 응답(PUBACK)을 보냈는지는 세지 않는다. 지금은 `messageArrived`가 반환되면 Paho가 응답한다.
 - `fail`이어도 메모리와 화면 알림은 이미 바뀌었을 수 있다. 중복 기억에도 이미 들어가 있다. 이것은 기존 동작이고(계획 1.4), 이 로그는 그것을 보이게만 한다.
 - 메시지마다 하는 일은 `LongAdder` 증가 2번과 토픽 `endsWith` 최대 3번이다. 비용은 "작다"로 추정만 했다(가정). 눈금 맞추기 측정에서 확인한다.
 - 상태 지연(#6)은 반영된 상태 메시지마다 `instanceof` 최대 3번, 경계 30개 이진 탐색, `LongAdder` 증가 1~2번, `LongAccumulator` 1번을 더한다. 비용은 위와 같이 추정만 했다(가정).

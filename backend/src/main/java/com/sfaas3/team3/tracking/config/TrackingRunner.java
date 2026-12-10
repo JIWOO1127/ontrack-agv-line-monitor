@@ -4,6 +4,8 @@ import com.sfaas3.team3.tracking.mqtt.MessageSubscriber;
 import com.sfaas3.team3.tracking.service.HandleResult;
 import com.sfaas3.team3.tracking.service.IngestStats;
 import com.sfaas3.team3.tracking.service.ResyncRequestService;
+import com.sfaas3.team3.tracking.service.StateFlusher;
+import com.sfaas3.team3.tracking.service.StateWriteMode;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Duration;
 import java.util.List;
@@ -19,6 +21,14 @@ import org.springframework.context.SmartLifecycle;
 /**
  * M8을 켜고 끈다. 앱이 뜨면: ① DB로 복구 → ② 구독 시작 → ③ 1초마다 통신 끊김 판정.
  * 복구를 구독보다 먼저 해야, 지속 세션으로 다시 온 메시지를 복구한 중복 기억으로 걸러 낼 수 있다 (decision D-043).
+ *
+ * <p>상태 저장 방식(#29, 계획 #1 PR2 2-d). 저장기(StateFlusher)를 받으면 batch 모드다.
+ * <ul>
+ *   <li>입구(D33): 상태 토픽 → handleState, 사건 토픽 → handle, 1초 판정 → markCommLost.</li>
+ *   <li>시작: 복구 → 저장 스레드 → 끊김 판정 → 구독.</li>
+ *   <li>종료(D38): 구독 닫기 → 판정 멈춤 → 저장 스레드 멈춤 → 마지막 저장 1번 → 요약 줄 1번 → 요약 타이머 멈춤.</li>
+ * </ul>
+ * 저장기가 없으면 immediate 모드이고 지금까지와 같다(모든 토픽 handle, 판정 checkCommLost, 종료 순서 그대로).
  *
  * <p>T3-73 재동기화: 구독이 <b>끝났다는 알림을 받은 뒤</b> FMS 에 resync-request 를 보낸다. 끊겼다가 다시 붙어 구독이 끝날 때도
  * 다시 보낸다. 구독 전에 보내면 FMS 가 다시 보낸 메시지가 아직 구독하지 않은 세션으로 가서 버려진다(11/20 측정).
@@ -49,6 +59,9 @@ public class TrackingRunner implements SmartLifecycle {
             "ontrack/v1/line/+/status",
             "uagv/v2/ontrack/+/state");
 
+    /** 종료 때 판정·저장 스레드가 끝나기를 기다리는 최대 시간(가정: 묶음 저장 한 번은 이보다 짧다. 재측정 1의 flush_ms_max 로 확인) */
+    private static final Duration STOP_WAIT = Duration.ofSeconds(10);
+
     private final TrackingService service;
     private final MessageSubscriber subscriber;
     private final ResyncRequestService resync; // T3-73. null 이면 보내지 않는다
@@ -62,6 +75,11 @@ public class TrackingRunner implements SmartLifecycle {
      * handle 이 잠금을 오래 잡으면 요약도 밀린다(계획 #1 PR4 공통 원칙). 주기가 0 이면 만들지 않는다
      */
     private ScheduledExecutorService statsTimer;
+    /** batch 모드의 묶음 저장기. null 이면 immediate 모드 (#29) */
+    private final StateFlusher flusher;
+    private final Duration flushInterval;
+    /** 묶음 저장 전용 스레드. DB 가 느려도 판정·요약이 밀리지 않게 따로 둔다. batch 에서만 만든다 */
+    private ScheduledExecutorService flushTimer;
     private volatile boolean running;
     /** 다음 구독 완료 때 보낼 요청(since 를 미리 정해 둔 것). 켜질 때·연결이 끊긴 때 만든다 */
     private volatile ResyncRequestService.Request nextResync;
@@ -90,6 +108,27 @@ public class TrackingRunner implements SmartLifecycle {
     public TrackingRunner(TrackingService service, MessageSubscriber subscriber, ResyncRequestService resync,
                           Duration resyncRetryEvery, int resyncMaxAttempts,
                           IngestStats stats, Duration statsLogInterval) {
+        this(service, subscriber, resync, resyncRetryEvery, resyncMaxAttempts, stats, statsLogInterval, null,
+                Duration.ZERO); // 저장기 없음 = immediate
+    }
+
+    /**
+     * @param flusher       batch 모드의 묶음 저장기. null 이면 immediate. 서비스의 저장 방식과 맞아야 한다
+     * @param flushInterval 묶음 저장 주기(앞 저장이 끝난 뒤부터 센다). batch 면 0보다 커야 한다. immediate 면 쓰지 않는다
+     */
+    public TrackingRunner(TrackingService service, MessageSubscriber subscriber, ResyncRequestService resync,
+                          Duration resyncRetryEvery, int resyncMaxAttempts,
+                          IngestStats stats, Duration statsLogInterval,
+                          StateFlusher flusher, Duration flushInterval) {
+        boolean batch = service.stateWriteMode() == StateWriteMode.BATCH;
+        if (batch != (flusher != null)) { // batch 인데 저장기가 없으면 바뀜 표시가 영영 DB 로 가지 않는다
+            throw new IllegalArgumentException("ontrack.tracking.state-write-mode 와 저장기가 맞지 않는다: 서비스="
+                    + service.stateWriteMode() + " 저장기=" + (flusher != null ? "있음" : "없음"));
+        }
+        if (batch && (flushInterval.isZero() || flushInterval.isNegative())) {
+            throw new IllegalArgumentException(
+                    "ontrack.tracking.state-flush-interval 은 0보다 커야 한다: " + flushInterval);
+        }
         if (statsLogInterval.isNegative()) { // 설정 실수를 켜질 때 바로 알린다(빈 생성 실패 → 앱 시작 실패)
             throw new IllegalArgumentException(
                     "ontrack.tracking.stats-log-interval 은 0 이상이어야 한다: " + statsLogInterval);
@@ -101,6 +140,8 @@ public class TrackingRunner implements SmartLifecycle {
         this.resyncMaxAttempts = resyncMaxAttempts;
         this.stats = stats;
         this.statsLogInterval = statsLogInterval;
+        this.flusher = flusher;
+        this.flushInterval = flushInterval;
     }
 
     @Override
@@ -108,6 +149,13 @@ public class TrackingRunner implements SmartLifecycle {
         service.restore();
         if (resync != null) {
             nextResync = prepareResync(); // since = 복구한 DB 의 마지막 ts. 구독 뒤 실시간 메시지가 저장되기 전에 정한다
+        }
+        if (flusher != null) { // batch: 저장 스레드를 판정·구독보다 먼저 켠다(복구 → 저장기 → 판정 → 구독)
+            flushTimer = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "tracking-state-flush"));
+            long delayMs = flushInterval.toMillis();
+            // 고정 지연: 앞 저장이 끝난 뒤부터 센다. 저장이 주기보다 길어도 겹쳐 쌓이지 않는다(D2)
+            flushTimer.scheduleWithFixedDelay(flusher::flushScheduled, delayMs, delayMs, TimeUnit.MILLISECONDS);
+            log.info("상태 저장 방식 state_write_mode=batch state_flush_interval_ms={}", delayMs);
         }
         // 타이머를 구독보다 먼저 만든다: 구독이 곧바로 끝나는 구현은 subscribe 안에서 subscribed() 를 부른다
         commLostTimer = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "tracking-comm-lost"));
@@ -217,7 +265,9 @@ public class TrackingRunner implements SmartLifecycle {
         IngestStats.Kind kind = IngestStats.kindOf(topic);
         stats.received(kind);
         try {
-            HandleResult result = service.handle(topic, payload); // 프록시가 커밋까지 끝내고 돌아온다
+            HandleResult result = flusher != null && kind == IngestStats.Kind.STATE
+                    ? service.handleState(topic, payload) // batch 의 상태: 트랜잭션 없이 메모리 반영 + 바뀜 표시(D33)
+                    : service.handle(topic, payload);     // 프록시가 커밋까지 끝내고 돌아온다
             stats.handled(kind, result);
         } catch (RuntimeException e) {
             stats.failed(kind, e);
@@ -243,7 +293,11 @@ public class TrackingRunner implements SmartLifecycle {
     /** 1초마다: 통신 끊김 판정, 끝난 task 정리 (T3-26) */
     private void checkCommLost() {
         try {
-            service.checkCommLost();
+            if (flusher != null) {
+                service.markCommLost();  // batch: 트랜잭션 없이 메모리 + 바뀜 표시(D33). 저장은 저장 스레드가 한다
+            } else {
+                service.checkCommLost();
+            }
             service.evictFinishedTasks();
         } catch (RuntimeException e) { // 예외가 나가면 scheduleAtFixedRate가 다음 판정을 멈춘다
             log.error("통신 끊김 판정 실패", e);
@@ -253,6 +307,10 @@ public class TrackingRunner implements SmartLifecycle {
     @Override
     public void stop() {
         running = false;
+        if (flusher != null) {
+            stopBatch();
+            return;
+        }
         if (commLostTimer != null) {
             commLostTimer.shutdownNow();
         }
@@ -260,6 +318,46 @@ public class TrackingRunner implements SmartLifecycle {
             statsTimer.shutdownNow();
         }
         subscriber.close();
+    }
+
+    /**
+     * batch 모드의 종료 순서(D38). 새 값이 들어오는 길을 먼저 막고(구독, 판정) 그 뒤에 마지막으로 저장한다.
+     * Spring 은 이 메서드가 끝난 뒤에 DataSource 를 닫는다(StateBatchShutdownSpringTest 로 확인).
+     *
+     * <p>한계: Paho 의 닫기는 마지막으로 꺼낸 메시지의 콜백이 끝나기를 기다리지 않는다(PahoCloseMosquittoTest 로 확인).
+     * 그 콜백이 이미 handleState 안이면 ④의 꺼내기가 같은 잠금을 기다리므로 저장된다. 아직 들어가기 전이면 ④ 뒤에 반영되어
+     * 그 상태 메시지 1건은 저장되지 않는다(최대 1건. 상태는 다시 켠 뒤 1초 안에 다시 온다). 고칠지는 이슈 #30.
+     */
+    private void stopBatch() {
+        subscriber.close();                       // ① 새 메시지를 받지 않는다
+        stopAndWait(commLostTimer, "끊김 판정");   // ② 판정이 새 바뀜 표시를 만들지 않게, 돌던 판정이 끝날 때까지 기다린다
+        stopAndWait(flushTimer, "상태 묶음 저장"); // ③ 돌던 주기 저장이 끝날 때까지 기다린다
+        try {
+            flusher.flushFinal();                 // ④ 남은 바뀜을 한 번 저장(동기). 실패하면 저장기가 남은 수를 ERROR 로 남긴다
+        } catch (RuntimeException e) {
+            log.error("종료 저장 중 예상하지 못한 오류", e);
+        }
+        if (statsTimer != null) {
+            logStats();                           // ⑤ 마지막 저장까지 든 요약 줄 1번(요약 로그를 켰을 때만)
+            statsTimer.shutdownNow();             // ⑥
+        }
+    }
+
+    /** 새 실행은 막고(shutdown: 돌고 있는 작업은 인터럽트하지 않는다) 끝날 때까지 기다린다. 너무 길면 경고하고 넘어간다 */
+    private static void stopAndWait(ScheduledExecutorService timer, String name) {
+        if (timer == null) {
+            return;
+        }
+        timer.shutdown();
+        try {
+            if (!timer.awaitTermination(STOP_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+                log.warn("{} 스레드가 {}초 안에 끝나지 않았다. 기다리지 않고 종료를 계속한다", name, STOP_WAIT.toSeconds());
+                timer.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            timer.shutdownNow();
+        }
     }
 
     @Override

@@ -299,6 +299,11 @@ public class TrackingService {
         return stateChanges.pendingEvents();
     }
 
+    /** 이 서비스가 상태를 쓰는 방식. Runner 가 입구(handle / handleState)를 고를 때 본다 (D33) */
+    public StateWriteMode stateWriteMode() {
+        return stateWriteMode;
+    }
+
     private void requireBatch(String entry) {
         if (stateWriteMode != StateWriteMode.BATCH) {
             throw new IllegalStateException(entry + " 는 batch 모드에서만 부른다. 지금 모드: " + stateWriteMode);

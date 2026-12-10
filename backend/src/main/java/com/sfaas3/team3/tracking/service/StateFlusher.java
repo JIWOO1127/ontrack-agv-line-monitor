@@ -45,7 +45,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>트랜잭션은 @Transactional 대신 TransactionTemplate 으로 건다(D34, AGENTS §5 의 예외). "묶음 시도 → 실패하면 행별 다시"를
  * 한 클래스 안에서 하는데, 같은 클래스 안 호출은 @Transactional 프록시를 거치지 않기 때문이다.
  *
- * <p>Runner·설정 연결(주기 1초, 종료 순서)은 2-d. 지금은 테스트만 부른다.
+ * <p>batch 모드일 때만 TrackingConfig 가 만들고, TrackingRunner 가 주기마다(flushScheduled)·종료 때(flushFinal) 부른다(2-d).
  */
 public class StateFlusher {
 
