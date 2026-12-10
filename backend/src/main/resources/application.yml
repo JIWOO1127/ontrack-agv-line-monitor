@@ -39,6 +39,17 @@ ontrack:
     # 처리 결과 요약 로그(ingest_stats) 주기(#5). 0이면 끈다. 음수면 시작하지 않는다.
     # 형식: docs/measure/ingest-stats-log.md
     stats-log-interval: ${TRACKING_STATS_LOG_INTERVAL:10s}
+    # 상태 표(equipment_state, line_state, agv_state, equipment_event)를 쓰는 방식 (#29, 계획 #1 PR2 D36).
+    # immediate: 메시지마다 바로 저장(기본). batch: 메모리에 반영하고 바뀐 것만 주기마다 한 번에 저장.
+    # 다른 값이면 시작하지 않는다. 실행 중에는 바꾸지 않는다
+    state-write-mode: ${TRACKING_STATE_WRITE_MODE:immediate}
+    # 아래 3개는 batch 에서만 쓴다.
+    # 묶음 저장 주기(앞 저장이 끝난 뒤부터 센다). 0 이하면 시작하지 않는다
+    state-flush-interval: ${TRACKING_STATE_FLUSH_INTERVAL:1s}
+    # 저장을 기다리는 설비 상태 변화 이력의 상한(행). 넘으면 오래된 것부터 버린다. 1 미만이면 시작하지 않는다
+    state-flush-event-queue-max: ${TRACKING_STATE_FLUSH_EVENT_QUEUE_MAX:10000}
+    # 저장 실패 WARN·한 행 실패 ERROR 를 연속 몇 번마다 1줄 남길지(첫 번째는 항상). 1 미만이면 시작하지 않는다
+    state-flush-warn-every: ${TRACKING_STATE_FLUSH_WARN_EVERY:30}
     # 브로커가 버린 메시지 수($SYS) 감시(#7). 처리용과 다른 연결·client id 로 붙는다(url 은 ontrack.mqtt.url).
     # false 면 붙지 않고 요약 줄은 broker_dropped=-. 형식·한계: docs/measure/ingest-stats-log.md 2.3
     broker-watch:

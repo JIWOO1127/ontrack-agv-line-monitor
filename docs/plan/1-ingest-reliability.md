@@ -486,8 +486,10 @@ PC에서 미리 할 일 (측정 전)
 | 2-a | 상태 표 4개를 `batchUpdate`로 쓰는 저장소 메서드 + 이 계획 갱신 | #19 | #21 | 머지됨 (2026-12-09) |
 | 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | #22 | #23 | 머지됨 (2026-12-09) |
 | 2-c-1 | 주기 묶음 저장기, 묶음 전체 실패 처리, WARN·INFO, 통계, 종료 저장 | #24 | #26 | 머지됨 (2026-12-10) |
-| 2-c-2 | 한 행 실패 savepoint, 따로 쓰는 키, 안전장치(일시 오류가 아닌 실패 연속 N번) | #25 | - | 리뷰 전 (브랜치 `feat/25-state-flusher-rows`) |
-| 2-d | 저장 방식 설정, 시작·종료 순서, 요약 로그 키, 문서·ADR | - | - | 대기 |
+| 2-c-2 A | 한 행 실패 savepoint, 따로 쓰는 키(떼어 내기·돌려보내기), ERROR 간격 | #25 | #28 | 머지됨 (2026-12-10) |
+| 2-c-2 B | 안전장치(일시·연결 오류가 아닌 실패 연속 N번이면 행마다 가려내기) | #27 | - | 예정. `main`에 없다. 로컬 브랜치 `feat/27-state-flusher-isolate`(push 안 함). 2-d에서 확인한 실제 예외로 판정 목록을 고친 뒤 올린다 |
+| 2-d | 저장 방식 설정, 시작·종료 순서, 요약 로그 키, 형식 문서 | #29 | - | 리뷰 전 (브랜치 `feat/29-state-write-mode`) |
+| 문서 | ADR-0024(부록 A) | - | - | 재측정 1 뒤 문서 PR로(2-d에서 뗌) |
 
 **바뀌는 길 (`batch` 모드).** `immediate` 모드(기본값, D36)는 지금과 같다.
 ```
@@ -539,7 +541,7 @@ PC에서 미리 할 일 (측정 전)
 
 **트랜잭션 경계 (D33).** 상태 메시지는 트랜잭션이 없는 새 입구 `handleState`, 끊김 판정은 `markCommLost`로 간다. Runner가 모드를 보고 고른다. 사건 입구 `handle`(`@Transactional`)과 `checkCommLost`(`@Transactional`)는 바꾸지 않는다(`immediate` 모드는 이 둘을 그대로 쓴다).
 - 2-b에서 한 것(사용자 승인): `handle`의 동작은 그대로다(`@Transactional`, `synchronized`, 처리 순서 같음). 본문만 private `process()`로 옮겨 `handleState`와 같이 쓴다. 트랜잭션은 부른 입구가 정한다(`handle`만 `@Transactional`). `checkCommLost`는 한 줄도 바꾸지 않았다. 같은 메시지를 두 입구에 넣으면 요약 값(recv·ok·dup·rej, 거부 이유, 지연)이 같다(테스트로 고정).
-- 이유: `@Transactional`은 메서드를 시작할 때 커넥션을 잡는다(가정, 2-d에서 테스트로 확인. 2-b는 batch 입구가 저장소를 부르지 않는 것까지만 확인했다). SQL만 빼고 트랜잭션을 두면 상태 메시지마다 커넥션을 빌리고, DB가 멈추면 상태 처리가 시작부터 실패한다.
+- 이유: `@Transactional`은 메서드를 시작할 때 커넥션을 잡는다(2-d에서 확인: 풀이 DB가 꺼진 것을 안 뒤에는 본문 전에 실패한다. 2-b는 batch 입구가 저장소를 부르지 않는 것까지만 확인했다). SQL만 빼고 트랜잭션을 두면 상태 메시지마다 커넥션을 빌리고, DB가 멈추면 상태 처리가 시작부터 실패한다.
 
 **묶음 저장 트랜잭션 (D34).** `StateFlusher`는 `TransactionTemplate`(프로그램 방식)을 쓴다. 한 행 다시 쓰기는 savepoint(`PROPAGATION_NESTED`)다.
 - AGENTS §5 "@Transactional은 Service에"의 예외다. 이유: "묶음 시도 → 실패하면 행별 다시"를 한 클래스 안에서 해야 하는데, 같은 클래스 안 호출은 `@Transactional` 프록시를 거치지 않는다(self-invocation).
@@ -561,7 +563,7 @@ PC에서 미리 할 일 (측정 전)
   - 본 묶음 뒤, **같은 트랜잭션 안에서** 따로 쓰는 키만 키마다 savepoint로 쓴다(2-c-2에서 바꿈, 처음 판은 "본 묶음 커밋 뒤 별도 트랜잭션"). 이번 주기에 그 키의 행이 모두 성공하면 목록에서 빼서 다음 주기부터 본 묶음으로 돌린다. 실패한 행은 버리고 `flush_rows_dropped` +1. 큐에 되돌리지 않는다: 값은 메모리에 있고, 그 키가 다시 바뀜으로 표시되면(정상 장비는 1초마다, 가정) 다시 쓴다.
   - 이력 행이 실패하면(같은 이력은 다시 써도 또 실패) 그 행은 버리고 `flush_rows_dropped` +1. 그 설비는 따로 쓰는 키가 되어 다음부터 이력도 본 묶음 밖에서 쓴다.
   - 주기당 커밋은 1번(본 묶음과 따로 쓰는 키가 같은 커밋).
-  - 안전장치(2-c-2, 사용자 지시): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 3번(가정)이면 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 아래 "2-c-2 결과".
+  - 안전장치(**예정, 2-c-2 B #27. `main`에 없다**, 사용자 지시): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 3번(가정)이면 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 그때까지는 `DataIntegrityViolationException`이 아닌 이유로 한 행이 계속 실패하면 묶음 전체가 계속 실패할 수 있다. 아래 "2-c-2 B".
 - 분류가 실제로 이렇게 오는지: 2-a에서 확인(아래 2-a 결과).
 
 **정상 종료 (D38).** `TrackingRunner.stop()` 순서.
@@ -572,7 +574,7 @@ PC에서 미리 할 일 (측정 전)
 5. 요약 줄을 마지막으로 1번 남긴다.
 6. 요약 타이머를 멈춘다. 그 뒤 Spring이 DataSource를 닫는다(연결 닫기).
 - 마지막 저장이 실패하면 ERROR에 남은 행 수를 남기고 끝낸다.
-- 확인 필요(2-d 테스트): Spring이 `SmartLifecycle.stop`을 DataSource를 닫기 전에 부르는지. Paho `disconnect`가 처리 중인 콜백을 기다리는지.
+- 확인함(2-d 결과): Spring은 `SmartLifecycle.stop`을 DataSource를 닫기 전에 부른다. Paho `disconnect`는 마지막으로 꺼낸 메시지의 콜백이 끝나기를 기다리지 않는다. 그래서 1번 뒤에도 메시지 1건이 처리 중일 수 있고, 4번의 "처리 중이던 `handleState`가 끝난 뒤에 꺼낸다"는 그 콜백이 이미 잠금 안에 있을 때만 맞다.
 
 **죽었을 때(kill, 전원)와 재시작 복구.** 마지막 성공 저장 뒤 바뀐 값이 DB에 없다. 평소 최대 1주기, DB 장애 중이면 장애가 시작된 때부터.
 
@@ -606,7 +608,7 @@ flush_rows_dropped= flush_events_dropped= flush_keys_separate= flush_pending= fl
 flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 ```
 - `flush_fail_streak`, `flush_keys_separate`, `flush_pending`, `flush_pending_events`는 지금 값(누적 아님). 나머지는 누적(D19). `immediate` 모드에서는 `flush_*`·`save_lat_*`가 0(`save_lat_max_s=-`).
-- `flush_n`은 **DB를 부른 flush만** 센다(= `flush_ok` + `flush_fail`). 바뀐 것이 없어 DB를 부르지 않은 flush는 세지 않는다. 그래서 `flush_n`이 주기 수보다 적으면 그 사이 바뀐 것이 없던 주기가 있었다는 뜻이다. 한 행 실패로 행마다 다시 쓰거나 안전장치로 가려낸 주기도 1번으로 센다(2-c-2).
+- `flush_n`은 **DB를 부른 flush만** 센다(= `flush_ok` + `flush_fail`). 바뀐 것이 없어 DB를 부르지 않은 flush는 세지 않는다. 그래서 `flush_n`이 주기 수보다 적으면 그 사이 바뀐 것이 없던 주기가 있었다는 뜻이다. 한 행 실패로 행마다 다시 쓴 주기도 1번으로 센다(2-c-2 A). 안전장치(#27, 예정)가 들어가면 가려낸 주기도 1번으로 센다.
 - `save_lat`(저장까지의 지연) = 커밋한 시각 − **처음 바뀜 표시 시각**, 커밋한 상태 행마다. 칸 경계는 D24와 같다. `last_received_at`으로 재지 않는 이유: 끊김으로 바뀐 행은 그 시각이 옛 값이라 지연이 크게 잘못 나온다. 실패 뒤 다시 쓴 행은 기다린 시간이 들어간다.
 - **`batch` 모드에서 `ok_state`의 뜻이 "커밋까지"에서 "메모리 반영까지"로 바뀐다**(사용자 승인). 키 이름은 그대로이고, `state_write_mode`로 어느 뜻인지 줄에 보인다. `fail_state`는 저장 실패를 세지 않는다(저장 실패는 `flush_fail`). 검산식은 그대로 맞는다.
 - `ingest_log.py`가 깨지지 않는지(코드): 모르는 키는 무시하고 `REQUIRED`와 `rej_[A-Z]…`만 센다(`tools/loadtest/ingest_log.py:84-89`). 그래서 새 키 이름은 `rej_`·`fail_`로 시작하지 않고, 값은 비우지 않으며(없으면 `-`) 공백을 넣지 않는다. 2-d에서 새 키가 든 줄을 읽는 테스트를 `test_ingest_log.py`에 더한다.
@@ -630,7 +632,8 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 | `config/TrackingRunner` | 변경 | 모드에 따라 입구 선택, 시작(복구 → flusher → 판정 → 구독)·종료 순서 | 2-d |
 | `config/TrackingConfig`, `application.yml` | 변경 | 설정 4개, 빈 연결 | 2-d |
 | `service/IngestStats` | 변경 | 줄 끝에 새 키 | 2-d |
-| `docs/measure/ingest-stats-log.md`, `docs/adr/0024-state-batch-save.md`, `tools/loadtest/test_ingest_log.py` | 문서·테스트 | 형식, ADR(부록 A), 새 키 파싱 테스트 | 2-d |
+| `docs/measure/ingest-stats-log.md`, `tools/loadtest/test_ingest_log.py` | 문서·테스트 | 형식, 새 키 파싱 테스트 | 2-d |
+| `docs/adr/0024-state-batch-save.md` | 문서 | ADR(부록 A) | 재측정 1 뒤 문서 PR |
 
 **스키마 변경.** 필요 없다. 기존 표와 UNIQUE를 그대로 쓴다. 이력 표는 `UNIQUE(equip_id, at, to_state)` + `DO NOTHING`이라 같은 행을 다시 보내도 결과가 같다(코드 `JdbcTrackingRepository.java:138-144`).
 
@@ -643,7 +646,7 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 | 2-c | `StateFlusherTest`(가짜 저장소): 정상 1커밋, 바뀐 것 없으면 DB를 부르지 않음, 일시 실패 → 다음 주기에 같은(또는 더 새) 값, WARN 첫 번째·30번마다, 이력 큐 상한과 이력을 버릴 때의 WARN(저장기와 같은 간격, `eventsDropped` 증가를 보고 남김, 2-b에서 미룸). **한 키가 10주기 연속 실패해도 나머지 행은 매 주기 한 번의 묶음으로 저장된다**(본 묶음 호출 수 = 주기 수, 본 묶음에 그 키 없음). 따로 쓰는 키가 성공하면 다음 주기 본 묶음으로 돌아감. `StateFlusherPostgresTest`: 3행 중 1행 길이 초과 → 2행 저장 + 1행 실패 카운트(savepoint, NESTED 동작 확인) | 테스트 통과. 아직 Runner에 연결하지 않음 |
 | 2-d | `TrackingRunnerStateFlushTest`: `batch`에서 메시지 → `stop()` → DB에 마지막 값, 구독 닫기가 마지막 저장보다 먼저, `immediate`에서 기존 순서 그대로, 설정 값이 틀리면 시작 실패. **DB가 멈춰도 `batch` 모드의 상태 처리와 끊김 판정은 계속된다**(Spring 컨텍스트, 커넥션을 빌리지 않음, D33 가정 확인, 2-b에서 미룸). 요약 줄 키 순서. `test_ingest_log.py` 새 키 | 전체 테스트 통과. ×1 실제 앱 `batch` 모드에서 `flush_n`이 주기마다 약 +1, sampler로 상태 표가 1주기 안에 갱신됨. 문서·ADR 포함 |
 
-2-c·2-d가 리뷰 15분을 넘으면 2-d에서 문서를 떼어 PR 5개로 한다.
+2-c·2-d가 리뷰 15분을 넘으면 2-d에서 문서를 떼어 PR 5개로 한다. → 2-c는 셋(2-c-1, 2-c-2 A, 2-c-2 B)으로 나눴고, 2-d에서는 ADR을 떼어 재측정 1 뒤 문서 PR로 보낸다(형식 문서 `ingest-stats-log.md`는 2-d에 넣었다).
 
 **테스트 목록 (모든 조각 합).**
 - 정상: 상태 3종 → 아직 DB 없음 → flush 1번 → 커밋 1번에 3행.
@@ -657,8 +660,9 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 **확인 필요.**
 - 배치 실패가 `DataIntegrityViolationException`으로 오는지, SQLState를 꺼낼 수 있는지 → 2-a 결과.
 - Boot 트랜잭션 관리자에서 NESTED(savepoint)가 되는지 → 2-c.
-- `@Transactional`이 시작할 때 커넥션을 잡는다는 전제 → 2-d(2-b에서 미룸, 사용자 결정). "DB가 멈춰도 batch 모드의 상태 처리와 끊김 판정은 계속된다" 테스트로 확인한다.
-- `SmartLifecycle.stop`이 DataSource 닫기 전인지, Paho `disconnect`가 처리 중 콜백을 기다리는지 → 2-d.
+- `@Transactional`이 시작할 때 커넥션을 잡는다는 전제 → 2-d 결과: 그렇다(풀이 DB가 꺼진 것을 안 뒤). "DB를 꺼도 batch 모드의 상태 처리와 끊김 판정은 계속된다"도 확인했다.
+- `SmartLifecycle.stop`이 DataSource 닫기 전인지 → 2-d 결과: 그렇다. Paho `disconnect`가 처리 중 콜백을 기다리는지 → 2-d 결과: **끝까지 기다리지 않는다**(종료 때 상태 메시지 최대 1건이 저장되지 않을 수 있다).
+- 일시·연결 오류 때 실제로 어떤 예외가 오는지(#27의 전제) → 2-d 결과: DB를 끄면 `CannotCreateTransactionException`(SQLState `08001`), 끈 직후 1번은 `TransactionSystemException`(롤백 실패). 응답 없이 멈춘 경우와 `TransactionSystemException`의 사슬은 아직 확인 필요.
 - ×20에서 batch 한 번이 얼마나 걸리는지 → 재측정 1.
 
 **2-a 결과 (#19, 2026-12-09).**
@@ -689,30 +693,64 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 - 테스트: `StateFlusherTest` 10개(가짜 저장소·가짜 트랜잭션 관리자). 정상 1커밋, 바뀐 것 없으면 DB를 부르지 않음, 일시 실패 뒤 새 값만 + 기다린 시간이 `save_lat`에, WARN 1·31번째와 회복 INFO, 실패 중 이력 순서, `flush` 동시 호출, 저장 중 들어온 새 값(서비스를 막지 않음), 이력 버림 WARN, 종료 저장 성공·실패.
 - 일부러 틀리게 바꿔 본 검증: 되돌리기를 빼면 5개 실패, `synchronized`를 빼면 동시 호출 테스트 실패, WARN을 매번 남기면 2개 실패. 되돌린 뒤 통과.
 - 확인 필요 2(NESTED)는 나누기 전 작업에서 Postgres 테스트로 "동작함"을 확인했다(`JdbcTransactionManager` + `postgres:17`). 그 테스트는 2-c-2에 들어간다.
-- 2-c-2로 넘긴 것(사용자 승인 12-09): 따로 쓰는 키는 같은 트랜잭션의 savepoint로 쓴다(주기당 커밋 1번, 처음 판의 "별도 트랜잭션" 대체). 이력 행이 실패하면 버리고 그 설비를 따로 쓰는 키로. 실패한 상태 행은 큐에 되돌리지 않고 다음 표시 때 다시 쓴다. 한 행 실패 ERROR와 이력 버림은 처음 1번 + 30번마다 + 돌아가면 다시 셈. 일시 오류가 아닌 실패 연속 3번(가정, 설정)이면 행별로 가려내는 안전장치. `flush_n` 정의와 재시작 때 이력이 한 번 더 기록될 수 있는 한계를 문서에 적는 것.
+- 2-c-2로 넘긴 것(사용자 승인 12-09): 따로 쓰는 키는 같은 트랜잭션의 savepoint로 쓴다(주기당 커밋 1번, 처음 판의 "별도 트랜잭션" 대체). 이력 행이 실패하면 버리고 그 설비를 따로 쓰는 키로. 실패한 상태 행은 큐에 되돌리지 않고 다음 표시 때 다시 쓴다. 한 행 실패 ERROR와 이력 버림은 처음 1번 + 30번마다 + 돌아가면 다시 셈. `flush_n` 정의와 재시작 때 이력이 한 번 더 기록될 수 있는 한계를 문서에 적는 것. 여기까지가 2-c-2 A(#25)다. 일시 오류가 아닌 실패 연속 3번(가정, 설정)이면 행별로 가려내는 안전장치는 2-c-2 B(#27, 예정)로 넘겼다.
 
-**2-c-2 결과 (#25, 2026-12-10).**
-- `StateFlusher`에 더한 것: 한 행 실패 처리, 따로 쓰는 키, 안전장치, ERROR 간격. `StateFlushStats`에 `rowsDropped`(`flush_rows_dropped`), `keysSeparate`(`flush_keys_separate`). 2-c-1과 같이 새 코드를 부르는 곳은 테스트뿐이다.
+**2-c-2를 A/B로 나눈 이유 (2026-12-10 사용자 결정).** 안전장치의 임계값 3과 일시·연결 오류 판정 목록이 측정이 아니라 가정이다. 그래서 2-d의 "DB가 멈춰도" 테스트에서 실제 예외를 확인한 뒤 넣기로 했다. 나누기 전 전체 patch와 변이 스크립트는 `C:\study\ontrack-evidence\2026-12-10-state-flusher\`(`2c2-full.patch`, `mutate2.py`), 로컬 브랜치 `wip/25-state-flusher-rows-full`에 있다.
+
+**2-c-2 A 결과 (#25, PR #28, 2026-12-10 머지).**
+- `StateFlusher`에 더한 것: 한 행 실패 처리, 따로 쓰는 키, ERROR 간격. `StateFlushStats`에 `rowsDropped`(`flush_rows_dropped`), `keysSeparate`(`flush_keys_separate`). 2-c-1과 같이 새 코드를 부르는 곳은 테스트뿐이었다(연결은 2-d).
 - 한 행 실패(`DataIntegrityViolationException`): 본 묶음이 이것으로 실패하면(이미 롤백됨) 같은 주기 안에서 한 트랜잭션으로 행마다 savepoint(`PROPAGATION_NESTED`)를 걸어 다시 쓴다. 실패한 행만 버리고 나머지는 커밋한다. 다시 쓸 때는 이미 떼어 낸 키의 행도 함께 쓴다(빠뜨리면 그 행을 잃는다. 일부러 빼 본 검증 M9로 찾음).
+- **행 실패로 보는 범위는 `DataIntegrityViolationException`뿐이다.** 그 밖의 예외는 묶음 전체 실패로 처리해 되돌린다. 그래서 제약 위반이 아닌 이유로 한 행이 계속 실패하면 묶음 전체가 계속 실패할 수 있다(B가 들어가기 전까지).
 - 따로 쓰는 키(사용자 승인 12-09): 같은 트랜잭션의 savepoint로 쓴다. 이유: 주기당 커밋이 1번으로 남는다(PR2의 목적), 한 행 실패 때의 "행마다 savepoint" 코드를 그대로 쓴다, 설비 상태와 그 이력이 같은 커밋이라는 규칙이 따로 쓰는 키에도 지켜진다. 감수: 따로 쓰다가 연결이 끊기면 본 묶음도 롤백된다(그런 오류면 별도 트랜잭션이어도 다음 커밋이 같이 실패한다, 가정). 테스트: 10주기에 커밋 10번, 롤백 1번(첫 주기 본 묶음만).
 - 이력 행 실패(사용자 승인 12-09): 버리고 센다. 큐로 되돌리지 않는다(같은 행은 다시 써도 같이 실패해 큐만 막는다). 그 설비는 따로 쓰는 키가 되어 다음부터 이력도 본 묶음 밖에서 쓴다(`alarm_code`처럼 상태 행과 이력 행이 같은 값으로 함께 실패할 수 있다).
 - 이번 주기에 그 키의 행이 모두 성공하면 본 묶음으로 돌아간다. 한 행 실패 때는 행마다 따로 판정하므로 설비 상태 행만 실패하고 그 이력은 커밋될 수 있다. 묶음 전체가 실패하면 둘 다 롤백된다(테스트로 확인).
-- 고칠 것 1, ERROR 간격(사용자 지시 12-09): "표:키"마다 처음 1번과 그 뒤 30번마다(`warnEvery`와 같은 값). 그 키가 본 묶음으로 돌아가면 수를 지우고 다시 센다. 이력 행도 같다(`equipment_event:설비`). 줄에 `count=`(몇 번째)를 넣었다. 남기지 않은 실패도 `flush_rows_dropped`로는 센다.
-- 고칠 것 2, 안전장치(사용자 지시 12-09): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 `isolateAfter`번(기본 3, **가정**: 1~2번은 우연일 수 있고 주기 1초면 약 3초 안에 떼어 낸다, 잰 값 아님. 생성자 값으로 바꾸고 설정 연결은 2-d)이면, 그 주기에 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 가려내면 그 키를 떼어 내고 나머지는 커밋한다(결과는 성공). 행마다 쓰기도 통째로 실패하면 되돌리고 다음 주기에 다시 한다.
-  - "일시 오류·연결 오류" 판정(`isTransientOrConnection`, 예외 사슬 전체): `TransientDataAccessException`, `DataAccessResourceFailureException`(연결 실패. `classify`로는 NONTRANSIENT), `CannotCreateTransactionException`, `TransactionTimedOutException`, JDBC `SQLTransientException`·`SQLRecoverableException`·`SQLNonTransientConnectionException`, SQLState `08xxx`(연결)·`57014`(문장 시간 초과)·`57P0x`(서버 종료 중). 이런 실패는 연속을 끊는다.
-  - 연속 수는 성공, 일시·연결 오류, 가려내기를 한 번 해 본 뒤에 0이 된다. 그래서 가려내기가 실패해도 다음 가려내기는 다시 3번 뒤다(매 주기 행마다 쓰는 비용을 막으려고 정함).
-  - 행마다 쓸 때는 일시·연결 오류만 밖으로 던지고(통째 실패), 그 밖의 예외는 DataIntegrityViolation이 아니어도 그 행의 실패로 본다. 이유: 안전장치로 떼어 낸 키는 다음 주기부터 따로 쓰는데, 그때 같은 예외가 행 실패로 처리되지 않으면 매 주기 통째로 실패한다. 감수: 코드 오류로 모든 행이 실패하면 모든 키가 따로 쓰는 키가 되고 ERROR가 남는다(묶음 전체가 끝없이 실패하는 것보다 눈에 잘 띈다).
-- 고칠 것 3: 한계를 이 절 위의 "남는 위험"과 부록 A ADR 초안 "한계"에 적었다.
-- 고칠 것 4: `flush_n`의 뜻을 "관측" 절에 적었다.
+- ERROR 간격(사용자 지시 12-09): "표:키"마다 처음 1번과 그 뒤 30번마다(`warnEvery`와 같은 값). 그 키가 본 묶음으로 돌아가면 수를 지우고 다시 센다. 이력 행도 같다(`equipment_event:설비`). 줄에 `count=`(몇 번째)를 넣었다. 남기지 않은 실패도 `flush_rows_dropped`로는 센다.
+- 한계를 이 절 아래의 "남는 위험"과 부록 A ADR 초안 "한계"에 적었다. `flush_n`의 뜻을 "관측" 절에 적었다.
 - 계획과 다르게 한 것(사용자 승인 12-09): 따로 쓰는 키를 별도 트랜잭션 대신 같은 트랜잭션 savepoint로. 실패한 상태 행은 큐에 되돌리지 않고 그 키가 다시 표시될 때 다시 쓴다(정상 장비는 1초마다 다시 보내므로 사실상 다음 주기, 가정. 보내지 않는 장비는 끊김 판정 때). 떼어 낸 설비 키는 이력도 따로.
 - 확인 필요 2(NESTED): 동작함. `JdbcTransactionManager` + `postgres:17`에서 savepoint 안 실패가 그 부분만 되돌리고 바깥 트랜잭션은 커밋된다(테스트).
-- 테스트: `StateFlusherPostgresTest` 14개(NESTED 확인, 3행 중 1행 길이 초과, ERROR 1·31번째와 돌아간 뒤 다시 셈, 이력 행 ERROR와 다시 셈, 10주기 연속 실패, 정상이 되면 돌아감, 행마다 다시 쓸 때 따로 쓰는 키 포함, 떼어 낸 설비의 이력도 따로, 같은 커밋, 안전장치 5개: 3번째에 가려냄·일시·연결 오류는 안 탐·일시 오류가 끼면 다시 셈·행마다 쓰기도 실패하면 되돌림·횟수 설정).
-- 일부러 틀리게 바꿔 본 검증 14개 모두 테스트가 잡았다: 떼어 내기 끔, 돌려보내기 안 함, savepoint 없이 행마다, ERROR 매번, 돌아가도 다시 안 셈, 떼어 낸 설비 이력을 본 묶음에, 행마다 다시 쓸 때 따로 쓰는 키 빠뜨림, 안전장치 안 탐, 일시 오류에도 탐, 가려내기 실패 때 되돌리지 않음, 일시 오류가 연속을 안 끊음, 행 실패를 DataIntegrityViolation만 받음, 행 실패가 연결 오류까지 삼킴, 가려내기 뒤 수를 안 지움.
-- 백엔드 전체: 1,310개, 실패 0, 건너뜀 45(masterdata·plan·user 모듈, 2-c-1 때와 같은 수).
+- 테스트: `StateFlusherPostgresTest` 9개(NESTED 확인, 3행 중 1행 길이 초과, ERROR 1·31번째와 돌아간 뒤 다시 셈, 이력 행 ERROR와 다시 셈, 10주기 연속 실패, 정상이 되면 돌아감, 행마다 다시 쓸 때 따로 쓰는 키 포함, 떼어 낸 설비의 이력도 따로, 같은 커밋).
+- 일부러 틀리게 바꿔 본 검증 7개 모두 테스트가 잡았다: M2 떼어 내기 끔, M3 돌려보내기 안 함, M4 savepoint 없이 행마다, M5 ERROR 매번, M5b 돌아가도 다시 안 셈, M8 떼어 낸 설비 이력을 본 묶음에, M9 행마다 다시 쓸 때 따로 쓰는 키 빠뜨림.
+- 백엔드 전체: 1,305개, 실패 0, 건너뜀 45(masterdata·plan·user 모듈, 2-c-1 때와 같은 수).
+
+**2-c-2 B (#27, 예정. `main`에 없다).** 아래는 로컬 브랜치 `feat/27-state-flusher-isolate`에 만들어 둔 내용이다. 올리기 전에 "2-d 결과"의 실제 예외로 판정 목록을 다시 본다.
+- 안전장치(사용자 지시 12-09): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 `isolateAfter`번(기본 3, **가정**: 1~2번은 우연일 수 있고 주기 1초면 약 3초 안에 떼어 낸다, 잰 값 아님)이면, 그 주기에 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 가려내면 그 키를 떼어 내고 나머지는 커밋한다(결과는 성공). 행마다 쓰기도 통째로 실패하면 되돌리고 다음 주기에 다시 한다.
+- "일시 오류·연결 오류" 판정(`isTransientOrConnection`, 예외 사슬 전체, **가정으로 만든 목록**): `TransientDataAccessException`, `DataAccessResourceFailureException`, `CannotCreateTransactionException`, `TransactionTimedOutException`, JDBC `SQLTransientException`·`SQLRecoverableException`·`SQLNonTransientConnectionException`, SQLState `08xxx`(연결)·`57014`(문장 시간 초과)·`57P0x`(서버 종료 중). 이런 실패는 연속을 끊는다.
+- 연속 수는 성공, 일시·연결 오류, 가려내기를 한 번 해 본 뒤에 0이 된다. 그래서 가려내기가 실패해도 다음 가려내기는 다시 3번 뒤다.
+- 행마다 쓸 때는 일시·연결 오류만 밖으로 던지고(통째 실패), 그 밖의 예외는 `DataIntegrityViolationException`이 아니어도 그 행의 실패로 본다. 감수: 코드 오류로 모든 행이 실패하면 모든 키가 따로 쓰는 키가 되고 ERROR가 남는다.
+- 만들어 둔 테스트 5개: 3번째에 가려냄, 일시·연결 오류는 안 탐, 일시 오류가 끼면 다시 셈, 행마다 쓰기도 실패하면 되돌림, 횟수 설정. 변이 검증 7개(안전장치 안 탐, 일시 오류에도 탐, 가려내기 실패 때 되돌리지 않음, 일시 오류가 연속을 안 끊음, 행 실패를 DataIntegrityViolation만 받음, 행 실패가 연결 오류까지 삼킴, 가려내기 뒤 수를 안 지움).
+- 설정 연결(`isolateAfter`)은 아직 없다. B에서 넣는다.
+
+**2-d 결과 (#29, 2026-12-10).**
+- 설정 4개(`application.yml`, 환경 변수): `state-write-mode`(`TRACKING_STATE_WRITE_MODE`, 기본 `immediate`), `state-flush-interval`(`TRACKING_STATE_FLUSH_INTERVAL`, `1s`), `state-flush-event-queue-max`(`TRACKING_STATE_FLUSH_EVENT_QUEUE_MAX`, `10000`), `state-flush-warn-every`(`TRACKING_STATE_FLUSH_WARN_EVERY`, `30`).
+  - `state-write-mode`는 정확히 `immediate` 또는 `batch`만 받는다(`StateWriteMode.fromConfig`). 대문자·빈 값도 시작 실패다. 이유: 오타가 조용히 기본값이 되면 재측정에서 다른 방식을 재게 된다.
+  - 나머지 3개의 범위 검사(주기 > 0, 상한 ≥ 1, 간격 ≥ 1)는 `batch`일 때만 걸린다. 그 값을 쓰는 객체를 `batch`일 때만 만들기 때문이다. 형식 오류(숫자·기간이 아님)는 두 방식 모두 시작 실패다(Spring 변환).
+- 연결: `TrackingConfig`가 `batch`일 때만 `StateChangeBuffer`와 `StateFlusher`를 만든다. `TrackingRunner`는 저장기를 받으면 `batch`다. 서비스의 방식과 저장기가 맞지 않으면 생성 때 예외다(`batch` 서비스에 저장기가 없으면 바뀜 표시가 영영 DB로 가지 않는다). 이를 위해 `TrackingService.stateWriteMode()`를 더했다.
+  - 입구: 상태 토픽(`IngestStats.kindOf` = STATE) → `handleState`, 사건 → `handle`, 1초 판정 → `markCommLost`.
+  - 시작: 복구 → (재동기화 since 준비) → 저장 스레드 `tracking-state-flush`(`scheduleWithFixedDelay`) → 판정 타이머 → 요약 타이머 → 구독. `batch`로 뜨면 INFO `상태 저장 방식 state_write_mode=batch state_flush_interval_ms=…` 1줄.
+  - 종료(D38): 구독 닫기 → 판정 타이머 `shutdown` + 끝날 때까지 기다림 → 저장 스레드 같음 → `flushFinal` → 요약 줄 1번(요약 로그를 켰을 때만) → 요약 타이머 멈춤. 기다림은 최대 10초(가정: 묶음 저장 한 번은 이보다 짧다, 재측정 1의 `flush_ms_max`로 확인), 넘으면 WARN 뒤 계속한다. `shutdownNow`가 아니라 `shutdown`인 이유: 돌고 있는 저장을 인터럽트하면 그 저장이 실패한다.
+  - `immediate`: 입구·판정·종료 순서의 코드를 바꾸지 않았다(저장기가 없으면 기존 가지를 탄다). 기존 테스트는 한 줄도 바꾸지 않았다.
+- 요약 줄(D37): `broker_dropped_inc` 뒤에 `state_write_mode`와 `flush_*` 18개, `save_lat_n`·`save_lat_max_s`·`save_lat_b`. `immediate`에서도 모두 적고 값은 0(`save_lat_max_s=-`)이다. 형식 문서 `docs/measure/ingest-stats-log.md` 2.4.
+  - 저장 방식을 받지 않는 옛 `IngestStats` 생성자(테스트가 쓴다)는 새 키를 붙이지 않는다. 기존 테스트(`…endsWith(" broker_dropped=- broker_dropped_inc=0")`)를 바꾸지 않으려고 이렇게 했다. 앱은 늘 새 생성자를 쓴다.
+  - `batch`에서 종료 때 남기는 마지막 요약 줄은 주기 줄과 같은 ms에 찍히면 `ingest_log.py`가 "같은 시각에 내용이 다른 줄"로 멈춘다(코드 `ingest_log.py` `parse_log`). 일어날 가능성은 낮다(가정). 일어나면 그 줄 하나를 빼고 읽는다.
+- **확인 필요의 결과.**
+  - Spring이 `SmartLifecycle.stop`을 DataSource 닫기 전에 부르는가: **그렇다**(`StateBatchShutdownSpringTest`, Spring Boot 4.1.2, `postgres:17`). 저장 주기를 1시간으로 두고 메시지를 넣은 뒤 컨텍스트를 닫으면, 다음 컨텍스트에서 DB에 마지막 값(설비 STOP, 라인 1, AGV 1, 이력)이 있다. DataSource가 먼저 닫혔다면 종료 저장이 실패해 행이 없다.
+  - Paho `disconnect`가 처리 중인 콜백을 기다리는가: **끝까지 기다리지 않는다**(`PahoCloseMosquittoTest`, Paho 1.2.5, `eclipse-mosquitto:2.0.22`, 3번 반복 같은 결과). 콜백 하나가 도는 중에 닫으면 닫기는 바로 돌아오고 콜백은 그 뒤에 끝까지 돈다(인터럽트되지 않음). Paho 안에서 기다리던 메시지가 있으면 그것을 콜백 스레드가 모두 "꺼낼" 때까지만 기다린다(메시지 3건, 콜백 1초: 닫기는 2.0초 뒤 돌아왔고 3번째 콜백은 그 뒤 1초 동안 돌았다).
+    - 그래서 D38의 "구독 닫기" 뒤에도 메시지 1건이 처리 중일 수 있다. 그 콜백이 이미 `handleState` 안이면 마지막 저장의 꺼내기가 같은 잠금을 기다리므로 저장된다. 아직 들어가기 전이면 마지막 저장 뒤에 반영되어 **그 상태 메시지 1건은 저장되지 않는다**(재현하지 않음, 코드와 위 관찰로 추론). 상태는 다시 켠 뒤 1초 안에 다시 온다. 고치려면 Runner가 처리 중인 콜백 수를 세어 0이 될 때까지 기다리면 된다. 이번 PR에 넣지 않고 이슈 #30으로 미뤘다(2026-12-10 사용자 결정).
+  - `@Transactional`은 시작할 때 커넥션을 잡는가(D33 가정): **그렇다. 단 풀이 DB가 꺼진 것을 안 뒤에 실패한다**(`StateBatchDbDownSpringTest`, 컨테이너를 끔, Hikari `connection-timeout` 500ms). 그때 `handle`(@Transactional)은 본문 전에 `CannotCreateTransactionException`(cause `SQLTransientConnectionException`)으로 실패하고 메모리가 바뀌지 않는다. 끈 직후에는 풀에 남은 커넥션을 받아 시작하고, SQL을 보내지 않으면 실패하지 않았다(처음 쓴 테스트가 이것 때문에 실패했다).
+  - DB가 꺼져도 `batch`의 상태 처리와 끊김 판정은 계속되는가: **그렇다**(같은 테스트). 끈 뒤 상태 메시지가 메모리에 반영되고, 판정 시간이 지나면 설비·라인이 COMM_LOST가 된다. 저장기는 실패를 WARN으로 남기고 되돌린다(`flush_pending` ≥ 2).
+  - DB가 꺼졌을 때 저장기가 받는 예외(#27의 전제): 끈 직후 1번 `TransactionSystemException: JDBC rollback failed`(실행에 따라 안 나오기도 함, 사슬은 확인하지 못함), 그 뒤 계속 `CannotCreateTransactionException` ← `SQLTransientConnectionException`(SQLState `08001`) ← `PSQLException`(`08001`) ← `ConnectException` 또는 `EOFException`. **둘 다 `IngestStats.classify`로는 OTHER다.** #27의 판정 목록에 `CannotCreateTransactionException`과 SQLState `08xxx`는 이미 있다. `TransactionSystemException`(롤백 실패)의 사슬에 `08xxx`가 있는지는 확인 필요다(없으면 "일시·연결 오류가 아닌 실패"로 세어 연속 수를 올린다).
+  - 재지 않은 것: DB가 응답 없이 멈춘 경우(연결은 되는데 답이 없음, 컨테이너 pause). 이때 저장 스레드는 드라이버가 돌아올 때까지 멈출 수 있다(가정). 저장은 서비스 잠금 밖이라 상태 처리는 막지 않는다(2-c-1 테스트).
+- 테스트: `TrackingRunnerStateFlushTest` 14개(가짜 저장소·구독자: 라우팅 3, 주기 저장 1, 종료 순서 4, 설정 오류 3, 요약 줄 3), `StateBatchShutdownSpringTest` 2개, `StateBatchDbDownSpringTest` 1개, `PahoCloseMosquittoTest` 2개, `test_ingest_log.py` 1개(새 키가 든 줄. 파서가 모르는 키를 무시하므로 처음부터 통과했다. 형식을 고정하는 테스트다).
+- 먼저 실패 확인: 동작 없는 뼈대(생성자·메서드 시그니처)만 두고 돌려 새 Java 테스트 17개 중 14개 실패를 본 뒤 구현했다(그때의 Paho 테스트는 "기다린다"로 썼다가 관찰 결과에 맞춰 고쳤다).
+- 일부러 틀리게 바꿔 본 검증 9개 모두 `TrackingRunnerStateFlushTest`가 잡았다: M1 batch 상태도 `handle`로, M2 batch 사건도 `handleState`로, M3 batch 판정을 `checkCommLost`로, M4 마지막 저장을 구독 닫기보다 먼저, M5 요약 줄을 마지막 저장보다 먼저, M6 판정 멈춤을 마지막 저장 뒤로, M7 마지막 저장 안 함, M8 저장 스레드를 켜지 않음, M9 `immediate` 종료에 요약 줄을 더함. 스크립트 `C:\study\ontrack-evidence\2026-12-10-state-flusher\mutate_2d.py`.
+- 계획과 다르게 한 것: ① 테스트 클래스를 하나(`TrackingRunnerStateFlushTest`)가 아니라 넷으로 나눴다(가짜 / Spring 종료 / Spring DB 끔 / Paho). ② "설정 값이 틀리면 시작 실패"는 Spring 컨텍스트를 띄우지 않고 빈 메서드·생성자를 직접 불러 본다(빈 생성 예외 = 시작 실패). ③ ADR-0024는 이 PR에서 뺐다(리뷰 15분, 재측정 1 결과를 넣어 문서 PR로). ④ `ingest_log.py`가 `flush_*`를 뽑게 하는 일은 재측정 뒤로 미뤘다(사용자 지시).
+- 백엔드 전체(`gradlew clean test`, Windows, Docker 켬): 1,324개, 실패 0, 건너뜀 45(2-c-2 A 때 1,305개 + 새 19개, 건너뜀 수는 같다). `tools/loadtest` 파이썬 테스트 137개 통과.
+- 실제 앱을 `batch`로 띄워 보는 확인(×1에서 `flush_n`이 주기마다 약 +1, sampler로 상태 표가 1주기 안에 갱신)은 아직 하지 않았다. 재측정 1에서 한다.
+- 하지 않은 것: 기본값을 `batch`로 바꾸기(재측정 1 뒤 한 줄 PR), 안전장치(#27), 사건 처리, 중복 판정.
 
 **따로 낸 이슈 #20(이번에 고치지 않음, 사용자 지시 "사").** `agv_state.last_node_id`(varchar(40))처럼 칸 길이를 넘을 수 있는 문자열 칸이 있다. **검사기(`MessageValidator`)는 어떤 문자열 칸의 길이도 보지 않는다**(코드, `ee40f32`: 길이 검사 코드 없음). PR1(#3)은 `agv_state.order_id`를 varchar(64)로 늘렸고(V11), D6(64자 넘는 `orderId` 거부)은 구현하지 않았다(코드, `a2a4f80`에서 `MessageValidator`를 바꾸지 않음). 검사 단계에서 문자열 칸의 길이를 볼지 정한다. PR2 뒤에는 이런 행이 "따로 쓰는 키"로 빠져 매 주기 `flush_rows_dropped`가 는다(본 묶음은 막지 않음). D5와 같은 일이다.
 
-**남는 위험.** 프로세스가 죽을 때 이력 손실 범위가 커진다(최대 1주기, DB 장애 중이면 그 동안). 행 수가 많으면 batch 한 번이 길어질 수 있다(측정 필요). 서버 여러 대는 서로 덮어쓴다(D32 한계). 설비 상태 행만 실패하고 그 이력 행이 커밋된 뒤 재시작하면, 같은 변화가 새 시각으로 한 번 더 기록될 수 있다. 한 행 실패는 행마다 따로 판정하므로(예: `current_body_no` 길이 초과는 상태 행만 실패) 이력 S0→S1은 커밋되고 DB의 설비 상태는 S0로 남는다. 재시작 복구가 S0을 읽고, 장비가 다시 보낸 S1을 받으면 S0→S1을 새 변화로 보고 새 `at`(메시지 ts)으로 이력을 또 쌓는다. `UNIQUE(equip_id, at, to_state)`는 시각이 달라 막지 못한다(코드 `EquipmentTracker.java:42`, `V2__create_tracking.sql:109`)(2-c-2 결과).
+**남는 위험.** 프로세스가 죽을 때 이력 손실 범위가 커진다(최대 1주기, DB 장애 중이면 그 동안). 행 수가 많으면 batch 한 번이 길어질 수 있다(측정 필요). 서버 여러 대는 서로 덮어쓴다(D32 한계). 설비 상태 행만 실패하고 그 이력 행이 커밋된 뒤 재시작하면, 같은 변화가 새 시각으로 한 번 더 기록될 수 있다(**재현하지 않음, 코드로만 확인**). 한 행 실패는 행마다 따로 판정하므로(예: `current_body_no` 길이 초과는 상태 행만 실패) 이력 S0→S1은 커밋되고 DB의 설비 상태는 S0로 남는다. 재시작 복구가 S0을 읽고, 장비가 다시 보낸 S1을 받으면 S0→S1을 새 변화로 보고 새 `at`(메시지 ts)으로 이력을 또 쌓는다. `UNIQUE(equip_id, at, to_state)`는 시각이 달라 막지 못한다(코드 `EquipmentTracker.java:42`, `V2__create_tracking.sql:109`)(2-c-2 결과).
 
 ### 재측정 1 (PR1 + PR4 + PR2 뒤)
 
@@ -961,7 +999,7 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 
 ---
 
-## 부록 A. ADR 초안 (PR2와 함께 `docs/adr/0024-state-batch-save.md`로)
+## 부록 A. ADR 초안 (재측정 1 뒤 문서 PR에서 `docs/adr/0024-state-batch-save.md`로)
 
 # ADR-0024: 상태 저장: 건별 커밋 vs 주기 일괄 커밋
 
@@ -986,25 +1024,4 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 ## 결과
 좋아지는 점: 상태 처리에서 커밋이 빠진다. DB가 느려도 상태 화면과 통신 끊김 판정은 계속된다(가정, 측정으로 확인).
 감수하는 점: 서버가 죽으면 마지막 저장 뒤의 상태와 상태 이력(`equipment_event`)을 잃는다(최대 1주기, DB 장애 중이면 그 동안). 재시작 복구 값이 최대 1주기 옛 값이다. DB의 `last_received_at`으로 지연을 재던 도구를 바꿔야 한다. D-041을 상태 표에 대해 대체한다.
-한계: 설비 상태 행만 실패하고 그 이력 행이 커밋된 뒤 재시작하면, 같은 변화가 새 시각으로 한 번 더 기록될 수 있다. 한 행 실패는 행마다 따로 판정해 그 행만 버리므로(예: `current_body_no` 길이 초과는 상태 행만 실패) 이력 S0→S1은 커밋되고 DB의 설비 상태는 S0로 남는다. 재시작 복구가 S0을 읽고, 장비가 다시 보낸 S1을 받으면 S0→S1을 새 변화로 보고 새 `at`(메시지 ts)으로 이력을 또 쌓는다. `UNIQUE(equip_id, at, to_state)`는 시각이 달라 막지 못한다(코드 `EquipmentTracker.java:42`, `V2__create_tracking.sql:109`). UPSERT에 조건이 없으므로 OnTrack을 여러 대 띄우면 서로 덮어쓴다. 지금은 한 대만 띄운다는 전제다(여러 대는 B 단계, D-049). `batch` 모드에서 요약 로그 `ok_state`는 커밋이 아니라 메모리 반영까지를 뜻한다(`state_write_mode` 키로 구분).
-
----
-
-## 다음에 할 일 (2026-12-10 메모, 계획 파일 정리 전)
-
-> 이 메모는 다음 세션에서 아래 절들을 고친 뒤 지운다. **그때까지 이 파일의 2-c-2 관련 글에는 PR A에 없는 안전장치 내용이 섞여 있다.**
-
-**2-c-2를 A/B로 나눈 이유 (사용자 결정 12-10).** 안전장치의 임계값 3과 일시·연결 오류 판정 목록이 측정이 아니라 가정이다. 그래서 2-d의 "DB가 멈춰도" 테스트에서 실제 예외를 확인한 뒤 넣기로 했다.
-- PR A (#25, 브랜치 `feat/25-state-flusher-rows`): 한 행 실패 savepoint, 떼어 내기·돌려보내기, ERROR 간격, `StateFlushStats` 변경, 한계 문서화, `flush_n` 뜻. Postgres 테스트 9개.
-- PR B (#27, 로컬 브랜치 `feat/27-state-flusher-isolate`, push·PR 안 함): 안전장치, 일시·연결 오류 판정, 테스트 5개. 2-d에서 실제 예외를 확인한 뒤 올린다.
-- 그 사이의 동작 차이: A는 행마다 쓸 때 `DataIntegrityViolationException`만 그 행의 실패로 본다. B가 들어가면 일시·연결 오류가 아닌 모든 예외를 행 실패로 본다. 그 전에는 제약 위반이 아닌 이유로 한 행이 계속 실패하면 묶음 전체가 계속 실패할 수 있다.
-- 보관: 나누기 전 전체 patch와 변이 스크립트는 `C:\study\ontrack-evidence\2026-12-10-state-flusher\`(`2c2-full.patch`, `mutate2.py`). 로컬 브랜치 `wip/25-state-flusher-rows-full`.
-
-**계획 파일에서 고쳐야 할 절.**
-1. PR2 "진행 상황" 표: 2-c-2 행을 A(#25)와 B(#27, 2-d 뒤)로 나눈다.
-2. PR2 "저장 실패 (D35)"의 "따로 쓰는 키" 아래 "안전장치" 줄: B(#27)에서 넣는다고 고친다.
-3. PR2 "관측 (D37)"의 `flush_n` 줄: "안전장치로 가려낸 주기도 1번"은 B가 들어간 뒤의 이야기라고 고친다.
-4. "2-c-1 결과"의 "2-c-2로 넘긴 것" 줄: 안전장치는 B로 넘겼다고 고친다.
-5. "2-c-2 결과": A 결과와 B(대기)로 나눠 쓴다. 고칠 것 2(안전장치) 묶음 전체를 B로 옮긴다. A의 숫자로 바꾼다: Postgres 테스트 9개(14 아님), 변이 검증 7개(M2, M3, M4, M5, M5b, M8, M9. 14 아님), 백엔드 전체 1,305개·실패 0·건너뜀 45(1,310 아님). 행 실패로 보는 범위는 `DataIntegrityViolationException`만이라고 적는다. A/B로 나눈 이유를 적는다.
-6. PR2 "남는 위험"과 부록 A ADR 초안 "한계"의 재시작 때 이력이 한 번 더 기록될 수 있다는 글: **"재현하지 않음, 코드로만 확인"**이라고 명시한다.
-7. PR2 "확인 필요": 일시·연결 오류 때 실제로 어떤 예외가 오는지 → 2-d "DB가 멈춰도" 테스트(#27의 전제)를 더한다.
+한계: 설비 상태 행만 실패하고 그 이력 행이 커밋된 뒤 재시작하면, 같은 변화가 새 시각으로 한 번 더 기록될 수 있다(**재현하지 않음, 코드로만 확인**). 한 행 실패는 행마다 따로 판정해 그 행만 버리므로(예: `current_body_no` 길이 초과는 상태 행만 실패) 이력 S0→S1은 커밋되고 DB의 설비 상태는 S0로 남는다. 재시작 복구가 S0을 읽고, 장비가 다시 보낸 S1을 받으면 S0→S1을 새 변화로 보고 새 `at`(메시지 ts)으로 이력을 또 쌓는다. `UNIQUE(equip_id, at, to_state)`는 시각이 달라 막지 못한다(코드 `EquipmentTracker.java:42`, `V2__create_tracking.sql:109`). UPSERT에 조건이 없으므로 OnTrack을 여러 대 띄우면 서로 덮어쓴다. 지금은 한 대만 띄운다는 전제다(여러 대는 B 단계, D-049). `batch` 모드에서 요약 로그 `ok_state`는 커밋이 아니라 메모리 반영까지를 뜻한다(`state_write_mode` 키로 구분).

@@ -96,6 +96,23 @@ class RealLineTest(unittest.TestCase):
         self.assertEqual(s.broker_dropped_inc, 0)
         self.assertIsNone(s.lat_max_s)
 
+    def test_reads_line_with_state_flush_keys_and_ignores_them(self):
+        # #29: 줄 끝에 state_write_mode, flush_*, save_lat_* 가 붙어도 기존 값은 그대로 읽는다.
+        # 새 키 이름은 TrackingRunnerStateFlushTest.NEW_KEYS 와 같다. 숫자가 아닌 값(batch, -)이 있어도 깨지지 않는다
+        flush = (" state_write_mode=batch flush_n=12 flush_ok=11 flush_fail=1 flush_fail_transient=0"
+                 " flush_fail_nontransient=1 flush_fail_other=0 flush_fail_streak=0 flush_rows_equip=240"
+                 " flush_rows_line=84 flush_rows_agv=60 flush_rows_event=3 flush_rows_dropped=0"
+                 " flush_events_dropped=0 flush_keys_separate=0 flush_pending=2 flush_pending_events=0"
+                 " flush_ms_sum=96 flush_ms_max=21 save_lat_n=384 save_lat_max_s=- save_lat_b="
+                 + ",".join(["0"] * N_BINS))
+        plain = parse_log([REAL_PR4C]).lines[0]
+        s = parse_log([REAL_PR4C + flush]).lines[0]
+        self.assertEqual(s.counts, plain.counts)          # flush_fail_* 를 fail_*, rej_* 로 세지 않는다
+        self.assertEqual(s.bins, plain.bins)              # save_lat_b 를 lat_b 로 읽지 않는다
+        self.assertIsNone(s.lat_max_s)
+        self.assertEqual((s.broker_dropped, s.broker_dropped_inc), (0, 0))
+        self.assertTrue(s.body.endswith(flush.strip().split(" ")[-1]))
+
 
 class StageTest(unittest.TestCase):
 

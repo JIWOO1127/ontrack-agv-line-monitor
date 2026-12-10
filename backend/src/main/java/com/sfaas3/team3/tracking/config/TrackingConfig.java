@@ -18,14 +18,19 @@ import com.sfaas3.team3.tracking.service.RealtimeTrackingListener;
 import com.sfaas3.team3.tracking.service.TrackingQueryService;
 import com.sfaas3.team3.tracking.service.TrackingListener;
 import com.sfaas3.team3.tracking.service.ResyncRequestService;
+import com.sfaas3.team3.tracking.service.StateChangeBuffer;
+import com.sfaas3.team3.tracking.service.StateFlusher;
+import com.sfaas3.team3.tracking.service.StateWriteMode;
 import com.sfaas3.team3.tracking.service.TrackingService;
 import java.time.Clock;
+import java.time.Duration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * 수집·실적(M8) 빈 조립. 모두 생성자 주입이다 (AGENTS.md §5).
@@ -35,6 +40,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "ontrack.tracking", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class TrackingConfig {
+
+    /**
+     * 상태 저장 방식 (#29, D36). immediate(기본) | batch. 다른 값이면 예외로 앱이 시작하지 않는다.
+     * 기본값은 여기와 application.yml 두 곳에 있다(yml 없이 뜨는 테스트용)
+     */
+    @Bean
+    StateWriteMode stateWriteMode(@Value("${ontrack.tracking.state-write-mode:immediate}") String value) {
+        return StateWriteMode.fromConfig(value);
+    }
 
     @Bean
     TrackingRepository trackingRepository(JdbcTemplate jdbcTemplate) {
@@ -66,9 +80,18 @@ public class TrackingConfig {
     @Bean
     TrackingService trackingService(MasterDataProvider masterDataProvider, TrackingRepository trackingRepository,
                                     ObjectProvider<TrackingListener> listeners, CurrentStateStore currentStateStore,
-                                    DuplicateFilter duplicateFilter, Clock trackingClock) {
+                                    DuplicateFilter duplicateFilter, Clock trackingClock,
+                                    StateWriteMode stateWriteMode,
+                                    @Value("${ontrack.tracking.state-flush-event-queue-max:10000}")
+                                    int stateFlushEventQueueMax) {
+        if (stateWriteMode == StateWriteMode.BATCH) {
+            // batch 일 때만 바뀜 표시 버퍼를 만든다. 상한이 1 미만이면 StateChangeBuffer 가 거부해 시작 실패
+            return new TrackingService(masterDataProvider.load(), trackingClock, trackingRepository,
+                    listeners.orderedStream().toList(), currentStateStore, duplicateFilter, StateWriteMode.BATCH,
+                    new StateChangeBuffer(stateFlushEventQueueMax));
+        }
         return new TrackingService(masterDataProvider.load(), trackingClock, trackingRepository,
-                listeners.orderedStream().toList(), currentStateStore, duplicateFilter);
+                listeners.orderedStream().toList(), currentStateStore, duplicateFilter); // immediate: 지금까지와 같다
     }
 
     /** 조회 REST와 WebSocket이 같이 쓰는 DTO 변환 (docs/api/tracking.md) */
@@ -128,10 +151,22 @@ public class TrackingConfig {
                                   ResyncRequestService resyncRequestService, BrokerDropWatcher brokerDropWatcher,
                                   // 요약 로그 주기(#5, D18). 0 = 끔, 음수 = TrackingRunner 가 거부해 시작 실패
                                   @Value("${ontrack.tracking.stats-log-interval:10s}")
-                                  java.time.Duration statsLogInterval) {
+                                  java.time.Duration statsLogInterval,
+                                  StateWriteMode stateWriteMode, TrackingRepository trackingRepository,
+                                  ObjectProvider<PlatformTransactionManager> transactionManager, Clock trackingClock,
+                                  // 묶음 저장 주기(D2). batch 에서만 쓴다. 0 이하면 TrackingRunner 가 거부해 시작 실패
+                                  @Value("${ontrack.tracking.state-flush-interval:1s}") Duration stateFlushInterval,
+                                  // 저장 실패 WARN·한 행 실패 ERROR 간격(D35). 1 미만이면 StateFlusher 가 거부
+                                  @Value("${ontrack.tracking.state-flush-warn-every:30}") int stateFlushWarnEvery) {
+        // batch 일 때만 저장기를 만든다. 트랜잭션은 저장기가 TransactionTemplate 으로 직접 연다(D34)
+        StateFlusher flusher = stateWriteMode == StateWriteMode.BATCH
+                ? new StateFlusher(trackingService, trackingRepository, transactionManager.getObject(), trackingClock,
+                        stateFlushWarnEvery)
+                : null;
         return new TrackingRunner(trackingService, messageSubscriber, resyncRequestService,
                 java.time.Duration.ofSeconds(2), 30, // 발행 클라이언트가 붙을 때까지 2초마다, 최대 1분
-                new IngestStats(trackingService::rejectedCount, trackingService.stateLatency(), brokerDropWatcher),
-                statsLogInterval);
+                new IngestStats(trackingService::rejectedCount, trackingService.stateLatency(), brokerDropWatcher,
+                        stateWriteMode, flusher == null ? null : flusher::stats),
+                statsLogInterval, flusher, stateFlushInterval);
     }
 }
