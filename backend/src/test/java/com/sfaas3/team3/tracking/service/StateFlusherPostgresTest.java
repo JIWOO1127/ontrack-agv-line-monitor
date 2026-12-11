@@ -40,6 +40,7 @@ import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -294,6 +295,22 @@ class StateFlusherPostgresTest {
         assertThat(flusher.flush()).isEqualTo(Result.OK); // 1번째 실패에서 바로 가려낸다
 
         assertThat(count(jdbc, "agv_state")).isEqualTo(2);
+    }
+
+    /** #27: 원인(applicationException) 없는 TransactionSystemException 은 연결 오류로 보지 않고 연속 실패로 센다 */
+    @Test
+    void 원인_없는_TransactionSystemException은_연속_실패로_세어_안전장치를_탄다() {
+        flusher = new StateFlusher(service, repository, transactions, clock, StateFlusher.DEFAULT_WARN_EVERY, 2);
+        repository.agvRule = ids -> ids.size() > 1 ? new TransactionSystemException("가짜: 원인 없음") : null;
+
+        sendAgvs("N-1", "N-1", "N-1");
+        assertThat(flusher.flush()).isEqualTo(Result.FAILED); // 1번째: 센다
+        assertThat(warnings("isolate")).isEmpty();
+        assertThat(flusher.flush()).isEqualTo(Result.OK);     // 2번째: 행마다 써서 저장
+
+        assertThat(warnings("isolate")).hasSize(1);
+        assertThat(warnings("tx_no_cause_count=")).singleElement().asString().contains("tx_no_cause_count=1");
+        assertThat(count(jdbc, "agv_state")).isEqualTo(3);
     }
 
     /** 사용자 지시 "나": 계속 실패하는 키가 있어도 나머지는 매 주기 한 번의 묶음 저장으로 끝난다 */

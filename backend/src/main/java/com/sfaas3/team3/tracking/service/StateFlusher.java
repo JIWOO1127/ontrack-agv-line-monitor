@@ -16,6 +16,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +31,7 @@ import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -49,6 +52,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       묶음 한 번 + 커밋 한 번이다. 설비 키는 그 설비의 이력 행도 함께 따로 쓴다. (2-c-2)</li>
  *   <li>안전장치: 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 isolateAfter 번이면, 행마다 savepoint 로 한 번 써서
  *       범인 행을 가려낸다. 행마다 쓰기도 통째로 실패하면 되돌리고 다음 주기에 다시 한다. (2-c-2)</li>
+ *   <li>롤백·커밋 실패(TransactionSystemException): 진짜 원인은 getApplicationException() 에 따로 들어 있다. 그 사슬도
+ *       같은 규칙으로 본다. 원인이 없으면 일시·연결 오류로 보지 않고 실패로 세며 WARN 을 남긴다. (#27)</li>
  *   <li>한 행 실패 ERROR(이력 행 포함)는 "표:키"마다 처음 1번과 그 뒤 warnEvery 번마다. 그 키가 본 묶음으로 돌아가면 다시 센다.</li>
  * </ul>
  *
@@ -65,7 +70,7 @@ public class StateFlusher {
     public static final int DEFAULT_WARN_EVERY = 30;
     /**
      * 안전장치가 행마다 가려내기까지의 연속 실패 수 기본값. 3은 가정이다(잰 값 아님): 1~2번은 우연한 실패일 수 있고,
-     * 주기 1초면 약 3초 안에 범인 행을 떼어 낸다(계산). 설정 연결은 2-d.
+     * 주기 1초면 약 3초 안에 범인 행을 떼어 낸다(계산). 설정에는 아직 연결하지 않았다(앱은 이 기본값으로 돈다).
      */
     public static final int DEFAULT_ISOLATE_AFTER = 3;
 
@@ -105,6 +110,7 @@ public class StateFlusher {
     private long lastEventsDropped;
     private int dropStreak;
     private int suspectStreak; // 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속된 수(안전장치 용)
+    private int txNoCauseCount; // 원인 없는 TransactionSystemException 으로 실패한 수(WARN 간격 용). 성공하면 0
 
     public StateFlusher(TrackingService service, TrackingRepository repository,
                         PlatformTransactionManager transactionManager, Clock clock, int warnEvery) {
@@ -113,7 +119,7 @@ public class StateFlusher {
 
     /**
      * @param warnEvery    연속 실패·이력 버림 WARN, 한 행 실패 ERROR 간격. 첫 번째와 그 뒤 이 수마다 1줄 (설정 연결은 2-d)
-     * @param isolateAfter 일시 오류가 아닌 묶음 전체 실패가 이 수만큼 연속이면 행마다 써서 범인 행을 가려낸다 (설정 연결은 2-d)
+     * @param isolateAfter 일시 오류가 아닌 묶음 전체 실패가 이 수만큼 연속이면 행마다 써서 범인 행을 가려낸다 (설정 연결 없음)
      */
     public StateFlusher(TrackingService service, TrackingRepository repository,
                         PlatformTransactionManager transactionManager, Clock clock, int warnEvery, int isolateAfter) {
@@ -232,6 +238,7 @@ public class StateFlusher {
             return false;
         }
         suspectStreak++;
+        warnIfTransactionFailedWithoutCause(e);
         if (suspectStreak < isolateAfter) {
             return false;
         }
@@ -239,6 +246,22 @@ public class StateFlusher {
                 + "isolate_after={} cause={}", suspectStreak, isolateAfter, e.toString());
         suspectStreak = 0;
         return true;
+    }
+
+    /**
+     * 원인(applicationException)이 없는 TransactionSystemException 이면 WARN. 처음 1번과 그 뒤 warnEvery 번마다.
+     * 일시·연결 오류가 아니라고 판정한 뒤에만 부른다(커밋 실패처럼 getCause() 에 연결 오류가 있으면 여기 오지 않는다).
+     */
+    private void warnIfTransactionFailedWithoutCause(RuntimeException e) {
+        if (!hasTransactionFailureWithoutCause(e)) {
+            return;
+        }
+        txNoCauseCount++;
+        if (isWarnTurn(txNoCauseCount)) {
+            log.warn("원인을 알 수 없는 트랜잭션 실패(TransactionSystemException 에 applicationException 없음): "
+                            + "일시·연결 오류로 보지 않고 실패로 센다 tx_no_cause_count={} suspect_streak={} sql_state={} cause={}",
+                    txNoCauseCount, suspectStreak, sqlState(e), e.toString());
+        }
     }
 
     private Written writeIsolated(StateBatch drained) {
@@ -321,6 +344,7 @@ public class StateFlusher {
     private void succeeded(StateBatch drained, Written written, long nanos) {
         Instant committedAt = clock.instant();
         suspectStreak = 0;
+        txNoCauseCount = 0;
         int previousStreak = stats.succeeded(nanos, written.equipments, written.lines, written.agvs, written.events,
                 written.failures.size());
         // save_lat: 커밋에 성공한 상태 행마다 (커밋 시각 − 처음 표시 시각). 실패 뒤 다시 쓴 행은 기다린 시간이 들어간다
@@ -400,9 +424,19 @@ public class StateFlusher {
      * 그 행 탓이 아닌 실패인지: 일시 오류(시간 초과·잠금 등), 연결 실패. 예외 사슬 전체를 본다.
      * DataAccessResourceFailureException(연결 실패)은 IngestStats.classify 로는 NONTRANSIENT 지만 여기서는 연결 오류로 본다.
      * SQLState 08xxx = 연결 오류, 57014 = 문장 시간 초과, 57P0x = 서버 종료 중(PostgreSQL).
+     *
+     * <p>TransactionSystemException(롤백·커밋 실패)이면 getApplicationException() 사슬도 같은 규칙으로 본다(#27).
+     * 쓰는 도중 DB 가 꺼지면 "쓰기 실패(연결 오류) → 롤백도 실패"가 되는데, 이때 getCause() 는 롤백이 실패한 이유
+     * (닫힌 커넥션, SQLState 없음)이고, 처음의 쓰기 실패는 getApplicationException() 에만 있다(측정 2026-12-11).
+     * 판정은 예외 종류와 SQLState 로만 한다. 메시지 문자열은 보지 않는다(드라이버 언어마다 다르다).
      */
     static boolean isTransientOrConnection(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+        return isTransientOrConnection(e, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /** seen: 이미 본 예외. 사슬이 자기 자신이나 서로를 가리켜도 끝나게 한다 */
+    private static boolean isTransientOrConnection(Throwable e, Set<Throwable> seen) {
+        for (Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
             if (t instanceof TransientDataAccessException || t instanceof DataAccessResourceFailureException
                     || t instanceof CannotCreateTransactionException || t instanceof TransactionTimedOutException
                     || t instanceof SQLTransientException || t instanceof SQLRecoverableException
@@ -414,6 +448,22 @@ public class StateFlusher {
                 if (state.startsWith("08") || state.equals("57014") || state.startsWith("57P")) {
                     return true;
                 }
+            }
+            // 롤백·커밋 실패: 트랜잭션 안에서 먼저 난 예외는 getCause() 가 아니라 여기에 들어 있다
+            if (t instanceof TransactionSystemException tx && tx.getApplicationException() != null
+                    && isTransientOrConnection(tx.getApplicationException(), seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 사슬 안에 applicationException 이 없는 TransactionSystemException 이 있는지 */
+    private static boolean hasTransactionFailureWithoutCause(Throwable e) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+            if (t instanceof TransactionSystemException tx && tx.getApplicationException() == null) {
+                return true;
             }
         }
         return false;

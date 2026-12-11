@@ -21,6 +21,7 @@ import com.sfaas3.team3.tracking.support.Messages;
 import com.sfaas3.team3.tracking.support.Messages.Msg;
 import com.sfaas3.team3.tracking.support.MutableClock;
 import com.sfaas3.team3.tracking.support.TestMasterData;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -35,10 +36,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 /**
@@ -288,6 +292,119 @@ class StateFlusherTest {
         assertThat(lines(Level.ERROR)).isEmpty();
     }
 
+    // ---------- #27: TransactionSystemException(롤백·커밋 실패)의 판정 ----------
+
+    /** 측정(2026-12-11, DB 끄기)에서 본 모양: 롤백 실패의 getCause() 는 "닫힌 커넥션", 진짜 원인은 applicationException */
+    @Test
+    void 롤백_실패의_applicationException이_연결_오류면_연결_오류로_본다() {
+        TransactionSystemException rollbackFailed = new TransactionSystemException("가짜: 롤백 실패",
+                new SQLException("가짜: 닫힌 커넥션")); // SQLState 없음
+        rollbackFailed.initApplicationException(new DataAccessResourceFailureException("가짜: 쓰는 중 끊김",
+                new SQLException("가짜", "08006")));
+
+        assertThat(StateFlusher.isTransientOrConnection(rollbackFailed)).isTrue();
+        assertThat(StateFlusher.isTransientOrConnection(new IllegalStateException("한 겹 더", rollbackFailed))).isTrue();
+    }
+
+    @Test
+    void applicationException의_SQLState만_있어도_같은_규칙으로_본다() {
+        TransactionSystemException rollbackFailed = new TransactionSystemException("가짜: 롤백 실패");
+        rollbackFailed.initApplicationException(new IllegalStateException("가짜", new SQLException("가짜", "57P01")));
+
+        assertThat(StateFlusher.isTransientOrConnection(rollbackFailed)).isTrue();
+    }
+
+    @Test
+    void applicationException이_제약_위반이면_연결_오류가_아니다() {
+        TransactionSystemException rollbackFailed = new TransactionSystemException("가짜: 롤백 실패");
+        rollbackFailed.initApplicationException(new DataIntegrityViolationException("가짜",
+                new SQLException("가짜", "22001")));
+
+        assertThat(StateFlusher.isTransientOrConnection(rollbackFailed)).isFalse();
+    }
+
+    @Test
+    void 원인이_없는_TransactionSystemException은_연결_오류가_아니다() {
+        assertThat(StateFlusher.isTransientOrConnection(new TransactionSystemException("가짜: 원인 없음"))).isFalse();
+        assertThat(StateFlusher.isTransientOrConnection(new TransactionSystemException("가짜: 원인 없음",
+                new SQLException("가짜: SQLState 없음")))).isFalse();
+    }
+
+    /** 메시지가 연결 오류처럼 보여도 예외 종류와 SQLState 가 아니면 보지 않는다 */
+    @Test
+    void 메시지_문자열로는_판정하지_않는다() {
+        TransactionSystemException rollbackFailed = new TransactionSystemException("Connection is closed");
+        rollbackFailed.initApplicationException(new IllegalStateException("connection refused, I/O error, timeout"));
+
+        assertThat(StateFlusher.isTransientOrConnection(rollbackFailed)).isFalse();
+    }
+
+    @Test
+    void applicationException이_겹치거나_서로를_가리켜도_끝난다() {
+        TransactionSystemException outer = new TransactionSystemException("가짜: 바깥");
+        TransactionSystemException inner = new TransactionSystemException("가짜: 안");
+        outer.initApplicationException(inner);
+        inner.initApplicationException(new SQLException("가짜", "08003"));
+        assertThat(StateFlusher.isTransientOrConnection(outer)).isTrue();
+
+        TransactionSystemException a = new TransactionSystemException("가짜: a");
+        TransactionSystemException b = new TransactionSystemException("가짜: b");
+        a.initApplicationException(b);
+        b.initApplicationException(a); // 서로를 가리킨다
+        assertThat(StateFlusher.isTransientOrConnection(a)).isFalse();
+    }
+
+    /** 원인 없는 TransactionSystemException: 실패로 세고, 따로 WARN 을 처음 1번과 그 뒤 30번마다 남긴다 */
+    @Test
+    void 원인_없는_TransactionSystemException은_실패로_세고_WARN을_1번째와_31번째에_남긴다() {
+        flusher = new StateFlusher(service, repository, transactions, clock, StateFlusher.DEFAULT_WARN_EVERY,
+                1000); // 이 테스트에서는 안전장치까지 가지 않게
+        repository.failWith = new TransactionSystemException("가짜: 원인 없음");
+        handleState(msg.equipStatus(EQUIP, "RUN"));
+
+        for (int i = 1; i <= 31; i++) {
+            assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+        }
+
+        assertThat(flusher.stats().flushFail()).isEqualTo(31);
+        assertThat(noCauseWarnings()).hasSize(2);
+        assertThat(noCauseWarnings().get(0)).contains("tx_no_cause_count=1");
+        assertThat(noCauseWarnings().get(1)).contains("tx_no_cause_count=31");
+    }
+
+    @Test
+    void 원인이_있는_롤백_실패와_다른_실패에는_원인_없음_WARN을_남기지_않는다() {
+        TransactionSystemException withCause = new TransactionSystemException("가짜: 롤백 실패");
+        withCause.initApplicationException(new DataAccessResourceFailureException("가짜: 쓰는 중 끊김"));
+        handleState(msg.equipStatus(EQUIP, "RUN"));
+
+        repository.failWith = withCause;
+        assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+        repository.failWith = new IllegalStateException("가짜: 다른 실패");
+        assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+
+        assertThat(noCauseWarnings()).isEmpty();
+    }
+
+    @Test
+    void 원인_없음_WARN은_성공하면_다시_1번째부터_센다() {
+        flusher = new StateFlusher(service, repository, transactions, clock, StateFlusher.DEFAULT_WARN_EVERY, 1000);
+        handleState(msg.equipStatus(EQUIP, "RUN"));
+        repository.failWith = new TransactionSystemException("가짜: 원인 없음");
+        flusher.flush();
+        flusher.flush();
+        repository.failWith = null;
+        assertThat(flusher.flush()).isEqualTo(Result.OK);
+
+        clock.advance(Duration.ofSeconds(1));
+        handleState(msg.equipStatus(EQUIP, "IDLE"));
+        repository.failWith = new TransactionSystemException("가짜: 원인 없음");
+        flusher.flush();
+
+        assertThat(noCauseWarnings()).hasSize(2); // 1번째, 성공 뒤 다시 1번째
+        assertThat(noCauseWarnings().get(1)).contains("tx_no_cause_count=1");
+    }
+
     // ---------- 도우미 ----------
 
     private TrackingService batchService(StateChangeBuffer buffer) {
@@ -300,6 +417,10 @@ class StateFlusherTest {
 
     private List<String> lines(Level level) {
         return logs.list.stream().filter(e -> e.getLevel() == level).map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    private List<String> noCauseWarnings() {
+        return lines(Level.WARN).stream().filter(l -> l.contains("tx_no_cause_count=")).toList();
     }
 
     private List<String> dropWarnings() {
@@ -328,6 +449,8 @@ class StateFlusherTest {
         final AtomicInteger inside = new AtomicInteger();
         final AtomicInteger maxInside = new AtomicInteger();
         volatile boolean blockFirstCall;
+        /** null 이 아니면 모든 호출이 이 예외로 실패한다(#27) */
+        volatile RuntimeException failWith;
         final CountDownLatch entered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
 
@@ -360,6 +483,9 @@ class StateFlusherTest {
                     blockFirstCall = false;
                     entered.countDown();
                     await(release);
+                }
+                if (failWith != null) {
+                    throw failWith;
                 }
                 if (failNext.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
                     throw new TransientDataAccessResourceException("DB 잠시 끊김(가짜)");
