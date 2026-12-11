@@ -26,13 +26,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -189,6 +192,110 @@ class StateFlusherPostgresTest {
         assertThat(flusher.stats().rowsDropped()).isEqualTo(5); // 상태 3 + 이력 2
     }
 
+    // ---------- 안전장치: 일시 오류가 아닌 묶음 전체 실패가 연속 N번(기본 3, 가정) ----------
+
+    /** 검사기와 DB 가 모르는, DataIntegrityViolation 이 아닌 한 행 실패(예: 값 변환 오류)를 흉내 낸다 */
+    @Test
+    void 일시_오류가_아닌_실패가_연속_3번이면_행마다_써서_범인을_떼어_내고_나머지는_저장한다() {
+        repository.agvRule = ids -> ids.contains("AGV-B02") ? new InvalidDataAccessApiUsageException("가짜: 이 행만 늘 실패") : null;
+
+        for (int cycle = 1; cycle <= 2; cycle++) {
+            clock.advance(Duration.ofSeconds(1));
+            sendAgvs("N-" + cycle, "N-" + cycle, "N-" + cycle);
+            assertThat(flusher.flush()).as("%d번째", cycle).isEqualTo(Result.FAILED);
+        }
+        assertThat(count(jdbc, "agv_state")).isZero();
+        assertThat(warnings("isolate")).isEmpty();
+
+        clock.advance(Duration.ofSeconds(1));
+        sendAgvs("N-3", "N-3", "N-3");
+        assertThat(flusher.flush()).isEqualTo(Result.OK); // 3번째: 행마다 써서 가려낸다
+
+        assertThat(jdbc.queryForList("SELECT agv_id || ':' || last_node_id FROM agv_state ORDER BY agv_id",
+                String.class)).containsExactly("AGV-B01:N-3", "AGV-B03:N-3");
+        assertThat(warnings("isolate")).hasSize(1);
+        assertThat(lines(Level.ERROR)).singleElement().asString().contains("key=AGV-B02").contains("sql_state=-");
+        StateFlushStats.Snapshot stats = flusher.stats();
+        assertThat(stats.flushFail()).isEqualTo(2);
+        assertThat(stats.failNontransient()).isEqualTo(2);
+        assertThat(stats.flushOk()).isEqualTo(1);
+        assertThat(stats.rowsDropped()).isEqualTo(1);
+        assertThat(stats.keysSeparate()).isEqualTo(1);
+
+        clock.advance(Duration.ofSeconds(1));
+        sendAgvs("N-4", "N-4", "N-4");
+        repository.agvCalls.clear();
+        assertThat(flusher.flush()).isEqualTo(Result.OK); // 다음 주기부터는 본 묶음 + 따로
+
+        assertThat(repository.agvCalls.stream().map(Set::copyOf).toList())
+                .containsExactly(Set.of("AGV-B01", "AGV-B03"), Set.of("AGV-B02"));
+    }
+
+    @Test
+    void 일시_오류와_연결_실패에서는_행마다_가려내지_않는다() {
+        assertNeverIsolates(new TransientDataAccessResourceException("가짜: 잠시 끊김"));
+        setUp();
+        assertNeverIsolates(new DataAccessResourceFailureException("가짜: 연결 실패")); // 분류는 NONTRANSIENT 지만 연결 오류
+    }
+
+    @Test
+    void 일시_오류가_끼면_연속이_끊겨_처음부터_다시_센다() {
+        RuntimeException suspect = new InvalidDataAccessApiUsageException("가짜: 범인 행");
+        RuntimeException transientError = new TransientDataAccessResourceException("가짜: 잠시 끊김");
+        List<RuntimeException> perCycle = List.of(suspect, suspect, transientError, suspect, suspect);
+        for (RuntimeException e : perCycle) {
+            clock.advance(Duration.ofSeconds(1));
+            sendAgvs("N", "N", "N");
+            repository.agvRule = ids -> e;
+            assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+        }
+        assertThat(repository.agvCalls).allSatisfy(ids -> assertThat(ids).hasSize(3)); // 아직 행마다 쓰지 않았다
+
+        clock.advance(Duration.ofSeconds(1));
+        sendAgvs("N", "N", "N");
+        repository.agvRule = ids -> suspect;
+        flusher.flush(); // 일시 오류 뒤 3번째 연속
+
+        assertThat(repository.agvCalls).anySatisfy(ids -> assertThat(ids).hasSize(1));
+    }
+
+    @Test
+    void 행마다_쓰기도_통째로_실패하면_되돌리고_다음에_다시_센다() {
+        repository.agvRule = ids -> ids.size() > 1
+                ? new InvalidDataAccessApiUsageException("가짜: 묶음 실패")
+                : new DataAccessResourceFailureException("가짜: 행마다 쓰는 중 연결 끊김");
+
+        for (int cycle = 1; cycle <= 3; cycle++) {
+            clock.advance(Duration.ofSeconds(1));
+            sendAgvs("N", "N", "N");
+            assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+        }
+        assertThat(repository.agvCalls).anySatisfy(ids -> assertThat(ids).hasSize(1)); // 3번째에 가려내기를 해 봤다
+        assertThat(count(jdbc, "agv_state")).isZero();
+        assertThat(flusher.stats().pendingKeys()).isEqualTo(3); // 되돌렸다
+        assertThat(flusher.stats().keysSeparate()).isZero();
+        assertThat(flusher.stats().flushFail()).isEqualTo(3);
+
+        repository.agvCalls.clear();
+        for (int cycle = 4; cycle <= 5; cycle++) {
+            flusher.flush();
+        }
+        assertThat(repository.agvCalls).allSatisfy(ids -> assertThat(ids).hasSize(3)); // 가려내기 뒤 다시 1부터 센다
+        flusher.flush(); // 6번째 = 새로 센 3번째
+        assertThat(repository.agvCalls).anySatisfy(ids -> assertThat(ids).hasSize(1));
+    }
+
+    @Test
+    void 가려내기까지의_횟수는_설정으로_바꾼다() {
+        flusher = new StateFlusher(service, repository, transactions, clock, StateFlusher.DEFAULT_WARN_EVERY, 1);
+        repository.agvRule = ids -> ids.contains("AGV-B02") ? new InvalidDataAccessApiUsageException("가짜: 이 행만 늘 실패") : null;
+        sendAgvs("N", "N", "N");
+
+        assertThat(flusher.flush()).isEqualTo(Result.OK); // 1번째 실패에서 바로 가려낸다
+
+        assertThat(count(jdbc, "agv_state")).isEqualTo(2);
+    }
+
     /** 사용자 지시 "나": 계속 실패하는 키가 있어도 나머지는 매 주기 한 번의 묶음 저장으로 끝난다 */
     @Test
     void 한_키가_10주기_연속_실패해도_나머지_행은_매_주기_묶음_한_번으로_저장된다() {
@@ -315,8 +422,25 @@ class StateFlusherPostgresTest {
         handleState(msg.agvState("AGV-B03", headerId).with("lastNodeId", b03));
     }
 
+    /** 같은 예외로 5주기 연속 실패시켜도 행마다 쓰지 않는다(AGV 호출이 늘 3행 묶음) */
+    private void assertNeverIsolates(RuntimeException error) {
+        repository.agvRule = ids -> error;
+        for (int cycle = 1; cycle <= 5; cycle++) {
+            clock.advance(Duration.ofSeconds(1));
+            sendAgvs("N-" + cycle, "N-" + cycle, "N-" + cycle);
+            assertThat(flusher.flush()).isEqualTo(Result.FAILED);
+        }
+        assertThat(repository.agvCalls).hasSize(5).allSatisfy(ids -> assertThat(ids).hasSize(3));
+        assertThat(flusher.stats().keysSeparate()).isZero();
+        assertThat(warnings("isolate")).isEmpty();
+    }
+
     private List<String> errors(String table) {
         return lines(Level.ERROR).stream().filter(l -> l.contains("table=" + table)).toList();
+    }
+
+    private List<String> warnings(String marker) {
+        return lines(Level.WARN).stream().filter(l -> l.contains(marker)).toList();
     }
 
     private void handleState(Msg m) {
@@ -337,6 +461,8 @@ class StateFlusherPostgresTest {
         final List<List<String>> agvCalls = new CopyOnWriteArrayList<>();
         final List<List<String>> eventCalls = new CopyOnWriteArrayList<>();
         volatile RuntimeException failAgv;
+        /** AGV 호출의 키 목록을 보고 던질 예외를 고른다. null 이면 정상 저장 */
+        volatile Function<List<String>, RuntimeException> agvRule = ids -> null;
 
         RecordingRepository(JdbcTemplate jdbc) {
             super(jdbc);
@@ -354,6 +480,10 @@ class StateFlusherPostgresTest {
             agvCalls.add(ids);
             if (failAgv != null) {
                 throw failAgv;
+            }
+            RuntimeException ruled = agvRule.apply(ids);
+            if (ruled != null) {
+                throw ruled;
             }
             super.saveAgvStates(states);
         }
