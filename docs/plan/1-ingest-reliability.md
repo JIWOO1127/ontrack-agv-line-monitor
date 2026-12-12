@@ -487,7 +487,7 @@ PC에서 미리 할 일 (측정 전)
 | 2-b | 바뀜 표시와 꺼내기(메모리), 상태 입구 `handleState`·`markCommLost` | #22 | #23 | 머지됨 (2026-12-09) |
 | 2-c-1 | 주기 묶음 저장기, 묶음 전체 실패 처리, WARN·INFO, 통계, 종료 저장 | #24 | #26 | 머지됨 (2026-12-10) |
 | 2-c-2 A | 한 행 실패 savepoint, 따로 쓰는 키(떼어 내기·돌려보내기), ERROR 간격 | #25 | #28 | 머지됨 (2026-12-10) |
-| 2-c-2 B | 안전장치(일시·연결 오류가 아닌 실패 연속 N번이면 행마다 가려내기) | #27 | - | 예정. `main`에 없다. 로컬 브랜치 `feat/27-state-flusher-isolate`(push 안 함). 2-d에서 확인한 실제 예외로 판정 목록을 고친 뒤 올린다 |
+| 2-c-2 B | 안전장치(일시·연결 오류가 아닌 실패 연속 N번이면 행마다 가려내기) | #27 | - | 구현함, PR 전. 브랜치 `feat/27-flusher-rollback-fail`. DB를 끄는 측정(2026-12-11)으로 판정을 고쳤다(아래 "2-c-2 B 결과") |
 | 2-d | 저장 방식 설정, 시작·종료 순서, 요약 로그 키, 형식 문서 | #29 | - | 리뷰 전 (브랜치 `feat/29-state-write-mode`) |
 | 문서 | ADR-0024(부록 A) | - | - | 재측정 1 뒤 문서 PR로(2-d에서 뗌) |
 
@@ -563,7 +563,7 @@ PC에서 미리 할 일 (측정 전)
   - 본 묶음 뒤, **같은 트랜잭션 안에서** 따로 쓰는 키만 키마다 savepoint로 쓴다(2-c-2에서 바꿈, 처음 판은 "본 묶음 커밋 뒤 별도 트랜잭션"). 이번 주기에 그 키의 행이 모두 성공하면 목록에서 빼서 다음 주기부터 본 묶음으로 돌린다. 실패한 행은 버리고 `flush_rows_dropped` +1. 큐에 되돌리지 않는다: 값은 메모리에 있고, 그 키가 다시 바뀜으로 표시되면(정상 장비는 1초마다, 가정) 다시 쓴다.
   - 이력 행이 실패하면(같은 이력은 다시 써도 또 실패) 그 행은 버리고 `flush_rows_dropped` +1. 그 설비는 따로 쓰는 키가 되어 다음부터 이력도 본 묶음 밖에서 쓴다.
   - 주기당 커밋은 1번(본 묶음과 따로 쓰는 키가 같은 커밋).
-  - 안전장치(**예정, 2-c-2 B #27. `main`에 없다**, 사용자 지시): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 3번(가정)이면 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 그때까지는 `DataIntegrityViolationException`이 아닌 이유로 한 행이 계속 실패하면 묶음 전체가 계속 실패할 수 있다. 아래 "2-c-2 B".
+  - 안전장치(2-c-2 B #27, 사용자 지시): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 3번(가정)이면 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 아래 "2-c-2 B 결과".
 - 분류가 실제로 이렇게 오는지: 2-a에서 확인(아래 2-a 결과).
 
 **정상 종료 (D38).** `TrackingRunner.stop()` 순서.
@@ -712,13 +712,26 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
 - 일부러 틀리게 바꿔 본 검증 7개 모두 테스트가 잡았다: M2 떼어 내기 끔, M3 돌려보내기 안 함, M4 savepoint 없이 행마다, M5 ERROR 매번, M5b 돌아가도 다시 안 셈, M8 떼어 낸 설비 이력을 본 묶음에, M9 행마다 다시 쓸 때 따로 쓰는 키 빠뜨림.
 - 백엔드 전체: 1,305개, 실패 0, 건너뜀 45(masterdata·plan·user 모듈, 2-c-1 때와 같은 수).
 
-**2-c-2 B (#27, 예정. `main`에 없다).** 아래는 로컬 브랜치 `feat/27-state-flusher-isolate`에 만들어 둔 내용이다. 올리기 전에 "2-d 결과"의 실제 예외로 판정 목록을 다시 본다.
+**2-c-2 B 결과 (#27, 2026-12-11, PR 전).** 브랜치 `feat/27-flusher-rollback-fail`(main `df244b4`에서 시작). 나누기 전 작업(`5dbdc86`)에서 안전장치 부분만 옮기고, DB를 끄는 측정으로 판정을 고쳤다.
 - 안전장치(사용자 지시 12-09): 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 `isolateAfter`번(기본 3, **가정**: 1~2번은 우연일 수 있고 주기 1초면 약 3초 안에 떼어 낸다, 잰 값 아님)이면, 그 주기에 행마다 savepoint로 한 번 써서 범인 행을 가려낸다. 가려내면 그 키를 떼어 내고 나머지는 커밋한다(결과는 성공). 행마다 쓰기도 통째로 실패하면 되돌리고 다음 주기에 다시 한다.
-- "일시 오류·연결 오류" 판정(`isTransientOrConnection`, 예외 사슬 전체, **가정으로 만든 목록**): `TransientDataAccessException`, `DataAccessResourceFailureException`, `CannotCreateTransactionException`, `TransactionTimedOutException`, JDBC `SQLTransientException`·`SQLRecoverableException`·`SQLNonTransientConnectionException`, SQLState `08xxx`(연결)·`57014`(문장 시간 초과)·`57P0x`(서버 종료 중). 이런 실패는 연속을 끊는다.
+- "일시 오류·연결 오류" 판정(`isTransientOrConnection`, 예외 사슬 전체): `TransientDataAccessException`, `DataAccessResourceFailureException`, `CannotCreateTransactionException`, `TransactionTimedOutException`, JDBC `SQLTransientException`·`SQLRecoverableException`·`SQLNonTransientConnectionException`, SQLState `08xxx`(연결)·`57014`(문장 시간 초과)·`57P0x`(서버 종료 중). 이런 실패는 연속을 끊는다. 예외 종류와 SQLState로만 판정한다. 메시지 문자열은 보지 않는다(드라이버 언어마다 다르다).
+- **고친 것: `TransactionSystemException`이면 `getApplicationException()` 사슬도 같은 규칙으로 본다.**
+  - 측정(2026-12-11, 임시 `postgres:17` 컨테이너를 끄기 50번 = `docker stop`·`docker kill`·Testcontainers stop × 저장 주기 200ms·1,000ms, HikariCP 7.0.2 + pgjdbc 42.7.14 + `JdbcTransactionManager`): 저장 실패 192건 중 150건은 `CannotCreateTransactionException`(SQLState `08001`·`08003`), 42건은 `TransactionSystemException`("롤백 실패")이었다.
+  - 그 42건은 모두 `getCause()` 쪽이 `SQLException`(SQLState 없음, 풀이 닫아 버린 커넥션)뿐이고, 진짜 원인은 `getApplicationException()` 쪽에만 있었다(`DataAccessResourceFailureException` ← SQLState `08006`, `docker stop`에서는 `57P01`도). 고치기 전 판정은 42건 모두 "일시·연결 오류 아님"이었다. 2-d 결과의 "확인 필요"(롤백 실패의 사슬에 `08xxx`가 있는지)의 답이다: `getCause()` 사슬에는 없다.
+  - 고치기 전의 영향: DB를 끌 때마다 연속 수가 1 올라간다. 바로 뒤 실패가 `CannotCreateTransactionException`이라 0으로 돌아가므로 기본값 3에서는 안전장치까지 가지 않았다(측정: 따로 쓰는 키 0). `isolateAfter`가 1이면 DB가 꺼졌을 때 행마다 쓰기를 시도한다(테스트로 확인).
+- **원인(`getApplicationException()`)이 없는 `TransactionSystemException`**(그리고 `getCause()` 사슬도 위 목록에 안 걸림): 일시·연결 오류로 보지 않는다. 실패로 세고(연속 수 +1), WARN을 따로 남긴다(`tx_no_cause_count=`, 처음 1번과 그 뒤 30번마다, 성공하면 다시 센다). 커밋 실패처럼 `getCause()`에 `08xxx`가 있으면 지금처럼 연결 오류다.
+- 가정으로 남은 것: SQLState `57014`는 한 번도 오지 않았다(끄기 50번, pause 8번에서 0건. 지금 설정에는 문장을 취소하는 시간 초과가 없다). `57P0x` 중 본 것은 `57P01`뿐이다(`docker stop`에서, `getApplicationException()` 쪽). `57P02`·`57P03`은 못 봤다. 임계값 3도 가정이다.
 - 연속 수는 성공, 일시·연결 오류, 가려내기를 한 번 해 본 뒤에 0이 된다. 그래서 가려내기가 실패해도 다음 가려내기는 다시 3번 뒤다.
 - 행마다 쓸 때는 일시·연결 오류만 밖으로 던지고(통째 실패), 그 밖의 예외는 `DataIntegrityViolationException`이 아니어도 그 행의 실패로 본다. 감수: 코드 오류로 모든 행이 실패하면 모든 키가 따로 쓰는 키가 되고 ERROR가 남는다.
-- 만들어 둔 테스트 5개: 3번째에 가려냄, 일시·연결 오류는 안 탐, 일시 오류가 끼면 다시 셈, 행마다 쓰기도 실패하면 되돌림, 횟수 설정. 변이 검증 7개(안전장치 안 탐, 일시 오류에도 탐, 가려내기 실패 때 되돌리지 않음, 일시 오류가 연속을 안 끊음, 행 실패를 DataIntegrityViolation만 받음, 행 실패가 연결 오류까지 삼킴, 가려내기 뒤 수를 안 지움).
-- 설정 연결(`isolateAfter`)은 아직 없다. B에서 넣는다.
+- 테스트.
+  - `StateFlusherDbDownPostgresTest` 4개(새 파일, 테스트마다 임시 컨테이너 + HikariCP): 쓰는 도중 DB를 끄면 롤백 실패가 오고 안전장치를 타지 않는다, 정상, 같은 묶음을 두 번 써도 결과가 같다, 빈 묶음. 컨테이너를 멈추는 장치는 테스트의 저장소 하위 클래스에만 있다. `DriverManagerDataSource`로는 "롤백 실패" 모양이 나오지 않아 풀을 쓴다.
+  - `StateFlusherPostgresTest` +6개: 옮겨 온 안전장치 5개(3번째에 가려냄, 일시·연결 오류는 안 탐, 일시 오류가 끼면 다시 셈, 행마다 쓰기도 실패하면 되돌림, 횟수 설정) + 원인 없는 `TransactionSystemException`을 연속 실패로 셈.
+  - `StateFlusherTest` +9개: 판정 6개(연결 오류인 `applicationException`, SQLState만 있는 경우, 제약 위반, 원인 없음, 메시지로 판정하지 않음, 겹치거나 서로 가리키는 사슬) + WARN 3개(1번째·31번째, 다른 실패에는 안 남김, 성공하면 다시 셈).
+  - 먼저 실패를 봤다: 고치기 전 코드에서 38개 중 7개 실패(DB 끄기 테스트는 "안전장치" WARN 1줄이 남아서 실패).
+  - 일부러 틀리게 바꿔 본 검증 4개 모두 테스트가 잡았다: `getApplicationException()`을 안 봄(4개 실패), 원인 없음 WARN을 매번 남김(3개), 원인이 없으면 연결 오류로 봄(4개), 성공해도 WARN 수를 안 지움(1개).
+  - DB 끄기 테스트를 5번 더 돌려 5번 모두 통과했다(매번 "롤백 실패" 모양이 나왔다).
+- 하지 않은 것: `isolateAfter`의 설정 연결(앱은 기본값 3으로 돈다. 3이 가정이라 설정으로 열 근거가 없다. 열지는 #34에서 정한다). 로그의 `type=`은 연결 오류여도 `OTHER`다(`IngestStats.classify`는 바꾸지 않음, #33).
+- **따로 낸 이슈 #32(이번에 고치지 않음):** 쓰는 도중 DB가 응답 없이 멈추면(`docker pause`) 예외가 오지 않고 저장 스레드가 기다린다(측정: 90초 내내, 그 이상은 재지 않음). 소켓 읽기·쿼리·트랜잭션 시간 초과가 모두 없다. 판정 규칙으로 풀 수 있는 일이 아니다.
 
 **2-d 결과 (#29, 2026-12-10).**
 - 설정 4개(`application.yml`, 환경 변수): `state-write-mode`(`TRACKING_STATE_WRITE_MODE`, 기본 `immediate`), `state-flush-interval`(`TRACKING_STATE_FLUSH_INTERVAL`, `1s`), `state-flush-event-queue-max`(`TRACKING_STATE_FLUSH_EVENT_QUEUE_MAX`, `10000`), `state-flush-warn-every`(`TRACKING_STATE_FLUSH_WARN_EVERY`, `30`).
@@ -738,8 +751,8 @@ flush_ms_sum= flush_ms_max= save_lat_n= save_lat_max_s= save_lat_b=…
     - 그래서 D38의 "구독 닫기" 뒤에도 메시지 1건이 처리 중일 수 있다. 그 콜백이 이미 `handleState` 안이면 마지막 저장의 꺼내기가 같은 잠금을 기다리므로 저장된다. 아직 들어가기 전이면 마지막 저장 뒤에 반영되어 **그 상태 메시지 1건은 저장되지 않는다**(재현하지 않음, 코드와 위 관찰로 추론). 상태는 다시 켠 뒤 1초 안에 다시 온다. 고치려면 Runner가 처리 중인 콜백 수를 세어 0이 될 때까지 기다리면 된다. 이번 PR에 넣지 않고 이슈 #30으로 미뤘다(2026-12-10 사용자 결정).
   - `@Transactional`은 시작할 때 커넥션을 잡는가(D33 가정): **그렇다. 단 풀이 DB가 꺼진 것을 안 뒤에 실패한다**(`StateBatchDbDownSpringTest`, 컨테이너를 끔, Hikari `connection-timeout` 500ms). 그때 `handle`(@Transactional)은 본문 전에 `CannotCreateTransactionException`(cause `SQLTransientConnectionException`)으로 실패하고 메모리가 바뀌지 않는다. 끈 직후에는 풀에 남은 커넥션을 받아 시작하고, SQL을 보내지 않으면 실패하지 않았다(처음 쓴 테스트가 이것 때문에 실패했다).
   - DB가 꺼져도 `batch`의 상태 처리와 끊김 판정은 계속되는가: **그렇다**(같은 테스트). 끈 뒤 상태 메시지가 메모리에 반영되고, 판정 시간이 지나면 설비·라인이 COMM_LOST가 된다. 저장기는 실패를 WARN으로 남기고 되돌린다(`flush_pending` ≥ 2).
-  - DB가 꺼졌을 때 저장기가 받는 예외(#27의 전제): 끈 직후 1번 `TransactionSystemException: JDBC rollback failed`(실행에 따라 안 나오기도 함, 사슬은 확인하지 못함), 그 뒤 계속 `CannotCreateTransactionException` ← `SQLTransientConnectionException`(SQLState `08001`) ← `PSQLException`(`08001`) ← `ConnectException` 또는 `EOFException`. **둘 다 `IngestStats.classify`로는 OTHER다.** #27의 판정 목록에 `CannotCreateTransactionException`과 SQLState `08xxx`는 이미 있다. `TransactionSystemException`(롤백 실패)의 사슬에 `08xxx`가 있는지는 확인 필요다(없으면 "일시·연결 오류가 아닌 실패"로 세어 연속 수를 올린다).
-  - 재지 않은 것: DB가 응답 없이 멈춘 경우(연결은 되는데 답이 없음, 컨테이너 pause). 이때 저장 스레드는 드라이버가 돌아올 때까지 멈출 수 있다(가정). 저장은 서비스 잠금 밖이라 상태 처리는 막지 않는다(2-c-1 테스트).
+  - DB가 꺼졌을 때 저장기가 받는 예외(#27의 전제): 끈 직후 1번 `TransactionSystemException: JDBC rollback failed`(실행에 따라 안 나오기도 함, 사슬은 확인하지 못함), 그 뒤 계속 `CannotCreateTransactionException` ← `SQLTransientConnectionException`(SQLState `08001`) ← `PSQLException`(`08001`) ← `ConnectException` 또는 `EOFException`. **둘 다 `IngestStats.classify`로는 OTHER다.** #27의 판정 목록에 `CannotCreateTransactionException`과 SQLState `08xxx`는 이미 있다. `TransactionSystemException`(롤백 실패)의 사슬에 `08xxx`가 있는지는 확인 필요다(없으면 "일시·연결 오류가 아닌 실패"로 세어 연속 수를 올린다). → 2-c-2 B 결과: `getCause()` 사슬에는 없고 `getApplicationException()` 쪽에 있다. 그쪽도 보게 고쳤다.
+  - 재지 않은 것: DB가 응답 없이 멈춘 경우(연결은 되는데 답이 없음, 컨테이너 pause). 이때 저장 스레드는 드라이버가 돌아올 때까지 멈출 수 있다(가정). → 2026-12-11에 쟀다: 쓰는 도중에 멈추면 90초 내내 기다렸다(#32). 저장은 서비스 잠금 밖이라 상태 처리는 막지 않는다(2-c-1 테스트).
 - 테스트: `TrackingRunnerStateFlushTest` 14개(가짜 저장소·구독자: 라우팅 3, 주기 저장 1, 종료 순서 4, 설정 오류 3, 요약 줄 3), `StateBatchShutdownSpringTest` 2개, `StateBatchDbDownSpringTest` 1개, `PahoCloseMosquittoTest` 2개, `test_ingest_log.py` 1개(새 키가 든 줄. 파서가 모르는 키를 무시하므로 처음부터 통과했다. 형식을 고정하는 테스트다).
 - 먼저 실패 확인: 동작 없는 뼈대(생성자·메서드 시그니처)만 두고 돌려 새 Java 테스트 17개 중 14개 실패를 본 뒤 구현했다(그때의 Paho 테스트는 "기다린다"로 썼다가 관찰 결과에 맞춰 고쳤다).
 - 일부러 틀리게 바꿔 본 검증 9개 모두 `TrackingRunnerStateFlushTest`가 잡았다: M1 batch 상태도 `handle`로, M2 batch 사건도 `handleState`로, M3 batch 판정을 `checkCommLost`로, M4 마지막 저장을 구독 닫기보다 먼저, M5 요약 줄을 마지막 저장보다 먼저, M6 판정 멈춤을 마지막 저장 뒤로, M7 마지막 저장 안 함, M8 저장 스레드를 켜지 않음, M9 `immediate` 종료에 요약 줄을 더함. 스크립트 `C:\study\ontrack-evidence\2026-12-10-state-flusher\mutate_2d.py`.

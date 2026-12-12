@@ -9,19 +9,30 @@ import com.sfaas3.team3.tracking.service.IngestStats.FailType;
 import com.sfaas3.team3.tracking.service.StateBatch.Marked;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -39,6 +50,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>따로 쓰는 키: 한 번 실패한 키는 다음 주기부터 본 묶음에서 빼서, 같은 트랜잭션 안에서 본 묶음 뒤에 savepoint 로 하나씩
  *       쓴다. 이번 주기에 그 키의 행이 모두 성공하면 본 묶음으로 돌린다. 그래서 한 키가 계속 실패해도 나머지는 매 주기
  *       묶음 한 번 + 커밋 한 번이다. 설비 키는 그 설비의 이력 행도 함께 따로 쓴다. (2-c-2)</li>
+ *   <li>안전장치: 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속 isolateAfter 번이면, 행마다 savepoint 로 한 번 써서
+ *       범인 행을 가려낸다. 행마다 쓰기도 통째로 실패하면 되돌리고 다음 주기에 다시 한다. (2-c-2)</li>
+ *   <li>롤백·커밋 실패(TransactionSystemException): 진짜 원인은 getApplicationException() 에 따로 들어 있다. 그 사슬도
+ *       같은 규칙으로 본다. 원인이 없으면 일시·연결 오류로 보지 않고 실패로 세며 WARN 을 남긴다. (#27)</li>
  *   <li>한 행 실패 ERROR(이력 행 포함)는 "표:키"마다 처음 1번과 그 뒤 warnEvery 번마다. 그 키가 본 묶음으로 돌아가면 다시 센다.</li>
  * </ul>
  *
@@ -53,6 +68,11 @@ public class StateFlusher {
 
     /** WARN 간격 기본값(D35): 주기 1초면 30초마다 1줄(계산) */
     public static final int DEFAULT_WARN_EVERY = 30;
+    /**
+     * 안전장치가 행마다 가려내기까지의 연속 실패 수 기본값. 3은 가정이다(잰 값 아님): 1~2번은 우연한 실패일 수 있고,
+     * 주기 1초면 약 3초 안에 범인 행을 떼어 낸다(계산). 설정에는 아직 연결하지 않았다(앱은 이 기본값으로 돈다).
+     */
+    public static final int DEFAULT_ISOLATE_AFTER = 3;
 
     static final String EQUIPMENT_STATE = "equipment_state";
     static final String EQUIPMENT_EVENT = "equipment_event";
@@ -75,6 +95,7 @@ public class StateFlusher {
     private final TransactionTemplate savepoint; // 한 행 = 한 savepoint (같은 트랜잭션 안)
     private final Clock clock;
     private final int warnEvery;
+    private final int isolateAfter;
     private final StateFlushStats stats = new StateFlushStats();
 
     // 따로 쓰는 키(사용자 지시 "나"). flush 잠금 안에서만 바꾸지만 stats() 가 다른 스레드에서 크기를 읽으므로 동시 Set
@@ -88,14 +109,25 @@ public class StateFlusher {
     private Instant failingSince;
     private long lastEventsDropped;
     private int dropStreak;
+    private int suspectStreak; // 일시 오류·연결 오류가 아닌 묶음 전체 실패가 연속된 수(안전장치 용)
+    private int txNoCauseCount; // 원인 없는 TransactionSystemException 으로 실패한 수(WARN 간격 용). 성공하면 0
 
-    /**
-     * @param warnEvery 연속 실패·이력 버림 WARN, 한 행 실패 ERROR 간격. 첫 번째와 그 뒤 이 수마다 1줄 (설정 연결은 2-d)
-     */
     public StateFlusher(TrackingService service, TrackingRepository repository,
                         PlatformTransactionManager transactionManager, Clock clock, int warnEvery) {
+        this(service, repository, transactionManager, clock, warnEvery, DEFAULT_ISOLATE_AFTER);
+    }
+
+    /**
+     * @param warnEvery    연속 실패·이력 버림 WARN, 한 행 실패 ERROR 간격. 첫 번째와 그 뒤 이 수마다 1줄 (설정 연결은 2-d)
+     * @param isolateAfter 일시 오류가 아닌 묶음 전체 실패가 이 수만큼 연속이면 행마다 써서 범인 행을 가려낸다 (설정 연결 없음)
+     */
+    public StateFlusher(TrackingService service, TrackingRepository repository,
+                        PlatformTransactionManager transactionManager, Clock clock, int warnEvery, int isolateAfter) {
         if (warnEvery < 1) {
             throw new IllegalArgumentException("WARN 간격은 1 이상이어야 한다: " + warnEvery);
+        }
+        if (isolateAfter < 1) {
+            throw new IllegalArgumentException("가려내기까지의 연속 실패 수는 1 이상이어야 한다: " + isolateAfter);
         }
         this.service = service;
         this.repository = repository;
@@ -104,6 +136,7 @@ public class StateFlusher {
         this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED); // 바깥 트랜잭션 안의 savepoint
         this.clock = clock;
         this.warnEvery = warnEvery;
+        this.isolateAfter = isolateAfter;
         this.lastEventsDropped = service.stateEventsDropped();
     }
 
@@ -158,9 +191,20 @@ public class StateFlusher {
         try {
             written = write(drained); // 서비스 잠금 밖
         } catch (RuntimeException e) {
-            service.requeueStateChanges(drained); // 처음 표시 시각 그대로, 이력은 큐 앞으로. 값은 다음에 메모리에서 다시 읽는다
-            failed(e, System.nanoTime() - started);
-            return Result.FAILED;
+            RuntimeException failure = e;
+            written = null;
+            if (isolateDue(e)) {
+                try {
+                    written = writeIsolated(drained); // 안전장치: 행마다 savepoint 로 한 번 써서 범인 행을 가려낸다
+                } catch (RuntimeException again) {
+                    failure = again; // 행마다 쓰기도 통째로 실패: 아래에서 되돌린다
+                }
+            }
+            if (written == null) {
+                service.requeueStateChanges(drained); // 처음 표시 시각 그대로, 이력은 큐 앞으로. 값은 다음에 메모리에서 다시 읽는다
+                failed(failure, System.nanoTime() - started);
+                return Result.FAILED;
+            }
         }
         succeeded(drained, written, System.nanoTime() - started);
         return Result.OK;
@@ -182,6 +226,46 @@ public class StateFlusher {
             // 어느 행인지는 드라이버 메시지(언어마다 다름) 대신 행마다 savepoint 로 다시 써서 찾는다
             return tx.execute(status -> writeOneByOne(drained));
         }
+    }
+
+    /**
+     * 안전장치를 탈 차례인지. 일시 오류·연결 오류면 연속을 끊는다. 아니면 세고, isolateAfter 번째면 true 와 함께 0으로 되돌린다
+     * (가려내기가 실패해도 다음 가려내기는 다시 isolateAfter 번 뒤).
+     */
+    private boolean isolateDue(RuntimeException e) {
+        if (isTransientOrConnection(e)) {
+            suspectStreak = 0;
+            return false;
+        }
+        suspectStreak++;
+        warnIfTransactionFailedWithoutCause(e);
+        if (suspectStreak < isolateAfter) {
+            return false;
+        }
+        log.warn("안전장치: 일시 오류가 아닌 묶음 전체 실패가 연속 {}번이라 행마다 나눠 써서 범인 행을 가려낸다 "
+                + "isolate_after={} cause={}", suspectStreak, isolateAfter, e.toString());
+        suspectStreak = 0;
+        return true;
+    }
+
+    /**
+     * 원인(applicationException)이 없는 TransactionSystemException 이면 WARN. 처음 1번과 그 뒤 warnEvery 번마다.
+     * 일시·연결 오류가 아니라고 판정한 뒤에만 부른다(커밋 실패처럼 getCause() 에 연결 오류가 있으면 여기 오지 않는다).
+     */
+    private void warnIfTransactionFailedWithoutCause(RuntimeException e) {
+        if (!hasTransactionFailureWithoutCause(e)) {
+            return;
+        }
+        txNoCauseCount++;
+        if (isWarnTurn(txNoCauseCount)) {
+            log.warn("원인을 알 수 없는 트랜잭션 실패(TransactionSystemException 에 applicationException 없음): "
+                            + "일시·연결 오류로 보지 않고 실패로 센다 tx_no_cause_count={} suspect_streak={} sql_state={} cause={}",
+                    txNoCauseCount, suspectStreak, sqlState(e), e.toString());
+        }
+    }
+
+    private Written writeIsolated(StateBatch drained) {
+        return tx.execute(status -> writeOneByOne(drained)); // 한 트랜잭션, 행마다 savepoint. 커밋 1번
     }
 
     /** 본 묶음(따로 쓰는 키가 아닌 것) 또는 따로 쓰는 키만. 설비 키는 그 설비의 이력도 같은 쪽으로 보낸다 */
@@ -238,8 +322,9 @@ public class StateFlusher {
     }
 
     /**
-     * 한 행을 savepoint 안에서 쓴다. DataIntegrityViolation 은 그 행의 실패로 보고 savepoint 까지만 되돌린다.
-     * 그 밖의 예외는 밖으로 나가 트랜잭션 전체를 실패시킨다(되돌리고 다음 주기에).
+     * 한 행을 savepoint 안에서 쓴다.
+     * 일시 오류·연결 오류는 그 행 탓이 아니므로 밖으로 던져 트랜잭션 전체를 실패시킨다(되돌리고 다음 주기에).
+     * 그 밖의 예외(DataIntegrityViolation, 안전장치가 찾는 값 변환 오류 등)는 그 행의 실패로 보고 savepoint 까지만 되돌린다.
      *
      * @return 썼으면 true
      */
@@ -247,7 +332,10 @@ public class StateFlusher {
         try {
             savepoint.executeWithoutResult(status -> write.run()); // NESTED: 시작에 SAVEPOINT, 실패하면 ROLLBACK TO SAVEPOINT
             return true;
-        } catch (DataIntegrityViolationException e) {
+        } catch (RuntimeException e) {
+            if (isTransientOrConnection(e)) {
+                throw e;
+            }
             written.failures.add(new RowFailure(table, key, e)); // 바깥 트랜잭션은 계속 쓸 수 있다
             return false;
         }
@@ -255,6 +343,8 @@ public class StateFlusher {
 
     private void succeeded(StateBatch drained, Written written, long nanos) {
         Instant committedAt = clock.instant();
+        suspectStreak = 0;
+        txNoCauseCount = 0;
         int previousStreak = stats.succeeded(nanos, written.equipments, written.lines, written.agvs, written.events,
                 written.failures.size());
         // save_lat: 커밋에 성공한 상태 행마다 (커밋 시각 − 처음 표시 시각). 실패 뒤 다시 쓴 행은 기다린 시간이 들어간다
@@ -307,7 +397,7 @@ public class StateFlusher {
         if (isWarnTurn(count)) {
             log.error("상태 저장 한 행 실패: 그 행만 버리고 나머지는 커밋했다. 이 키는 다음 주기부터 따로 쓴다 "
                             + "table={} key={} count={} sql_state={} cause={}", f.table(), f.key(), count,
-                    sqlState(f.error()), f.error().getMostSpecificCause().getMessage());
+                    sqlState(f.error()), causeMessage(f.error()));
         }
     }
 
@@ -330,6 +420,55 @@ public class StateFlusher {
         return streak == 1 || (streak - 1) % warnEvery == 0; // 1, 1+warnEvery, 1+2·warnEvery, ...
     }
 
+    /**
+     * 그 행 탓이 아닌 실패인지: 일시 오류(시간 초과·잠금 등), 연결 실패. 예외 사슬 전체를 본다.
+     * DataAccessResourceFailureException(연결 실패)은 IngestStats.classify 로는 NONTRANSIENT 지만 여기서는 연결 오류로 본다.
+     * SQLState 08xxx = 연결 오류, 57014 = 문장 시간 초과, 57P0x = 서버 종료 중(PostgreSQL).
+     *
+     * <p>TransactionSystemException(롤백·커밋 실패)이면 getApplicationException() 사슬도 같은 규칙으로 본다(#27).
+     * 쓰는 도중 DB 가 꺼지면 "쓰기 실패(연결 오류) → 롤백도 실패"가 되는데, 이때 getCause() 는 롤백이 실패한 이유
+     * (닫힌 커넥션, SQLState 없음)이고, 처음의 쓰기 실패는 getApplicationException() 에만 있다(측정 2026-12-11).
+     * 판정은 예외 종류와 SQLState 로만 한다. 메시지 문자열은 보지 않는다(드라이버 언어마다 다르다).
+     */
+    static boolean isTransientOrConnection(Throwable e) {
+        return isTransientOrConnection(e, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /** seen: 이미 본 예외. 사슬이 자기 자신이나 서로를 가리켜도 끝나게 한다 */
+    private static boolean isTransientOrConnection(Throwable e, Set<Throwable> seen) {
+        for (Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+            if (t instanceof TransientDataAccessException || t instanceof DataAccessResourceFailureException
+                    || t instanceof CannotCreateTransactionException || t instanceof TransactionTimedOutException
+                    || t instanceof SQLTransientException || t instanceof SQLRecoverableException
+                    || t instanceof SQLNonTransientConnectionException) {
+                return true;
+            }
+            if (t instanceof SQLException sql && sql.getSQLState() != null) {
+                String state = sql.getSQLState();
+                if (state.startsWith("08") || state.equals("57014") || state.startsWith("57P")) {
+                    return true;
+                }
+            }
+            // 롤백·커밋 실패: 트랜잭션 안에서 먼저 난 예외는 getCause() 가 아니라 여기에 들어 있다
+            if (t instanceof TransactionSystemException tx && tx.getApplicationException() != null
+                    && isTransientOrConnection(tx.getApplicationException(), seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 사슬 안에 applicationException 이 없는 TransactionSystemException 이 있는지 */
+    private static boolean hasTransactionFailureWithoutCause(Throwable e) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+            if (t instanceof TransactionSystemException tx && tx.getApplicationException() == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** SQLState 는 바깥 Spring 예외에 없고 안쪽 SQLException 에 있다(2-a 결과). 없으면 "-" */
     static String sqlState(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
@@ -340,11 +479,15 @@ public class StateFlusher {
         return "-";
     }
 
+    private static String causeMessage(RuntimeException e) {
+        return e instanceof DataAccessException d ? d.getMostSpecificCause().getMessage() : e.toString();
+    }
+
     private static String seconds(Duration d) {
         return BigDecimal.valueOf(d.toMillis(), 3).stripTrailingZeros().toPlainString() + "s";
     }
 
-    private record RowFailure(String table, String key, DataIntegrityViolationException error) {
+    private record RowFailure(String table, String key, RuntimeException error) {
     }
 
     /** 한 트랜잭션에서 쓴 것. flush 잠금 안의 지역 값이라 동시 자료구조가 필요 없다 */
