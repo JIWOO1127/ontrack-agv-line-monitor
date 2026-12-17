@@ -43,6 +43,7 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-team3}
       DB_USER: ${DB_USER:-team3}
       DB_PASSWORD: ${DB_PASSWORD:-team3-local-only}
+      DB_SOCKET_TIMEOUT_SECONDS: ${DB_SOCKET_TIMEOUT_SECONDS:-5}
       # M8 (T3-8): compose 안의 mqtt 서비스. client_id = ontrack-서버번호
       MQTT_URL: ${MQTT_URL:-tcp://mqtt:1883}
       ONTRACK_SERVER_NO: ${ONTRACK_SERVER_NO:-1}

@@ -28,3 +28,4 @@
 | [0021](0021-current-state-store.md) | 현재 상태 저장소: 서버 메모리 vs Redis | 채택 (측정으로 확정) |
 | [0022](0022-server-messaging.md) | 서버단 메시징: MQTT vs Kafka | 채택 (목표 Kafka, 시연 MQTT) |
 | [0023](0023-one-way-loop-traffic.md) | AGV 통로: 단방향 순환로 + 교차로 정지 금지 | 채택 |
+| [0025](0025-db-socket-timeout.md) | DB 응답 제한: 드라이버 socketTimeout 5초 | 채택 |
