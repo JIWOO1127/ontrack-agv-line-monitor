@@ -6,6 +6,15 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/team3}
     username: ${DB_USER:team3}
     password: ${DB_PASSWORD:team3-local-only}
+    hikari:
+      data-source-properties:
+        # DB가 응답 없이 멈췄을 때 기다리는 최대 시간(초, 읽기 1번마다). 넘으면 커넥션을 끊고 예외를 던진다 (#32)
+        socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:5}
+  flyway:
+    # user를 적으면 Flyway가 위의 풀 대신 자기 연결을 만든다(주소는 같다). 그래서 5초 제한이 걸리지 않아,
+    # 오래 걸리는 마이그레이션이 도중에 끊기지 않는다 (#32)
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
   autoconfigure:
     # 로그인은 users 테이블(AuthService)로 한다. Spring Boot가 만드는 임시 사용자("generated security password")를 끈다.
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration

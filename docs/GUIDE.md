@@ -178,6 +178,10 @@ backend/src/main/java/com/sfaas3/team3/equipment/
 
 ### 설정
 - `application.yml`: DB 주소 등. 비밀번호는 환경 변수로 받습니다(코드에 직접 쓰지 않음).
+- **DB 응답 제한 5초:** DB가 5초 동안 응답하지 않으면 커넥션을 끊고 오류를 냅니다(#32). 바꾸려면 환경 변수 `DB_SOCKET_TIMEOUT_SECONDS`(초)를 씁니다. Docker로 띄운 백엔드에도 `compose.yml`이 이 변수를 넘깁니다.
+  - 마이그레이션에는 걸리지 않습니다. `application.yml`의 `spring.flyway.user`가 Flyway 연결을 따로 만들기 때문입니다. **이 두 줄을 지우지 마세요.** 지우면 긴 마이그레이션이 도중에 끊기고 앱이 켜지지 않습니다(측정: 7초 마이그레이션이 5.1초에 끊김).
+  - 끊긴 마이그레이션은 되돌려집니다. 서버가 하던 일이 끝난 뒤 다시 실행하면 됩니다.
+  - 자세한 값과 한계: `docs/measure/32-db-stall.md`
 
 ---
 
