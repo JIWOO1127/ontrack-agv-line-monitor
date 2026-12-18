@@ -244,13 +244,19 @@ public class JdbcTrackingRepository implements TrackingRepository {
     public TrackingSnapshot loadAll() {
         List<EquipmentState> equipments = jdbc.query(
                 "SELECT * FROM equipment_state ORDER BY equip_id", (rs, n) -> equipment(rs));
-        // 설비마다 최근 N개만. 창 함수로 설비별 최신 순 번호를 매겨 자른다
+        // 설비마다 최근 N개만 읽는다. 이력 전체를 읽지 않으므로 이력이 쌓여도 느려지지 않는다 (#37)
+        // equip: 인덱스에서 다음 설비로 건너뛰며 설비 목록을 구한다 → LATERAL: 설비마다 인덱스로 최근 N개를 집는다
         List<EquipmentEvent> events = jdbc.query("""
-                SELECT equip_id, from_state, to_state, at, alarm_code FROM (
-                    SELECT e.*, row_number() OVER (PARTITION BY equip_id ORDER BY at DESC, id DESC) AS rn
-                    FROM equipment_event e) recent
-                WHERE rn <= ?
-                ORDER BY equip_id, at, id
+                WITH RECURSIVE equip AS (
+                    (SELECT equip_id FROM equipment_event ORDER BY equip_id LIMIT 1)
+                    UNION ALL
+                    SELECT next.equip_id FROM equip CROSS JOIN LATERAL (
+                        SELECT e.equip_id FROM equipment_event e
+                        WHERE e.equip_id > equip.equip_id ORDER BY e.equip_id LIMIT 1) next)
+                SELECT recent.* FROM equip CROSS JOIN LATERAL (
+                    SELECT * FROM equipment_event e
+                    WHERE e.equip_id = equip.equip_id ORDER BY e.at DESC, e.id DESC LIMIT ?) recent
+                ORDER BY recent.equip_id, recent.at, recent.id
                 """, (rs, n) -> new EquipmentEvent(
                         rs.getString("equip_id"),
                         equipState(rs.getString("from_state")),
@@ -453,13 +459,19 @@ public class JdbcTrackingRepository implements TrackingRepository {
     /** 설비·키트마다 ts가 가장 늦은 키트 이벤트, 같은 ts면 먼저 저장된 것(id 작은 것) (T3-64) */
     @Override
     public List<KitEvent> loadLatestKitEvents() {
-        // DISTINCT ON: (설비, 키트)마다 ORDER BY의 첫 줄만 남긴다 (PostgreSQL). 셀로 합치는 일은 기준정보를 아는 서비스가 한다
+        // latest: (설비, 키트)마다 가장 늦은 ts만 먼저 구한다(키트 이벤트 전부를 정렬하지 않는다) → 그 행을 인덱스로 다시 찾는다 (#37)
+        // DISTINCT ON: 같은 ts가 여럿이면 id가 작은 첫 줄만 남긴다 (PostgreSQL). 셀로 합치는 일은 기준정보를 아는 서비스가 한다
+        // 표는 한 번 다 읽으므로 이력이 쌓이면 여전히 느려진다. 없애려면 (설비, 키트, ts) 인덱스가 필요하다
         return jdbc.query("""
-                SELECT DISTINCT ON (equip_id, kit_code) id, msg_id, equip_id, kit_code, stock, ts
-                FROM equip_event_message
-                WHERE event_type IN ('KIT_CONSUMED', 'KIT_SUPPLIED')
-                  AND kit_code IS NOT NULL AND stock IS NOT NULL
-                ORDER BY equip_id, kit_code, ts DESC, id ASC
+                SELECT DISTINCT ON (m.equip_id, m.kit_code) m.id, m.msg_id, m.equip_id, m.kit_code, m.stock, m.ts
+                FROM (SELECT equip_id, kit_code, max(ts) AS ts FROM equip_event_message
+                      WHERE event_type IN ('KIT_CONSUMED', 'KIT_SUPPLIED')
+                        AND kit_code IS NOT NULL AND stock IS NOT NULL
+                      GROUP BY equip_id, kit_code) latest
+                JOIN equip_event_message m
+                  ON m.equip_id = latest.equip_id AND m.ts = latest.ts AND m.kit_code = latest.kit_code
+                WHERE m.event_type IN ('KIT_CONSUMED', 'KIT_SUPPLIED') AND m.stock IS NOT NULL
+                ORDER BY m.equip_id, m.kit_code, m.id
                 """, (rs, n) -> new KitEvent(
                         rs.getLong("id"),
                         rs.getString("msg_id"),
@@ -472,13 +484,18 @@ public class JdbcTrackingRepository implements TrackingRepository {
     /** 설비마다 ts가 늦은 perEquip개. 결과는 설비별로 ts 순서(오래된 것부터) */
     @Override
     public List<EquipEventEntry> loadRecentEquipEvents(int perEquip) {
-        // row_number(): 설비마다 늦은 것부터 번호를 매겨 perEquip개만 남긴다 (설비 상태 이력 복구와 같은 방식, D-043)
+        // loadAll의 설비 상태 이력과 같은 방식: 설비 목록을 건너뛰며 구하고, 설비마다 인덱스로 perEquip개만 집는다 (#37)
         return jdbc.query("""
-                SELECT * FROM (
-                    SELECT m.*, row_number() OVER (PARTITION BY equip_id ORDER BY ts DESC, id DESC) AS rn
-                    FROM equip_event_message m) t
-                WHERE rn <= ?
-                ORDER BY equip_id, ts, id
+                WITH RECURSIVE equip AS (
+                    (SELECT equip_id FROM equip_event_message ORDER BY equip_id LIMIT 1)
+                    UNION ALL
+                    SELECT next.equip_id FROM equip CROSS JOIN LATERAL (
+                        SELECT m.equip_id FROM equip_event_message m
+                        WHERE m.equip_id > equip.equip_id ORDER BY m.equip_id LIMIT 1) next)
+                SELECT recent.* FROM equip CROSS JOIN LATERAL (
+                    SELECT * FROM equip_event_message m
+                    WHERE m.equip_id = equip.equip_id ORDER BY m.ts DESC, m.id DESC LIMIT ?) recent
+                ORDER BY recent.equip_id, recent.ts, recent.id
                 """, (rs, n) -> new EquipEventEntry(
                         rs.getString("msg_id"),
                         rs.getString("equip_id"),
