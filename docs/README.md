@@ -28,6 +28,7 @@ docs/
   sdd/              작업별 plan.md·decision.md (T3-8 기준 구현)
   plan/             진행 중이거나 끝난 큰 작업의 계획 파일, DB 변경안(*.sql), archive/
   measure/          측정 결과(방법·환경·숫자)
+  media/            시연 영상, 최종 발표 슬라이드, README 이미지
 ```
 
 ## 어디에 쓰나
